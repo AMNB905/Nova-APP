@@ -73,7 +73,6 @@ import com.am.music.data.cover.CoverOverrideStore
 import com.am.music.data.cover.CoverTransform
 import com.am.music.data.cover.CustomCover
 import com.am.music.playback.PlaybackNotice
-import com.am.music.ui.components.HintBus
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -129,12 +128,6 @@ fun PlayerScreen(
         if (!showLyrics) viewModel.cancelLyricAlign()
     }
 
-    // 进到歌词页（且没被清屏隐藏）时，教一次长按歌词校准对齐；封面页 / 清屏里不弹
-    LaunchedEffect(showLyrics, clearScreen) {
-        if (showLyrics && !clearScreen) {
-            HintBus.show("player_lyrics_align", "长按歌词可以校准对齐")
-        }
-    }
     DisposableEffect(Unit) {
         onDispose { viewModel.cancelLyricAlign() }
     }

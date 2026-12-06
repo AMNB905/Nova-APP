@@ -37,7 +37,6 @@ import com.am.music.data.account.AccountException
 import com.am.music.data.account.ListenInvite
 import com.am.music.data.account.ListenRoom
 import com.am.music.data.account.ListenRoomBrief
-import com.am.music.ui.components.HintBus
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
@@ -83,11 +82,6 @@ fun ListenTogetherScreen(
             // 房间缓存的唯一可信源：创建 / 加入 / 轮询 / 退出都会翻新它
             if (room != latest) room = latest
         }
-    }
-
-    // 首次进一起听：教一次创建房间后把房间码发给好友（每条提示只弹一次）
-    LaunchedEffect(Unit) {
-        HintBus.show("listen_room_code", "创建房间后把房间码发给好友一起听")
     }
 
     val current = room

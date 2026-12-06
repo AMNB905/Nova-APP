@@ -94,6 +94,9 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     private val alignDeviations = mutableListOf<Long>()
     /** 进校准前的偏移：取消要原样退回去。 */
     private var alignBaseOffset = 0L
+    /** baseLines 现在装的是哪首歌的词：所有拿 baseLines 做对齐/发布的地方都必须核对它，
+     *  否则切歌瞬间会把 A 歌的词写进 B 歌的缓存，之后播 B 一直显示串来的歌词。 */
+    private var baseLinesKey: String? = null
     /** 手调累计量，叠在中位数之上。 */
     private var alignManual = 0L
     /** 上一次跳转的时刻：跳完需要一点时间让播放器真的落位。 */
@@ -118,7 +121,9 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
                 val song = state.currentSong ?: return@collect
                 val duration = state.durationMs
                 if (duration <= 0L || validatedKey == song.key) return@collect
-                if (!song.isOnline || baseLines.isEmpty() || offsetMs != 0L) {
+                if (!song.isOnline || baseLines.isEmpty() || offsetMs != 0L ||
+                    baseLinesKey != song.key
+                ) {
                     validatedKey = song.key
                     return@collect
                 }
@@ -126,7 +131,8 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
                 val aligned = runCatching {
                     container.lyricAligner.align(song, baseLines, duration, trustedDuration = true)
                 }.getOrNull()
-                if (aligned != null) {
+                // 词和时长必须是同一首歌才能写缓存；期间切了歌就整个放弃
+                if (aligned != null && playbackState.value.currentSong?.key == song.key) {
                     container.lyricsRepository.writeCache(song.key, aligned, song.title, song.artist)
                     container.lyricsRepository.markAligned(song.key)
                 }
@@ -152,6 +158,7 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun applyAutoOffset(song: Song) {
+        if (baseLinesKey != song.key) return
         val url = runCatching { container.onlineMusicRepository.streamUrl(song) }.getOrNull() ?: return
         val delta = withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { AudioLyricAligner.align(url, baseLines) }.getOrNull()
@@ -191,6 +198,8 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
      */
     private suspend fun loadLyrics(song: Song) {
         _lyricsState.value = LyricsUiState.Loading
+        // 先落归属再清内容：后续所有对齐/发布都靠这个键核对，不能晚于任何挂起点
+        baseLinesKey = song.key
         baseLines = emptyList()
         // 换歌 / 重新取词：进行中的对齐作废，否则旧的打点会累加到新的时间轴上
         if (_lyricAlign.value.active) _lyricAlign.value = LyricAlignUi()
@@ -242,6 +251,8 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
 
         val playDuration = playbackState.value.durationMs
         val duration = playDuration.takeIf { it > 0L } ?: song.durationMs
+        // 期间已经切了歌：实测时长是别的歌的，对齐+写缓存都不可信，整段放弃
+        if (playbackState.value.currentSong?.key != song.key) return
         val aligned = runCatching {
             container.lyricAligner.align(song, lines, duration, trustedDuration = playDuration > 0L)
         }.getOrNull()
@@ -265,6 +276,9 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun publishLines() {
+        // 归属闸：baseLines 是哪首歌的词，只有当前正在放的那首认领时才准上屏。
+        // 拦住切歌瞬间旧词回灌（以及手动打点/偏移在换歌窗口里的误发）
+        if (baseLinesKey != playbackState.value.currentSong?.key) return
         val shifted = if (offsetMs == 0L) {
             baseLines
         } else {

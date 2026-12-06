@@ -55,6 +55,12 @@ object PlaybackPending {
     fun set(value: Song?) {
         _song.value = value
     }
+
+    /** 只收「自己这条」的准备提示：后面点的歌已占住这一行时，别把别人的提示抹掉。 */
+    fun clearIf(song: Song?) {
+        if (song == null) return
+        if (_song.value?.key == song.key) _song.value = null
+    }
 }
 
 /**
@@ -77,6 +83,9 @@ fun rememberPlayAction(
             } else {
                 scope.launch {
                     PlaybackPending.set(song)
+                    // 记下切歌代次：解析期间用户又点了别的（代次变了），这一次直接作废，
+                    // 不然旧解析回来会把播放拽回上一首
+                    val epoch = container.playbackManager.switchEpoch
                     try {
                         val resolved = withContext(Dispatchers.IO) {
                             when {
@@ -97,12 +106,13 @@ fun rememberPlayAction(
                             onFailed(reason)
                             return@launch
                         }
+                        if (container.playbackManager.switchEpoch != epoch) return@launch
                         // 整张列表一起交给播放器：当前这首已签好直链立刻出声，
                         // 前后的按需签——所以队列从一开始就是完整的（也能往上切）
                         container.playbackManager.playContext(songs, index, resolved)
                     } finally {
-                        // 出声（或失败）就把提示收掉；prefetch 是后台的，不该继续占着这一行
-                        PlaybackPending.set(null)
+                        // 出声（或失败）就把提示收掉；只收自己这条，别抹掉后点的歌的提示
+                        PlaybackPending.clearIf(song)
                     }
                 }
             }

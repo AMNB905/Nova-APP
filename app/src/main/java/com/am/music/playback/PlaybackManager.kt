@@ -17,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.am.music.data.model.Song
 import com.am.music.data.settings.SettingsRepository
+import com.am.music.ui.components.PlaybackPending
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,6 +93,9 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
 
     /** 连续快速切歌时作废旧的那几次「先签直链再落地」，只有最后一次算数。 */
     private var jumpToken = 0
+
+    /** 切歌代次：任何一次 playContext / jumpTo 都会自增，异步回调据此判断自己是否过期。 */
+    val switchEpoch: Long get() = jumpToken.toLong()
 
     /**
      * 签出来的直链按曲目缓存一小段时间：来回切、拖动排序、跳回去听同一首都不再重签。
@@ -305,10 +309,13 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         // 用户重新点了这首：把它的修复预算清零，允许再抢救一次
         resetRepair(song.key, force = true)
         if (!isPlayable(song)) {
-            // 连被点的那一首都还没有地址：先签它，签出来再走正常流程
+            // 连被点的那一首都还没有地址：先签它，签出来再走正常流程。
+            // 期间用户又点了别的（jumpToken 变了）就作废，别把播放拽回旧选择
             val anchorIndex = base
+            val token = ++jumpToken
             scope.launch {
                 val resolved = resolveOne(song)
+                if (token != jumpToken) return@launch
                 if (resolved == null) {
                     PlaybackNotice.brief(
                         if (song.isOnline) "连不上服务器，检查下网络" else "没可播地址：离线只能放缓存/本地的歌"
@@ -552,6 +559,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             return
         }
         // 目标还没签：先把它标成当前（UI 立刻高亮），再在后台签直链、重建窗口
+        val prevIndex = vIndex
         val wasPlaying = connected.isPlaying
         vIndex = index
         syncState()
@@ -561,15 +569,27 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             return
         }
         val token = ++jumpToken
+        // 签直链期间（汽水还要整首解密，可能好几秒）给一条「正在准备」，
+        // 失败则把画面退回原本在放的那首：音频没切过去，界面也不能停在半路
+        PlaybackPending.set(target)
         scope.launch {
             val resolved = resolveOne(target)
             // 期间用户又按了别的：这一次作废，别把画面拽回去
-            if (token != jumpToken) return@launch
+            if (token != jumpToken) {
+                PlaybackPending.clearIf(target)
+                return@launch
+            }
             if (resolved == null) {
-                PlaybackNotice.brief(if (target.isOnline) "连不上服务器，检查下网络" else "这首没有可播地址")
+                vIndex = prevIndex
+                syncState()
+                PlaybackPending.clearIf(target)
+                PlaybackNotice.brief(
+                    if (target.isOnline) "这首暂时没播出来，已回到原歌" else "这首没有可播地址"
+                )
                 return@launch
             }
             rebuildWindow(index, resolved, play = true)
+            PlaybackPending.clearIf(target)
         }
     }
 
