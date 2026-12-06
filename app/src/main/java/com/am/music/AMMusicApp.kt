@@ -65,6 +65,12 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 好友本地元数据：备注 / 置顶（好友页用）。 */
     val friendMetaStore = com.am.music.data.account.FriendMetaStore(context)
 
+    /** 好友列表秒开快照：上次拉到的列表落盘，进页先铺快照。 */
+    val friendsCache = com.am.music.data.account.FriendsCache(context)
+
+    /** 好友头像本地缓存：列表只认本地文件，进主页才刷新。 */
+    val avatarCache = com.am.music.data.account.AvatarCache(context)
+
     val onlineMusicRepository: OnlineMusicRepository =
         RemoteOnlineMusicRepository(
             settings = settingsRepository,
@@ -154,7 +160,11 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         playbackManager.playGate = {
             if (accountManager.session.value == null) "登录后才能播放歌曲" else null
         }
-        accountManager.onLogout = { playbackManager.pauseNow() }
+        // 登出即暂停，且把好友快照/头像缓存一并清掉——换账号登录不能看到上一个号的好友
+        accountManager.onLogout = {
+            playbackManager.pauseNow()
+            friendsCache.clear()
+        }
 
         // 队列补料：离队尾只剩几首时，从「当前播放上下文」里按序签下几首追加进队列。
         // 700 首的歌单不会一次性解析，也不会因为用户切歌就断掉补给。

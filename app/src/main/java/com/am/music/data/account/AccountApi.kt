@@ -630,6 +630,24 @@ data class UserSummary(
     }
 }
 
+/** 本地快照用：与 [UserSummary.fromJson] 对称，statusSong 存原始 JSON 字符串。 */
+fun UserSummary.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("username", username)
+    .put("nickname", nickname)
+    .put("avatar", avatar)
+    .put("statusEmoji", statusEmoji)
+    .put("statusText", statusText)
+    .put("online", online)
+    .put("lastActiveAt", lastActiveAt)
+    .put("friendStatus", friendStatus)
+    .put(
+        "statusSong",
+        statusSong?.let { runCatching { CloudLibraryCodec.songToJson(it).toString() }.getOrNull() } ?: "",
+    )
+    .put("statusCover", statusCover)
+    .put("statusLyric", statusLyric)
+
 /** 服务端 lastActiveAt 是 ISO8601（+00:00），转成「刚刚 / 5 分钟前 / 昨天 / 3 天前」。 */
 fun formatLastSeen(iso: String): String {
     if (iso.isBlank()) return "从未上线"

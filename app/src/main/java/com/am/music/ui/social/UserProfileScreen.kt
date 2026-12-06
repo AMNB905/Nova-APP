@@ -107,6 +107,8 @@ fun UserProfileScreen(
                 liked = it.isLiked
                 likeCount = it.likesCount
                 friendStatus = it.friendStatus
+                // 头像只在进主页时刷新一次并落盘：好友列表之后复用本地缓存，不再反复拉
+                scope.launch { container.avatarCache.refresh(it.id, it.avatar) }
             }
             .onFailure { message = (it as? AccountException)?.message ?: "主页加载失败" }
         container.accountManager.profileStatsOf(username).onSuccess {

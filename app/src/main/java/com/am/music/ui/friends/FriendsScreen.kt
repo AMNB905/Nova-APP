@@ -85,17 +85,21 @@ fun FriendsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val friendMeta by container.friendMetaStore.meta.collectAsState()
-    var friends by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
+    // 秒开：先铺上次拉到的快照，有快照就不出加载态；网络回来再覆盖
+    var friends by remember { mutableStateOf(container.friendsCache.load()) }
     var metaTarget by remember { mutableStateOf<UserSummary?>(null) }
     var requests by remember { mutableStateOf<List<FriendRequest>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(friends.isEmpty()) }
     var keyword by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
-        container.accountManager.friends().onSuccess { friends = it }
+        container.accountManager.friends().onSuccess {
+            friends = it
+            container.friendsCache.save(it)
+        }
         container.accountManager.friendRequests().onSuccess { requests = it }
         loading = false
     }
@@ -243,7 +247,7 @@ fun FriendsScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MiniAvatar(request.avatar, request.nickname.ifBlank { request.username })
+                        MiniAvatar(container.avatarCache.displayModel(request.fromUid, request.avatar), request.nickname.ifBlank { request.username })
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(request.nickname.ifBlank { request.username }, style = MaterialTheme.typography.bodyLarge)
@@ -321,6 +325,7 @@ fun FriendsScreen(
                         user = friend,
                         alias = friendMeta.aliases[friend.id].orEmpty(),
                         pinned = friend.id in pinnedSet,
+                        avatarModel = container.avatarCache.displayModel(friend.id, friend.avatar),
                         onClick = { metaTarget = friend },
                         trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -473,6 +478,8 @@ private fun UserCard(
     modifier: Modifier = Modifier,
     alias: String = "",
     pinned: Boolean = false,
+    /** 头像图片源：好友行走 AvatarCache 本地文件（秒开），不传退回远端 URL。 */
+    avatarModel: Any? = null,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit,
 ) {
@@ -492,7 +499,7 @@ private fun UserCard(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiniAvatar(user.avatar, user.displayName, online = user.online)
+        MiniAvatar(avatarModel ?: user.avatar, user.displayName, online = user.online)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -534,9 +541,10 @@ private fun UserCard(
     }
 }
 
-/** 头像：在线时外面套一圈主题色亮环，一眼分清谁能立刻约一起听。 */
+/** 头像：在线时外面套一圈主题色亮环，一眼分清谁能立刻约一起听。
+ *  model 可以是远端 URL，也可以是本地缓存文件（好友头像走 AvatarCache，秒开零流量）。 */
 @Composable
-private fun MiniAvatar(url: String, name: String, online: Boolean = false) {
+private fun MiniAvatar(model: Any?, name: String, online: Boolean = false) {
     val ringColor = if (online) MaterialTheme.colorScheme.primary else Color.Transparent
     Box(
         modifier = Modifier
@@ -546,9 +554,15 @@ private fun MiniAvatar(url: String, name: String, online: Boolean = false) {
             .padding(2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (url.isNotBlank()) {
+        val hasImage = when (model) {
+            is String -> model.isNotBlank()
+            is java.io.File -> model.exists()
+            null -> false
+            else -> true
+        }
+        if (hasImage) {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
