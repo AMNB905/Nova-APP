@@ -127,8 +127,6 @@ import com.am.music.playback.PlaybackNotice
 import kotlinx.coroutines.launch
 import com.am.music.ui.components.MiniPlayer
 import com.am.music.ui.components.PlaybackPending
-import com.am.music.ui.components.SnowCap
-import com.am.music.ui.components.SnowfallOverlay
 import com.am.music.ui.components.NoticeBar
 import com.am.music.ui.components.PreparingBar
 import com.am.music.ui.components.navigationBarBottomPadding
@@ -182,8 +180,6 @@ fun AMMusicRoot(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
-    // 远程特效开关（落雪/积雪）：update.json 的 snow 字段，启动拉取 + 半小时轮询
-    val snowEnabled by container.snowEnabled.collectAsStateWithLifecycle()
 
     // 全局侧边栏：只留头部按钮唤起（手势关闭），避免和页面内横向滑动手势抢触控。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -505,30 +501,22 @@ fun AMMusicRoot(container: AppContainer) {
                                 // 新手引导要指着这颗胶囊，先把它在根布局里的位置量下来
                                 .onGloballyPositioned { miniPlayerBounds = it.boundsInRoot() },
                         ) {
-                            Box {
-                                MiniPlayer(
-                                    state = playbackState,
-                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                    onNext = container.playbackManager::next,
-                                    // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
-                                    onPrevious = container.playbackManager::previous,
-                                    onClick = { navController.navigate(Screen.Player.route) },
-                                    // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
-                                    onOpenQueue = {
-                                        CrashBreadcrumb.action("点播放条队列胶囊")
-                                        navController.navigate(Screen.Queue.route)
-                                    },
-                                    // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
-                                    showDivider = false,
-                                    progressTrackColor = Color.Transparent,
-                                )
-                                // 小播放器顶边积雪：Surface 裁进胶囊轮廓，雪贴着圆角收口
-                                SnowCap(
-                                    enabled = snowEnabled,
-                                    cornerClip = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                                    modifier = Modifier.align(Alignment.TopCenter),
-                                )
-                            }
+                            MiniPlayer(
+                                state = playbackState,
+                                onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                onNext = container.playbackManager::next,
+                                // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
+                                onPrevious = container.playbackManager::previous,
+                                onClick = { navController.navigate(Screen.Player.route) },
+                                // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
+                                onOpenQueue = {
+                                    CrashBreadcrumb.action("点播放条队列胶囊")
+                                    navController.navigate(Screen.Queue.route)
+                                },
+                                // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
+                                showDivider = false,
+                                progressTrackColor = Color.Transparent,
+                            )
                         }
                         Spacer(Modifier.height(BOTTOM_GAP))
                     }
@@ -570,22 +558,9 @@ fun AMMusicRoot(container: AppContainer) {
                             FloatingTabSpec(Icons.Default.Tune, "设置"),
                         ),
                     )
-                    // tab 栏顶边积雪（同一远程开关）：胶囊高 64dp，顶角圆弧半径即 32dp
-                    SnowCap(
-                        enabled = snowEnabled,
-                        cornerClip = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
                 }
             }
         }
-        }
-
-        // 落雪（0.7.56）：叠在页面与底部浮岛之上、新手引导与弹窗之下；纯 Canvas 绘制，
-        // 没挂任何 pointerInput，触控原样穿透。播放页整屏沉浸（封面/歌词自带氛围），
-        // 按需求不在这里叠落雪。
-        if (snowEnabled && currentRoute != Screen.Player.route) {
-            SnowfallOverlay(enabled = true, modifier = Modifier.fillMaxSize())
         }
 
         // 新手引导：盖在浮岛之上，但不跟启动公告 / 云更新抢同一时刻——

@@ -189,9 +189,9 @@ class QishuiFeedController(
     }
 
     private companion object {
-        /** 队尾剩 ≤2 首（即本批 6 首里已听完/切过 4 首）就拉下一批，追加到队尾。
-         *  比「剩 1 首」留一手余量：请求在途时用户再快切一首也赶得上。 */
-        const val PREFETCH_THRESHOLD = 2
+        /** 队尾剩 ≤3 首（即本批 6 首里播到 3/6）后，下一次切歌检查就会立即并行拉下一批，
+         *  追加到队尾；检查挂在播放状态流上，切歌动作本身不被请求阻塞。 */
+        const val PREFETCH_THRESHOLD = 3
         const val INITIAL_ATTEMPTS = 3
         const val RETRY_DELAY_MS = 1200L
 

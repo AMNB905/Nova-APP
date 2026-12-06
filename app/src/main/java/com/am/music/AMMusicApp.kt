@@ -32,8 +32,6 @@ import com.am.music.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -58,29 +56,6 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */
     val updateChecker = UpdateChecker(context)
-
-    /**
-     * 远程特效开关（落雪/积雪，0.7.56）：自家清单 update.json 根部的 `snow` 字段。
-     *
-     * 启动先给上次的缓存值（断网也能沿用），随后常驻轮询：半小时拉一次清单里的这个
-     * 字段，后台一改全端陆续生效；拉不到清单就保持现状，绝不影响启动。
-     * 一把开关同时管落雪 overlay 与各处顶边积雪，不给用户本地设置入口。
-     */
-    val snowEnabled = MutableStateFlow(false)
-    private val effectsPrefs =
-        context.applicationContext.getSharedPreferences("am_effects", Context.MODE_PRIVATE)
-    init {
-        snowEnabled.value = effectsPrefs.getBoolean("snow", false)
-        appScope.launch {
-            while (true) {
-                runCatching { updateChecker.fetchSnowFlag() }.getOrNull()?.let { remote ->
-                    snowEnabled.value = remote
-                    effectsPrefs.edit().putBoolean("snow", remote).apply()
-                }
-                delay(30L * 60 * 1000)
-            }
-        }
-    }
 
     /** 榜单 / 每日推荐 / 推荐歌单的磁盘快照，口径是「每个进程启动只真正拉一次」。 */
     val feedCache = FeedCache(context)

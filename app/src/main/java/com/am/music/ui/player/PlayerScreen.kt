@@ -76,7 +76,6 @@ import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.AmAlertDialog
-import com.am.music.ui.components.SnowCap
 import com.am.music.ui.onboarding.OnboardingSignals
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
@@ -107,8 +106,6 @@ fun PlayerScreen(
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     // 定时剩余显示在 ⋯ 菜单里：设完不用再退回设置页确认它还在跑
     val sleepRemaining by container.sleepTimer.remainingSeconds.collectAsStateWithLifecycle()
-    // 顶沿积雪开关：与全 App 落雪同源（update.json 的 snow 字段）
-    val snowEnabled by container.snowEnabled.collectAsStateWithLifecycle()
     // 汽水「整首解密再播」的进度：当前歌正在解密时播放页给出等待卡
     val prepareStates by container.qishuiPrepare.states.collectAsStateWithLifecycle()
     val song = state.currentSong
@@ -312,14 +309,6 @@ fun PlayerScreen(
         if (song != null) {
             PlayerAmbientBackground(artUri = song.albumArtUri)
         }
-
-        // 顶沿积雪（0.7.56）：播放页不叠落雪，但顶部边沿堆一层静态雪——同一把后台开关，
-        // 铺满整屏宽，压在氛围背景之上、内容之下。
-        SnowCap(
-            enabled = snowEnabled,
-            depth = 12.dp,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
 
         Column(
             modifier = Modifier

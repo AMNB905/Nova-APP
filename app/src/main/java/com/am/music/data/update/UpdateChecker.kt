@@ -124,20 +124,6 @@ class UpdateChecker(
         return parsed
     }
 
-    /**
-     * 远程特效开关（落雪/积雪）：读自家清单根部的 `snow` 布尔字段。
-     *
-     * 复用主路线那几 KB 的清单，不另开接口；拉不到清单 / 结构异常返回 null，
-     * 调用方保持上次取值不动。清单里没写这个字段按 false 处理——效果默认关，后台随时开。
-     */
-    suspend fun fetchSnowFlag(): Boolean? = withContext(Dispatchers.IO) {
-        val base = baseUrl.trimEnd('/')
-        if (base.isBlank()) return@withContext null
-        val raw = fetchJson(base + "/update.json?t=" + System.currentTimeMillis())
-            ?: return@withContext null
-        runCatching { JSONObject(raw).optBoolean("snow", false) }.getOrNull()
-    }
-
     // ---------------------------------------------------------------- GitHub
 
     private fun github(forceRefresh: Boolean = false): UpdateInfo? {
