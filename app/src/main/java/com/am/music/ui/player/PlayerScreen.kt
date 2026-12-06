@@ -77,7 +77,6 @@ import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.SnowCap
-import com.am.music.ui.components.SnowfallMenuLayer
 import com.am.music.ui.onboarding.OnboardingSignals
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
@@ -567,7 +566,6 @@ private fun PlayerTopBar(
                     onDismissRequest = { onMenuExpandedChange(false) },
                     offset = DpOffset((-140).dp, 0.dp),
                 ) {
-                    SnowfallMenuLayer {
                     DropdownMenuItem(
                         text = { Text(if (isFavorite) "取消收藏" else "收藏") },
                         leadingIcon = {
@@ -634,7 +632,6 @@ private fun PlayerTopBar(
                         },
                     )
                 }
-                    }
             }
         }
     }

@@ -93,8 +93,6 @@ fun SettingsScreen(
     val quality by container.settingsRepository.quality.collectAsStateWithLifecycle()
     val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
     val accentArgb by container.settingsRepository.accentColor.collectAsStateWithLifecycle()
-    val snowfallDisabled by container.settingsRepository.snowfallDisabled.collectAsStateWithLifecycle()
-    val snowAvailable by container.snowEnabled.collectAsStateWithLifecycle()
     val mixWithOthers by container.settingsRepository.mixWithOthers.collectAsStateWithLifecycle()
     val hideSystemIsland by container.settingsRepository.hideSystemMediaIsland.collectAsStateWithLifecycle()
     val dataSaver by container.settingsRepository.dataSaver.collectAsStateWithLifecycle()
@@ -334,39 +332,6 @@ fun SettingsScreen(
                         text = mode.label,
                         selected = mode == themeMode,
                         onClick = { container.settingsRepository.setThemeMode(mode) },
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Text(
-                text = "飘雪特效",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Text(
-                text = when {
-                    !snowAvailable -> "后台当前未开启；此处只能关闭，无法开启。"
-                    snowfallDisabled -> "已在本机关闭；后台仍可统一控制是否开启。"
-                    else -> "跟随后台开启；你可以在本机关闭。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-            )
-            if (!snowfallDisabled) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Chip(
-                        text = "关闭飘雪",
-                        selected = false,
-                        onClick = { container.settingsRepository.setSnowfallDisabled(true) },
                     )
                 }
             }

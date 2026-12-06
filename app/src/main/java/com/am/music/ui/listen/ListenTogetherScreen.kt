@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,7 +43,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import com.am.music.ui.components.SnowfallSlot
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -1133,7 +1131,6 @@ private fun InviteFriendsDialog(
         onDismissRequest = onDismiss,
         title = { Text("邀请好友") },
         text = {
-            SnowfallSlot {
             when (val list = friends) {
                 null -> Text("读取好友中…")
                 else -> if (list.isEmpty()) Text("还没有好友，先去好友页加一个")
@@ -1168,11 +1165,8 @@ private fun InviteFriendsDialog(
                     }
                 }
             }
-            }
         },
-        confirmButton = {
-            SnowfallSlot { TextButton(onClick = onDismiss) { Text("完成") } }
-        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
     )
 }
 
@@ -1265,7 +1259,6 @@ private fun AddSongDialog(
         onDismissRequest = { if (!adding) onDismiss() },
         title = { Text("给房间加歌") },
         text = {
-            SnowfallSlot {
             Column {
                 // 页签：搜索 / 从歌单
                 Row(
@@ -1377,10 +1370,8 @@ private fun AddSongDialog(
                     }
                 }
             }
-            }
         },
         confirmButton = {
-            SnowfallSlot {
             if (picked.isNotEmpty() || adding) {
                 TextButton(enabled = !adding, onClick = { commit() }) {
                     Text(if (adding) "加入中…" else "加入 ${picked.size} 首")
@@ -1388,15 +1379,12 @@ private fun AddSongDialog(
             } else {
                 TextButton(onClick = onDismiss) { Text("完成") }
             }
-            }
         },
         dismissButton = {
-            SnowfallSlot {
             if (picked.isNotEmpty()) {
                 TextButton(enabled = !adding, onClick = { picked = LinkedHashMap() }) { Text("清空") }
             } else if (openPlaylist != null) {
                 TextButton(enabled = !adding, onClick = { openPlaylist = null; playlistSongs = null }) { Text("返回") }
-            }
             }
         },
     )

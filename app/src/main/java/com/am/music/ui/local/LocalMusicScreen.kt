@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import com.am.music.ui.components.SnowfallMenuLayer
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -224,7 +223,6 @@ fun LocalMusicScreen(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false },
                         ) {
-                            SnowfallMenuLayer {
                             LOCAL_SORT_LABELS.forEachIndexed { index, label ->
                                 DropdownMenuItem(
                                     text = {
@@ -255,7 +253,6 @@ fun LocalMusicScreen(
                                         showSortMenu = false
                                     },
                                 )
-                            }
                             }
                         }
                     }

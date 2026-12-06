@@ -28,7 +28,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.am.music.ui.components.SnowfallLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.Composable
@@ -83,7 +82,6 @@ fun RoomChatSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        SnowfallLayer {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -173,7 +171,6 @@ fun RoomChatSheet(
                     )
                 }
             }
-        }
         }
     }
 }
