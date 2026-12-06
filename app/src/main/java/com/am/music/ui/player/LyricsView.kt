@@ -361,10 +361,21 @@ private fun sweepPath(layout: TextLayoutResult, wrapped: WrappedText, lit: Float
     var fraction = 1f
     if (lit < total) {
         val sourceIndex = floor(lit).toInt()
-        val wrappedIndex = wrapped.source.indexOfFirst { it == sourceIndex }
+        var wrappedIndex = wrapped.source.indexOfFirst { it == sourceIndex }
+        var frac = (lit - sourceIndex).coerceIn(0f, 1f)
+        if (wrappedIndex < 0) {
+            // 唱到的是排版时被裁掉的字符（换行处行尾的空格、结尾省略号）：
+            // 按「前一个可见字符已唱完」亮到它末尾。直接跳整段末尾会把
+            // 最后一行整个点亮——长句第二行扫光前的整行闪亮就是这么来的
+            val prev = wrapped.source.indexOfLast { it in 0 until sourceIndex }
+            if (prev >= 0) {
+                wrappedIndex = prev
+                frac = 1f
+            }
+        }
         if (wrappedIndex >= 0) {
             boundary = wrappedIndex
-            fraction = (lit - sourceIndex).coerceIn(0f, 1f)
+            fraction = frac
         }
     }
     val offset = boundary.coerceIn(0, total)

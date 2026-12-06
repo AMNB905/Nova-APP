@@ -1,5 +1,7 @@
 package com.am.music.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -76,11 +78,46 @@ fun AMMusicTheme(
     content: @Composable () -> Unit,
 ) {
     val base = if (darkTheme) DarkColors else LightColors
+    val target = accent?.let { accentScheme(base, it) } ?: base
     MaterialTheme(
-        colorScheme = accent?.let { accentScheme(base, it) } ?: base,
+        colorScheme = target.animatedScheme(),
         typography = Typography,
         shapes = MinimalShapes,
         content = content,
+    )
+}
+
+/**
+ * 主题色（换色、深浅色切换）时整套颜色平滑过渡，而不是「唰」地整体跳变。
+ * 首次组合直接取初值不播动画，冷启动不会闪一下渐变。
+ */
+@Composable
+private fun ColorScheme.animatedScheme(): ColorScheme {
+    val spec = tween<Color>(Motion.ENTER, easing = Motion.EmphasizedDecel)
+    return copy(
+        primary = animateColorAsState(primary, spec, label = "themePrimary").value,
+        onPrimary = animateColorAsState(onPrimary, spec, label = "themeOnPrimary").value,
+        primaryContainer = animateColorAsState(primaryContainer, spec, label = "themePrimaryContainer").value,
+        onPrimaryContainer = animateColorAsState(onPrimaryContainer, spec, label = "themeOnPrimaryContainer").value,
+        secondary = animateColorAsState(secondary, spec, label = "themeSecondary").value,
+        onSecondary = animateColorAsState(onSecondary, spec, label = "themeOnSecondary").value,
+        secondaryContainer = animateColorAsState(secondaryContainer, spec, label = "themeSecondaryContainer").value,
+        onSecondaryContainer = animateColorAsState(onSecondaryContainer, spec, label = "themeOnSecondaryContainer").value,
+        tertiary = animateColorAsState(tertiary, spec, label = "themeTertiary").value,
+        onTertiary = animateColorAsState(onTertiary, spec, label = "themeOnTertiary").value,
+        background = animateColorAsState(background, spec, label = "themeBackground").value,
+        onBackground = animateColorAsState(onBackground, spec, label = "themeOnBackground").value,
+        surface = animateColorAsState(surface, spec, label = "themeSurface").value,
+        onSurface = animateColorAsState(onSurface, spec, label = "themeOnSurface").value,
+        surfaceVariant = animateColorAsState(surfaceVariant, spec, label = "themeSurfaceVariant").value,
+        onSurfaceVariant = animateColorAsState(onSurfaceVariant, spec, label = "themeOnSurfaceVariant").value,
+        surfaceContainer = animateColorAsState(surfaceContainer, spec, label = "themeSurfaceContainer").value,
+        surfaceContainerLow = animateColorAsState(surfaceContainerLow, spec, label = "themeSurfaceContainerLow").value,
+        surfaceContainerHigh = animateColorAsState(surfaceContainerHigh, spec, label = "themeSurfaceContainerHigh").value,
+        outline = animateColorAsState(outline, spec, label = "themeOutline").value,
+        outlineVariant = animateColorAsState(outlineVariant, spec, label = "themeOutlineVariant").value,
+        error = animateColorAsState(error, spec, label = "themeError").value,
+        onError = animateColorAsState(onError, spec, label = "themeOnError").value,
     )
 }
 
