@@ -66,13 +66,15 @@ object LrcParser {
             if (wordMode) {
                 val text = segments.joinToString("")
                 if (text.isBlank()) return@forEach
-                val words = segments.mapIndexedNotNull { i, seg ->
-                    if (seg.isEmpty()) {
-                        null
-                    } else {
-                        LyricWord((toMillis(tags[i]) - offset).coerceAtLeast(0L), seg)
-                    }
-                }
+                val words = coalesceWords(
+                    segments.mapIndexedNotNull { i, seg ->
+                        if (seg.isEmpty()) {
+                            null
+                        } else {
+                            LyricWord((toMillis(tags[i]) - offset).coerceAtLeast(0L), seg)
+                        }
+                    },
+                )
                 lines += LyricLine(
                     timeMs = (toMillis(tags[0]) - offset).coerceAtLeast(0L),
                     text = text.trim(),
@@ -93,6 +95,30 @@ object LrcParser {
                 .sortedBy { it.timeMs }
         )
     }
+
+    /**
+     * 把「同一毫秒开口」的连续字合并成一个词单元。
+     *
+     * 汽水的 KRC 对英文歌按整词打点，服务端转成逐字 LRC 后，同一个词的每个字母
+     * （含词尾空格）都挂着同一个时间戳（`[09.67]T[09.67]h[09.67]e[09.67] [09.91]c…`）。
+     * 原样保留时，词内每个字母到下一个字母的时长都被压成 0，扫光会在词内瞬间闪过、
+     * 再把词与词之间的间隔全花在爬空格上——高亮变成逐词「跳变」，卡拉OK 的「扫」感没了。
+     *
+     * 合并成词单元后，词内字母按「词时长 / 字母数」均分推进，扫光边界平滑滑过整词；
+     * 词与词之间的换词点仍踩在源数据给出的真实时间上。中文逐字（每字时间各不相同）
+     * 不受影响；真唱得极快、两词共用同一毫秒时合并也无感——它们本来就同时亮。
+     */
+    private fun coalesceWords(words: List<LyricWord>): List<LyricWord> =
+        buildList {
+            for (word in words) {
+                val last = lastOrNull()
+                if (last != null && last.timeMs == word.timeMs) {
+                    this[size - 1] = LyricWord(last.timeMs, last.text + word.text)
+                } else {
+                    add(word)
+                }
+            }
+        }
 
     private fun toMillis(tag: MatchResult): Long {
         val minutes = tag.groupValues[1].toLong()
