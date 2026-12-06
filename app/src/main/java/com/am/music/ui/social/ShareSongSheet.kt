@@ -1,5 +1,6 @@
 package com.am.music.ui.social
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +40,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.account.UserSummary
 import com.am.music.data.model.Song
+import com.am.music.ui.components.FadingImage
+import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -101,10 +103,8 @@ fun ShareSongSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!song.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
+                    FadingImage(
                         model = song.coverUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(8.dp)),
@@ -174,6 +174,11 @@ fun ShareSongSheet(
                     items(friends, key = { it.id }) { friend ->
                         Row(
                             modifier = Modifier
+                                .animateItem(
+                                    placementSpec = Motion.place(),
+                                    fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                                    fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                                )
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(enabled = sendingTo == null) {

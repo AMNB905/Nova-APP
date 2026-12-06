@@ -1,5 +1,13 @@
 package com.am.music.ui.social
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,9 +61,11 @@ import com.am.music.data.account.PublicProfile
 import com.am.music.data.account.UserStats
 import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
+import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -117,10 +128,8 @@ fun UserProfileScreen(
         val hasBanner = (profile?.banner ?: "").isNotBlank()
         Box(modifier = Modifier.fillMaxWidth()) {
             if (hasBanner) {
-                AsyncImage(
+                FadingImage(
                     model = profile!!.banner,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(190.dp),
@@ -180,7 +189,21 @@ fun UserProfileScreen(
             return@Column
         }
 
-        Column(Modifier.padding(horizontal = 24.dp)) {
+        // 主页浮现：数据落位后整块从下方 40px 轻推上来并淡入，与导航转场同一手感。
+        // remember(p.username)：切到另一个人的主页时重新播一次。
+        val appear = remember(p.username) { Animatable(0f) }
+        LaunchedEffect(appear) {
+            appear.animateTo(1f, tween(340, easing = Motion.EmphasizedDecel))
+        }
+
+        Column(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .graphicsLayer {
+                    alpha = appear.value
+                    translationY = (1f - appear.value) * 40.dp.toPx()
+                },
+        ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Avatar(p.avatar, p.displayName, 72.dp)
                 Spacer(Modifier.width(14.dp))
@@ -222,10 +245,8 @@ fun UserProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (nowPlaying.coverUrl != null) {
-                        AsyncImage(
+                        FadingImage(
                             model = nowPlaying.coverUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(6.dp)),
@@ -305,10 +326,17 @@ fun UserProfileScreen(
                 }
             }
 
-            message?.let {
+            AnimatedVisibility(
+                visible = message != null,
+                enter = expandVertically(
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
+                ) + fadeIn(tween(200)),
+                exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) +
+                    fadeOut(tween(140)),
+            ) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = it,
+                    text = message.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -399,10 +427,8 @@ fun UserProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (list.cover.isNotBlank()) {
-                            AsyncImage(
+                            FadingImage(
                                 model = list.cover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp)),
@@ -451,10 +477,8 @@ fun UserProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (item.cover.isNotBlank()) {
-                            AsyncImage(
+                            FadingImage(
                                 model = item.cover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(RoundedCornerShape(6.dp)),

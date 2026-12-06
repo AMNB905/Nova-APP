@@ -35,6 +35,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    都会把循环整个打死且不再复活（tick 每 8 秒的兜底也随之消失）。现在每次检查都兜异常。
  * 3. **并发闸改原子**。`inFlight` 布尔在「状态流检查」和「周期 tick」两条路上竞争，
  *    以前可能双双放行（重复拉批）或卡死在 true。现在用 CAS 保证同一时刻只有一次拉批。
+ * 4. **空队列守卫**（冷启动自启播修复）。restoreLastSession 要等 MediaController 连上才恢复队列，
+ *    而本控制器一订阅就收到「队列还是空的」的第一帧——以前会带着持久化上下文直接拉批，
+ *    appendToQueue 退化成 playContext，一打开 App 就自己放歌、还冲掉恢复中的队列。
+ *    现在空队列绝不触发拉批，拉批期间队列被清空也丢弃批次等下次触发。
  *
  * 另外两处体验修正：
  * - 「队列见底自动接播」只在本进程真的播过时才触发——恢复出来的队列没播过就绝不自己出声；
@@ -124,6 +128,10 @@ class QishuiFeedController(
     private fun check(state: PlaybackState) {
         if (state.isPlaying) everPlayed = true
         if (!active) return
+        // 冷启动窗口守卫：进程刚起、播放队列还没从快照恢复时 state.queue 是空的，
+        // 此时带着持久化的推荐上下文去拉批，appendToQueue 会走 playContext 自动出声、
+        // 还把恢复中的队列整个冲掉——表现为「一打开 App 就自己放歌」。空队列绝不续载。
+        if (state.queue.isEmpty()) return
         if (inFlight.get()) return
         if (System.currentTimeMillis() < cooldownUntil) return
         val current = state.currentSong
@@ -185,6 +193,12 @@ class QishuiFeedController(
                 // （0.7.55 修复：appScope 跑在 Default 上，直接调会崩
                 //   IllegalStateException: MediaController method is called from a wrong thread）
                 withContext(Dispatchers.Main) {
+                    // 拉批期间队列可能被清掉（clearQueue / 服务重连窗口）：此时不追加也不起播，
+                    // 等队列恢复后 tick 会带着非空队列重新触发，批次不会丢
+                    if (playbackManager.state.value.queue.isEmpty()) {
+                        Log.d(TAG, "queue cleared while fetching, drop batch")
+                        return@withContext
+                    }
                     fed.addAll(fresh.map { it.key })
                     persist()
                     playbackManager.appendToQueue(fresh)

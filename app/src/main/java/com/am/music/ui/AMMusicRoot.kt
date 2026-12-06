@@ -116,12 +116,6 @@ import com.am.music.ui.components.LocalBottomBarInset
 import com.am.music.ui.island.IslandNavigator
 import com.am.music.ui.navigation.AppNavGraph
 import com.am.music.ui.navigation.ExternalNavigation
-import com.am.music.ui.onboarding.OnboardingAction
-import com.am.music.ui.onboarding.OnboardingOverlay
-import com.am.music.ui.onboarding.OnboardingSignal
-import com.am.music.ui.onboarding.OnboardingSignals
-import com.am.music.ui.onboarding.OnboardingTargets
-import com.am.music.ui.onboarding.rememberOnboardingSteps
 import com.am.music.util.CrashLog
 import com.am.music.playback.PlaybackNotice
 import kotlinx.coroutines.launch
@@ -343,33 +337,6 @@ fun AMMusicRoot(container: AppContainer) {
     var lastPreparing by remember { mutableStateOf("") }
     LaunchedEffect(preparing) { preparing?.let { lastPreparing = it.title } }
 
-    // ---------------------------------------------------------------- 新手引导
-    // 第一次进来弹一次；之后只能从设置页「再看一次」叫回来（走 onboardingRepository 的信号）。
-    var showOnboarding by remember { mutableStateOf(container.onboardingRepository.shouldShowOnLaunch()) }
-    // 手把手引导的进度：由根页面持有，因为「这一步过没过」要看真实的路由 / 信号，而不在黑罩里
-    var onboardingIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        container.onboardingRepository.requestFlow.drop(1).collect {
-            OnboardingSignals.reset()
-            onboardingIndex = 0
-            showOnboarding = true
-        }
-    }
-    // 引导要挖洞指着真实控件，所以先量好底部两颗胶囊的位置；控件还没排版时先空着
-    var tabBounds by remember { mutableStateOf<Rect?>(null) }
-    var miniPlayerBounds by remember { mutableStateOf<Rect?>(null) }
-    // 播放页里的封面 / ⋯ 由那个页面自己量，经 OnboardingSignals 回传（这里读到状态变化会自动重组）
-    val coverBounds = OnboardingSignals.coverBounds
-    val menuBounds = OnboardingSignals.menuBounds
-    val onboardingTargets = remember(tabBounds, miniPlayerBounds, coverBounds, menuBounds) {
-        buildMap {
-            tabBounds?.let { put(OnboardingTargets.BOTTOM_TABS, it) }
-            miniPlayerBounds?.let { put(OnboardingTargets.MINI_PLAYER, it) }
-            coverBounds?.let { put(OnboardingTargets.PLAYER_COVER, it) }
-            menuBounds?.let { put(OnboardingTargets.PLAYER_QUEUE_MENU, it) }
-        }
-    }
-
     // 系统返回键：tab 页统一回到「在线」；已经在首页时再按一次才退出（防误触）。
     var lastBackAt by remember { mutableStateOf(0L) }
     val tabRoots = remember {
@@ -496,10 +463,7 @@ fun AMMusicRoot(container: AppContainer) {
                     Column {
                         FloatingIsland(
                             shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 新手引导要指着这颗胶囊，先把它在根布局里的位置量下来
-                                .onGloballyPositioned { miniPlayerBounds = it.boundsInRoot() },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             MiniPlayer(
                                 state = playbackState,
@@ -522,9 +486,7 @@ fun AMMusicRoot(container: AppContainer) {
                     }
                 }
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { tabBounds = it.boundsInRoot() },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     FloatingTabBar(
                         selectedIndex = when (currentRoute) {
@@ -561,56 +523,6 @@ fun AMMusicRoot(container: AppContainer) {
                 }
             }
         }
-        }
-
-        // 新手引导：盖在浮岛之上，但不跟启动公告 / 云更新抢同一时刻——
-        // 那两个是「必须现在知道」的信息，引导可以等它们说完再讲手势。
-        val onboardingSteps = rememberOnboardingSteps()
-        // 完成一拍：这一步「App 真的变了」之后先记一下，交给遮罩层播完确认动画再往下走，
-        // 而不是当场翻页——否则用户看到的是「点完立刻换内容」，不知道自己那一下成功了没有。
-        var onboardingDoneTick by remember { mutableIntStateOf(0) }
-        val advanceOnboarding: () -> Unit = {
-            if (onboardingIndex < onboardingSteps.lastIndex) {
-                onboardingIndex += 1
-            } else {
-                container.onboardingRepository.markDone()
-                showOnboarding = false
-            }
-        }
-
-        // 引导整体淡入淡出：开场别硬闪一块黑，收工也别「啪」一下没了
-        AnimatedVisibility(
-            visible = showOnboarding && !showAnnouncement && !showUpdate,
-            enter = fadeIn(tween(Motion.ENTER)),
-            exit = fadeOut(tween(Motion.EXIT)),
-        ) {
-            val step = onboardingSteps.getOrNull(onboardingIndex)
-            // 通关判定看「App 真的变了」：路由变了 / 歌词真的开了。
-            // 放在这里而不是遮罩里，是因为这些信号只有根页面能看到。
-            LaunchedEffect(onboardingIndex, currentRoute, OnboardingSignals.lyricsOpened) {
-                val action = step?.action as? OnboardingAction.Tap ?: return@LaunchedEffect
-                val done = when {
-                    action.expectSignal == OnboardingSignal.LyricsOpened ->
-                        OnboardingSignals.lyricsOpened
-                    action.expectRoute == OnboardingAction.Tap.ANY_TAB ->
-                        currentRoute != null && currentRoute != Screen.Online.route && currentRoute in tabRoots
-                    action.expectRoute != null -> currentRoute == action.expectRoute
-                    else -> false
-                }
-                if (done) onboardingDoneTick += 1
-            }
-            OnboardingOverlay(
-                steps = onboardingSteps,
-                targets = onboardingTargets,
-                index = onboardingIndex,
-                doneTick = onboardingDoneTick,
-                onAdvance = advanceOnboarding,
-                onFinish = {
-                    container.onboardingRepository.markDone()
-                    showOnboarding = false
-                    OnboardingSignals.reset()
-                },
-            )
         }
     }
 

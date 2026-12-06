@@ -76,7 +76,6 @@ import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.AmAlertDialog
-import com.am.music.ui.onboarding.OnboardingSignals
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
@@ -352,9 +351,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(vertical = 20.dp)
-                    // 新手引导要指着这块封面：先把它在根布局里的位置量下来
-                    .onGloballyPositioned { OnboardingSignals.coverBounds = it.boundsInRoot() },
+                    .padding(vertical = 20.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // 封面 ↔ 歌词：不是硬切。旧的缩小一点淡出，新的从 86% 弹到原位，
@@ -402,7 +399,6 @@ fun PlayerScreen(
                             customCover = customCover,
                             onOpenLyrics = {
                                 showLyrics = true
-                                OnboardingSignals.lyricsOpened = true
                             },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onLongPressCover = { showCoverMenu = true },
@@ -539,9 +535,7 @@ private fun PlayerTopBar(
             Box {
                 MotionIconButton(
                     onClick = { onMenuExpandedChange(true) },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .onGloballyPositioned { OnboardingSignals.menuBounds = it.boundsInRoot() },
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,

@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -52,6 +54,7 @@ import com.am.music.data.account.PrivateChatMessage
 import com.am.music.data.model.Song
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -240,9 +243,17 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val ordered = messages.reversed()
-                items(ordered.size) { i ->
-                    val msg = ordered[i]
+                // 稳定 key：新消息淡入落位、翻历史时旧行平滑让位，而不是整列硬跳
+                itemsIndexed(
+                    ordered,
+                    key = { _, m -> "${m.ts}:${m.text}:${m.song?.key ?: "-"}" },
+                ) { _, msg ->
                     MessageRow(
+                        modifier = Modifier.animateItem(
+                            placementSpec = Motion.place(),
+                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                        ),
                         message = msg,
                         mine = msg.fromUid == myId,
                         peerAvatar = peerAvatar,
@@ -305,9 +316,10 @@ private fun MessageRow(
     peerAvatar: String,
     peerName: String,
     onPlaySong: (Song) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {

@@ -1,5 +1,12 @@
 package com.am.music.ui.social
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +54,7 @@ import com.am.music.ui.components.EmptyState
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -72,6 +80,9 @@ fun MessagesScreen(
     var invites by remember { mutableStateOf<List<RoomInvitation>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
+    // 错误条收起时留住最后一句，不会先空一行再缩回去
+    var lastMessage by remember { mutableStateOf("") }
+    LaunchedEffect(message) { message?.let { lastMessage = it } }
 
     suspend fun reload() {
         container.accountManager.chatConversations().onSuccess { conversations = it }
@@ -105,9 +116,16 @@ fun MessagesScreen(
         }
         Spacer(Modifier.height(8.dp))
 
-        message?.let {
+        AnimatedVisibility(
+            visible = message != null,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) +
+                fadeOut(tween(140)),
+        ) {
             Text(
-                text = it,
+                text = lastMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -119,9 +137,14 @@ fun MessagesScreen(
             contentPadding = PaddingValues(bottom = bottomBarInset() + 24.dp),
         ) {
             if (invites.isNotEmpty()) {
-                item { SectionLabel("一起听邀请") }
-                items(invites, key = { it.id }) { invite ->
+                item(key = "invites-header") { SectionLabel("一起听邀请") }
+                items(invites, key = { "invite-" + it.id }) { invite ->
                     InviteRow(
+                        modifier = Modifier.animateItem(
+                            placementSpec = Motion.place(),
+                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                        ),
                         invite = invite,
                         onAccept = {
                             scope.launch {
@@ -140,7 +163,7 @@ fun MessagesScreen(
                         onOpenProfile = { onOpenProfile(invite.fromUsername) },
                     )
                 }
-                item {
+                item(key = "invites-divider") {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                         thickness = 0.5.dp,
@@ -151,7 +174,7 @@ fun MessagesScreen(
 
             if (conversations.isEmpty()) {
                 if (!loading) {
-                    item {
+                    item(key = "empty") {
                         EmptyState(
                             title = "还没有私聊",
                             subtitle = "到好友页选一位好友，或者在播放页把歌分享给他",
@@ -159,8 +182,13 @@ fun MessagesScreen(
                     }
                 }
             } else {
-                items(conversations, key = { it.convId }) { conv ->
+                items(conversations, key = { "conv-" + it.convId }) { conv ->
                     ConversationRow(
+                        modifier = Modifier.animateItem(
+                            placementSpec = Motion.place(),
+                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                        ),
                         conv = conv,
                         onClick = { onOpenChat(conv.peerUsername) },
                         onLongClickAvatar = { onOpenProfile(conv.peerUsername) },
@@ -183,13 +211,14 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun InviteRow(
+    modifier: Modifier = Modifier,
     invite: RoomInvitation,
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -218,12 +247,13 @@ private fun InviteRow(
 
 @Composable
 private fun ConversationRow(
+    modifier: Modifier = Modifier,
     conv: ChatConversation,
     onClick: () -> Unit,
     onLongClickAvatar: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 10.dp),

@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +50,7 @@ import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.account.ListenRoom
 import com.am.music.data.account.RoomChatMessage
+import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.launch
 
 /**
@@ -117,9 +120,19 @@ fun RoomChatSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
                 ) {
-                    items(messages.size) { i ->
-                        val msg = messages[i]
-                        RoomChatRow(msg = msg, mine = msg.uid == myId)
+                    itemsIndexed(
+                        messages,
+                        key = { _, m -> "${m.ts}:${m.uid}:${m.text}" },
+                    ) { _, msg ->
+                        RoomChatRow(
+                            modifier = Modifier.animateItem(
+                                placementSpec = Motion.place(),
+                                fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                                fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            ),
+                            msg = msg,
+                            mine = msg.uid == myId,
+                        )
                     }
                 }
             }
@@ -176,9 +189,9 @@ fun RoomChatSheet(
 }
 
 @Composable
-private fun RoomChatRow(msg: RoomChatMessage, mine: Boolean) {
+private fun RoomChatRow(msg: RoomChatMessage, mine: Boolean, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {

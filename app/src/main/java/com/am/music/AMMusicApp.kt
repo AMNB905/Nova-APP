@@ -17,7 +17,6 @@ import com.am.music.data.lyrics.LrcParser
 import com.am.music.data.lyrics.LyricAligner
 import com.am.music.data.lyrics.LyricsRepository
 import com.am.music.data.model.Song
-import com.am.music.data.onboarding.OnboardingRepository
 import com.am.music.data.download.DownloadsRepository
 import com.am.music.data.online.MusicApi
 import com.am.music.data.online.OnlineMusicRepository
@@ -121,9 +120,6 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         playlistRepository = playlistRepository,
         favoritesRepository = favoritesRepository,
     )
-
-    /** 新手引导：看过没 + 设置页「再看一次」的信号。 */
-    val onboardingRepository = OnboardingRepository(context)
 
     /**
      * 播放侧上报（0.7.37）：当前在听 / 在线心跳 / 听歌时长。
