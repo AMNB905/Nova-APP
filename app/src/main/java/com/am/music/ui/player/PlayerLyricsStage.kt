@@ -66,8 +66,10 @@ internal fun PlayerLyricsStage(
     onAlignLine: (Int) -> Unit,
     onImportLyrics: () -> Unit,
     onBackToCover: () -> Unit,
-    /** 当前这首的 key：用来区分「换了一首」——同一首内部的状态变化不该整块重放。 */
+    /** 当前这首的 key：切歌过渡以它为键，一首歌只过渡一次。 */
     songKey: String? = null,
+    /** 按歌取歌词快照：过渡里旧/新内容各显示各的歌（切回/回滚时旧歌瞬时恢复）。 */
+    lyricsSnapshot: (String?) -> LyricsUiState = { lyricsState },
     /** 逐句对齐的进行态；active 时整屏点一下就是打点。 */
     align: LyricAlignUi = LyricAlignUi(),
     onAlignTap: () -> Unit = {},
@@ -124,27 +126,20 @@ internal fun PlayerLyricsStage(
                 },
             ),
     ) {
-        // 切歌 / loading → ready 都走同一处过渡：旧内容淡出，新内容从下方 12% 处淡入。
-        // 不加这个的话，歌词是「唰」地整块换掉，跟封面↔歌词那块有动效的观感不连。
+        // 切歌过渡以「歌」为单位：一首歌从 Loading 到 Ready（含对齐微调）只走一次过渡。
+        // 之前按 lyricsState 分键，ready→loading→ready 会连播两次过渡（0.7.63 反馈的重复渲染/偏移）
         AnimatedContent(
-            targetState = lyricsState,
+            targetState = songKey,
             transitionSpec = {
                 (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
                     slideInVertically(tween(Motion.ENTER)) { it / 8 }) togetherWith
                     fadeOut(tween(170))
             },
-            // 同一首歌的 Ready 换了行数不重放；换歌才重放
-            contentKey = { state ->
-                when (state) {
-                    LyricsUiState.Loading -> "loading"
-                    LyricsUiState.NotFound -> "none"
-                    is LyricsUiState.Ready -> "ready:" + (songKey ?: state.lines.size)
-                }
-            },
             modifier = Modifier.fillMaxSize(),
             label = "lyricsSwap",
-        ) { animated ->
-        when (val lyrics = animated) {
+        ) { key ->
+            val lyrics = lyricsSnapshot(key)
+            when (lyrics) {
             LyricsUiState.Loading -> Column(
                 modifier = Modifier
                     .fillMaxWidth()

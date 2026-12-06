@@ -318,32 +318,6 @@ private fun rememberWrappedText(text: String, widthPx: Int): WrappedText {
     }
 }
 
-/** 预排好的文本：`text` 是最终渲染串，`source` 记录每个字符在原句里的下标（插入的换行/省略号记 -1）。 */
-private class WrappedText(val text: String, val source: IntArray)
-
-/**
- * 已经「唱过去」的字数：逐字行按每个字的时间走，拼句行按每段的时间走。
- * 返回小数（正在唱的那个字唱了多少），全部唱完返回 [Float.MAX_VALUE]。
- */
-private fun litChars(line: LyricLine, positionMs: Long): Float {
-    val units = line.timeline
-    if (units.isEmpty()) return Float.MAX_VALUE
-    var chars = 0f
-    for (i in units.indices) {
-        val unit = units[i]
-        val end = units.getOrNull(i + 1)?.timeMs ?: (unit.timeMs + 500L)
-        when {
-            positionMs >= end -> chars += unit.text.length
-            positionMs <= unit.timeMs -> return chars
-            else -> {
-                val span = (end - unit.timeMs).coerceAtLeast(1L)
-                return chars + unit.text.length * ((positionMs - unit.timeMs).toFloat() / span)
-            }
-        }
-    }
-    return Float.MAX_VALUE
-}
-
 /**
  * 卡拉 OK 扫光要裁出来的区域：第 0 行到「正在唱的那一行」的上一行整行亮，
  * 当前行从左边缘切到「这个字已唱到几分」的位置。
@@ -357,27 +331,8 @@ private fun sweepPath(layout: TextLayoutResult, wrapped: WrappedText, lit: Float
     val total = wrapped.text.length
     // 空句没有可量的行，直接不出亮色层
     if (total <= 0) return path
-    var boundary = total
-    var fraction = 1f
-    if (lit < total) {
-        val sourceIndex = floor(lit).toInt()
-        var wrappedIndex = wrapped.source.indexOfFirst { it == sourceIndex }
-        var frac = (lit - sourceIndex).coerceIn(0f, 1f)
-        if (wrappedIndex < 0) {
-            // 唱到的是排版时被裁掉的字符（换行处行尾的空格、结尾省略号）：
-            // 按「前一个可见字符已唱完」亮到它末尾。直接跳整段末尾会把
-            // 最后一行整个点亮——长句第二行扫光前的整行闪亮就是这么来的
-            val prev = wrapped.source.indexOfLast { it in 0 until sourceIndex }
-            if (prev >= 0) {
-                wrappedIndex = prev
-                frac = 1f
-            }
-        }
-        if (wrappedIndex >= 0) {
-            boundary = wrappedIndex
-            fraction = frac
-        }
-    }
+    // 边界怎么找（含被裁字符的回退）在 LyricSweepMath.sweepBoundary，纯函数可直接测试
+    val (boundary, fraction) = sweepBoundary(wrapped, lit)
     val offset = boundary.coerceIn(0, total)
     val line = layout.getLineForOffset(offset)
     for (index in 0 until line) {

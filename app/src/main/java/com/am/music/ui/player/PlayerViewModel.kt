@@ -97,6 +97,20 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     /** baseLines 现在装的是哪首歌的词：所有拿 baseLines 做对齐/发布的地方都必须核对它，
      *  否则切歌瞬间会把 A 歌的词写进 B 歌的缓存，之后播 B 一直显示串来的歌词。 */
     private var baseLinesKey: String? = null
+
+    /** 会话内歌词快照（最近几首）：切歌过渡的旧/新内容各取各的歌，
+     *  切回 / 解析失败回滚时整份瞬时恢复，不闪 Loading、不重播过渡。 */
+    private class LyricMemo(
+        val lines: List<LyricLine>,
+        val offsetMs: Long,
+        val validatedKey: String?,
+        val autoAlignedKey: String?,
+        val missing: Boolean,
+    )
+
+    private val lyricsMemo = object : LinkedHashMap<String, LyricMemo>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricMemo>) = size > 6
+    }
     /** 手调累计量，叠在中位数之上。 */
     private var alignManual = 0L
     /** 上一次跳转的时刻：跳完需要一点时间让播放器真的落位。 */
@@ -172,7 +186,8 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     fun importLyrics(uri: Uri) {
         val song = playbackState.value.currentSong ?: return
         container.lyricsRepository.saveImported(song.id, uri)
-        viewModelScope.launch { loadLyrics(song) }
+        // 导入要绕过快照：快照里存的还是导入前的样子
+        viewModelScope.launch { loadLyrics(song, bypassMemo = true) }
     }
 
     fun togglePlayPause() = container.playbackManager.togglePlayPause()
@@ -196,7 +211,21 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
      * 立刻写盘，下次直接用。对齐（版本校验 / 人声能量对齐）只对没对齐过的缓存跑一次，
      * 结果同样写回缓存并打标记，避免每次进页面都重算。
      */
-    private suspend fun loadLyrics(song: Song) {
+    private suspend fun loadLyrics(song: Song, bypassMemo: Boolean = false) {
+        // 快照命中：整份恢复（不闪 Loading），切回这首/解析失败回滚都不再重播过渡
+        val memo = if (bypassMemo) null else lyricsMemo[song.key]
+        if (memo != null) {
+            if (_lyricAlign.value.active) _lyricAlign.value = LyricAlignUi()
+            alignDeviations.clear()
+            alignManual = 0L
+            baseLinesKey = song.key
+            baseLines = memo.lines
+            offsetMs = memo.offsetMs
+            validatedKey = memo.validatedKey
+            autoAlignedKey = memo.autoAlignedKey
+            publishLines()
+            return
+        }
         _lyricsState.value = LyricsUiState.Loading
         // 先落归属再清内容：后续所有对齐/发布都靠这个键核对，不能晚于任何挂起点
         baseLinesKey = song.key
@@ -217,12 +246,14 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         if (local != null) {
             baseLines = local
             publishLines()
+            memoPut(song)
             return
         }
 
         val cached = container.lyricsRepository.readCache(song.key)
         val lines = cached ?: onlineLines(song)
         if (lines == null) {
+            lyricsMemo[song.key] = LyricMemo(emptyList(), 0L, null, null, missing = true)
             _lyricsState.value = LyricsUiState.NotFound
             return
         }
@@ -241,11 +272,13 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
 
         if (!song.isOnline || offsetMs != 0L) {
             validatedKey = song.key
+            memoPut(song)
             return
         }
         // 缓存已标记为「对齐过」，不必再跑算法
         if (cached != null && container.lyricsRepository.isAligned(song.key)) {
             validatedKey = song.key
+            memoPut(song)
             return
         }
 
@@ -266,6 +299,21 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         }
         // 还没拿到播放器实测时长：交给 init 里的监听在时长就绪后补一次
         if (playDuration > 0L) validatedKey = song.key
+        memoPut(song)
+    }
+
+    /** 把当前这首的最终形态存进快照（publishLines/各收尾点调用）。 */
+    private fun memoPut(song: Song) {
+        if (baseLinesKey != song.key) return
+        lyricsMemo[song.key] = LyricMemo(baseLines, offsetMs, validatedKey, autoAlignedKey, missing = false)
+    }
+
+    /** 供歌词过渡按歌取快照：旧/新内容各显示各的歌，同一首歌内部更新不重播过渡。 */
+    fun lyricsSnapshotOf(key: String?): LyricsUiState {
+        if (key != null && key == playbackState.value.currentSong?.key) return _lyricsState.value
+        val memo = key?.let { lyricsMemo[it] } ?: return LyricsUiState.Loading
+        if (memo.missing) return LyricsUiState.NotFound
+        return LyricsUiState.Ready(shiftLines(memo.lines, memo.offsetMs))
     }
 
     /** 在线取词：先解析，解析空视为没有。 */
@@ -279,24 +327,26 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         // 归属闸：baseLines 是哪首歌的词，只有当前正在放的那首认领时才准上屏。
         // 拦住切歌瞬间旧词回灌（以及手动打点/偏移在换歌窗口里的误发）
         if (baseLinesKey != playbackState.value.currentSong?.key) return
-        val shifted = if (offsetMs == 0L) {
-            baseLines
-        } else {
-            baseLines.map { line ->
-                line.copy(
-                    timeMs = (line.timeMs + offsetMs).coerceAtLeast(0L),
-                    // 逐字时间也要跟着整份时间轴一起平移，否则扫光会和整句高亮脱节
-                    words = line.words.map { word ->
-                        word.copy(timeMs = (word.timeMs + offsetMs).coerceAtLeast(0L))
-                    },
-                    // 拼句前的分段时间同理
-                    parts = line.parts.map { part ->
-                        part.copy(timeMs = (part.timeMs + offsetMs).coerceAtLeast(0L))
-                    },
-                )
-            }
+        _lyricsState.value = LyricsUiState.Ready(shiftLines(baseLines, offsetMs))
+        baseLinesKey?.let { key ->
+            lyricsMemo[key] = LyricMemo(baseLines, offsetMs, validatedKey, autoAlignedKey, missing = false)
         }
-        _lyricsState.value = LyricsUiState.Ready(shifted)
+    }
+
+    /** 按校准偏移平移整份时间轴（整句/逐字/分段一起动，否则扫光和高亮脱节）。 */
+    private fun shiftLines(lines: List<LyricLine>, offset: Long): List<LyricLine> {
+        if (offset == 0L) return lines
+        return lines.map { line ->
+            line.copy(
+                timeMs = (line.timeMs + offset).coerceAtLeast(0L),
+                words = line.words.map { word ->
+                    word.copy(timeMs = (word.timeMs + offset).coerceAtLeast(0L))
+                },
+                parts = line.parts.map { part ->
+                    part.copy(timeMs = (part.timeMs + offset).coerceAtLeast(0L))
+                },
+            )
+        }
     }
 
     /**

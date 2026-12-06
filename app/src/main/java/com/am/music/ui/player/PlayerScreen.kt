@@ -380,6 +380,7 @@ fun PlayerScreen(
                             onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
                             onBackToCover = { showLyrics = false },
                             songKey = song.key,
+                            lyricsSnapshot = viewModel::lyricsSnapshotOf,
                             align = lyricAlign,
                             onAlignTap = viewModel::tapLyricAlign,
                             onAlignUndo = viewModel::undoLyricAlign,
