@@ -111,6 +111,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         playbackManager = playbackManager,
         repository = onlineMusicRepository,
         scope = appScope,
+        context = context,
     )
 
     /** 账户会话 + 云歌单同步中枢（accounts.xiaorou.top，登录/资料/同步）。 */
