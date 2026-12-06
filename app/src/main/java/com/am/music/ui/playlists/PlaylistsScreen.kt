@@ -59,7 +59,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.am.music.ui.components.SnowfallDialog
+import com.am.music.ui.components.SnowfallMenuLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -353,7 +354,7 @@ fun PlaylistsScreen(
     }
 
     if (preparingCover) {
-        Dialog(onDismissRequest = {}) {
+        SnowfallDialog(onDismissRequest = {}) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
@@ -529,6 +530,7 @@ private fun PosterTile(
                         )
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        SnowfallMenuLayer {
                         if (onPickCover != null) {
                             DropdownMenuItem(
                                 text = { Text("设置封面") },
@@ -564,6 +566,7 @@ private fun PosterTile(
                                     onDelete()
                                 },
                             )
+                        }
                         }
                     }
                 }

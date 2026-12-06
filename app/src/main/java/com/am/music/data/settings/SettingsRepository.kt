@@ -52,6 +52,10 @@ class SettingsRepository(context: Context) {
     private val _accentColor = MutableStateFlow(prefs.getInt(KEY_ACCENT, 0))
     val accentColor: StateFlow<Int> = _accentColor.asStateFlow()
 
+    /** 用户只能关闭飘雪；是否开启仍完全由后台 snow 字段决定。 */
+    private val _snowfallDisabled = MutableStateFlow(prefs.getBoolean(KEY_SNOWFALL_DISABLED, false))
+    val snowfallDisabled: StateFlow<Boolean> = _snowfallDisabled.asStateFlow()
+
     /**
      * 默认独占音频焦点：别人一出声（导航播报、来电、另一个音乐 App）本 App 自动让路。
      * 打开这一项就是「与其他应用同时播放」：请求焦点时不再是强制独占，两路声音可以并存。
@@ -111,6 +115,12 @@ class SettingsRepository(context: Context) {
         prefs.edit().putInt(KEY_ACCENT, argb).apply()
     }
 
+    fun setSnowfallDisabled(disabled: Boolean) {
+        if (_snowfallDisabled.value == disabled) return
+        _snowfallDisabled.value = disabled
+        prefs.edit().putBoolean(KEY_SNOWFALL_DISABLED, disabled).apply()
+    }
+
     fun setMixWithOthers(value: Boolean) {
         if (_mixWithOthers.value == value) return
         _mixWithOthers.value = value
@@ -147,5 +157,6 @@ class SettingsRepository(context: Context) {
         const val KEY_FAVORITES_NEWEST_FIRST = "favorites_newest_first"
         const val KEY_DATA_SAVER = "data_saver"
         const val KEY_ACCENT = "theme_accent"
+        const val KEY_SNOWFALL_DISABLED = "snowfall_disabled"
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.am.music.ui.components.SnowfallLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ fun ShareSongSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
+        SnowfallLayer {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -219,6 +221,7 @@ fun ShareSongSheet(
                     }
                 }
             }
+        }
         }
     }
 

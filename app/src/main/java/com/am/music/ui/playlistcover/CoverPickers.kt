@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.am.music.ui.components.SnowfallDialog
 import androidx.compose.ui.window.DialogProperties
 import com.am.music.data.playlist.PlaylistCovers
 import kotlinx.coroutines.Dispatchers
@@ -108,7 +108,7 @@ fun MediaPickerDialog(
         if (!granted) permissionLauncher.launch(mediaPermissions())
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    SnowfallDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
@@ -283,7 +283,7 @@ fun CoverCropDialog(
 
     val image = remember(bitmap) { bitmap.asImageBitmap() }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
+    SnowfallDialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(12.dp),

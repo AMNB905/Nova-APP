@@ -32,7 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.am.music.ui.components.SnowfallDialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.am.music.data.cover.CoverTransform
@@ -57,7 +57,7 @@ internal fun CoverCropDialog(
     var offsetX by remember { mutableFloatStateOf(initial.offsetX) }
     var offsetY by remember { mutableFloatStateOf(initial.offsetY) }
 
-    Dialog(
+    SnowfallDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {

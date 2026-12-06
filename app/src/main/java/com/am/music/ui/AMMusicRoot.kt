@@ -129,6 +129,8 @@ import com.am.music.ui.components.MiniPlayer
 import com.am.music.ui.components.PlaybackPending
 import com.am.music.ui.components.SnowCap
 import com.am.music.ui.components.SnowfallOverlay
+import com.am.music.ui.components.LocalSnowfallEnabled
+import com.am.music.ui.components.LocalSnowCapsEnabled
 import com.am.music.ui.components.NoticeBar
 import com.am.music.ui.components.PreparingBar
 import com.am.music.ui.components.navigationBarBottomPadding
@@ -184,6 +186,8 @@ fun AMMusicRoot(container: AppContainer) {
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
     // 远程特效开关（落雪/积雪）：update.json 的 snow 字段，启动拉取 + 半小时轮询
     val snowEnabled by container.snowEnabled.collectAsStateWithLifecycle()
+    val snowfallDisabled by container.settingsRepository.snowfallDisabled.collectAsStateWithLifecycle()
+    val snowfallEnabled = snowEnabled && !snowfallDisabled
 
     // 全局侧边栏：只留头部按钮唤起（手势关闭），避免和页面内横向滑动手势抢触控。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -407,6 +411,10 @@ fun AMMusicRoot(container: AppContainer) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
+        CompositionLocalProvider(
+            LocalSnowfallEnabled provides (snowfallEnabled && currentRoute != Screen.Player.route),
+            LocalSnowCapsEnabled provides snowEnabled,
+        ) {
         // CompositionLocal 必须罩住 ModalNavigationDrawer 本身：drawerContent 是在外层
         // 组合的，罩在内部的话抽屉里读不到 LocalDrawerClose（关闭按钮点了没反应）
         CompositionLocalProvider(
@@ -581,13 +589,6 @@ fun AMMusicRoot(container: AppContainer) {
         }
         }
 
-        // 落雪（0.7.56）：叠在页面与底部浮岛之上、新手引导与弹窗之下；纯 Canvas 绘制，
-        // 没挂任何 pointerInput，触控原样穿透。播放页整屏沉浸（封面/歌词自带氛围），
-        // 按需求不在这里叠落雪。
-        if (snowEnabled && currentRoute != Screen.Player.route) {
-            SnowfallOverlay(enabled = true, modifier = Modifier.fillMaxSize())
-        }
-
         // 新手引导：盖在浮岛之上，但不跟启动公告 / 云更新抢同一时刻——
         // 那两个是「必须现在知道」的信息，引导可以等它们说完再讲手势。
         val onboardingSteps = rememberOnboardingSteps()
@@ -742,6 +743,11 @@ fun AMMusicRoot(container: AppContainer) {
             },
         )
     }
+        if (snowfallEnabled && currentRoute != Screen.Player.route) {
+            // 最后绘制以覆盖 App 自己的引导和原生 Dialog 窗口仍由窗口内组件负责。
+            SnowfallOverlay(enabled = true, modifier = Modifier.fillMaxSize())
+        }
+        }
 }
 
 

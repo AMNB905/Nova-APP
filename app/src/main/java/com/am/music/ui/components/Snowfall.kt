@@ -1,6 +1,10 @@
 package com.am.music.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -14,7 +18,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
@@ -30,6 +38,58 @@ import kotlin.random.Random
  *  · [SnowCap]：静态积雪，沿容器顶边堆一排深浅不一的白色鼓包，只在进组合时随机一次，
  *    不参与每帧动画，开销可以忽略。
  */
+
+/** 所有弹窗窗口共用的有效飘雪状态，由 App 根节点提供。 */
+val LocalSnowfallEnabled = staticCompositionLocalOf { false }
+val LocalSnowCapsEnabled = staticCompositionLocalOf { false }
+
+@Composable
+fun WindowSnowfall(modifier: Modifier = Modifier) {
+    SnowfallOverlay(enabled = LocalSnowfallEnabled.current, modifier = modifier)
+}
+
+@Composable
+fun SnowfallSlot(content: @Composable () -> Unit) {
+    Box {
+        content()
+        WindowSnowfall(Modifier.matchParentSize())
+    }
+}
+
+@Composable
+fun SnowfallLayer(content: @Composable BoxScope.() -> Unit) {
+    Box {
+        content()
+        SnowCap(
+            enabled = LocalSnowCapsEnabled.current,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
+        )
+        WindowSnowfall(Modifier.matchParentSize())
+    }
+}
+
+@Composable
+fun SnowfallMenuLayer(content: @Composable ColumnScope.() -> Unit) {
+    Box {
+        Column(content = content)
+        SnowCap(
+            enabled = LocalSnowCapsEnabled.current,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
+        )
+        WindowSnowfall(Modifier.matchParentSize())
+    }
+}
+
+@Composable
+fun SnowfallDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        SnowfallLayer(content)
+    }
+}
 
 /** 飘雪数量：小而密的圆点，多层透明度做出远近感；再多就开始抢内容的风头了。 */
 private const val SNOW_COUNT = 64
@@ -87,9 +147,16 @@ fun SnowfallOverlay(
             val y = ((f.y + f.speed * t) % 1f) * (h + h * 0.12f) - h * 0.06f
             val x = (f.x + f.drift * sin(f.phase + f.swing * t))
                 .let { if (it < 0f) it + 1f else it } % 1f * w
+            val radius = f.radiusDp.dp.toPx()
+            // 深色轮廓把白雪从浅色页面和亮色封面里分出来；白色内芯在暗色区域仍清楚。
+            drawCircle(
+                color = Color.Black.copy(alpha = f.alpha * 0.42f),
+                radius = radius + 1.1.dp.toPx(),
+                center = Offset(x, y),
+            )
             drawCircle(
                 color = Color.White.copy(alpha = f.alpha),
-                radius = f.radiusDp.dp.toPx(),
+                radius = radius,
                 center = Offset(x, y),
             )
         }
@@ -130,7 +197,12 @@ fun SnowCap(
             main.quadraticBezierTo((x0 + x1) / 2f, bumps[i - 1] * h, x0, h * 0.38f)
         }
         main.close()
-        drawPath(main, Color.White.copy(alpha = 0.88f))
+        drawPath(main, Color.White.copy(alpha = 0.92f))
+        drawPath(
+            main,
+            Color.Black.copy(alpha = 0.20f),
+            style = Stroke(width = 1.2.dp.toPx()),
+        )
 
         val overlay = Path()
         val span = w * 0.62f

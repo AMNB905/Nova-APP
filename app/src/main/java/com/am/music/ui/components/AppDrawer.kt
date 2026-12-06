@@ -77,12 +77,14 @@ fun AppDrawerContent(
     onNavigate: (Screen) -> Unit,
 ) {
     val user by container.accountManager.session.collectAsStateWithLifecycle()
+    val snowEnabled by container.snowEnabled.collectAsStateWithLifecycle()
 
     ModalDrawerSheet(
         drawerShape = RoundedCornerShape(20.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(0.82f),
     ) {
+        Box {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -134,6 +136,13 @@ fun AppDrawerContent(
             DrawerEntryRow(
                 label = "一起听",
                 onClick = { onNavigate(if (user != null) Screen.ListenTogether else Screen.Account) },
+            )
+        }
+            SnowCap(
+                enabled = snowEnabled,
+                depth = 10.dp,
+                cornerClip = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
     }

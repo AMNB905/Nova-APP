@@ -3,7 +3,9 @@ package com.am.music.ui.components
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
@@ -27,14 +29,31 @@ fun AmAlertDialog(
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        title = title,
+        title = title?.let { slot ->
+            {
+                Box {
+                    slot()
+                    WindowSnowfall(Modifier.matchParentSize())
+                }
+            }
+        },
         text = {
             // 弹窗有自己的 window，Activity 上隐藏的导航栏管不到它；
-            // 放在 text 这一层，所有弹窗（无论有没有标题）都会执行到。
+            // 放在内容层，所有弹窗（无论有没有标题）都会执行到。
             DialogImmersive()
-            text?.invoke()
+            Box {
+                text?.invoke()
+                WindowSnowfall(Modifier.matchParentSize())
+            }
         },
-        dismissButton = dismissButton,
+        dismissButton = dismissButton?.let { slot ->
+            {
+                Box {
+                    slot()
+                    WindowSnowfall(Modifier.matchParentSize())
+                }
+            }
+        },
         shape = RoundedCornerShape(2.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
