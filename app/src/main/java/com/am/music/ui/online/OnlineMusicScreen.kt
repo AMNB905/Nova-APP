@@ -38,6 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.ui.components.HintBus
 import com.am.music.ui.components.IconAppear
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.CoverWallSkeleton
@@ -89,6 +91,11 @@ fun OnlineMusicScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val play = rememberPlayAction(container)
+
+    // 首次进在线页：教一次下滑补歌 / 右上角换一批（每条提示只弹一次）
+    LaunchedEffect(Unit) {
+        HintBus.show("online_swipe_refresh", "往下滑会自动补新歌，点右上角换一批")
+    }
 
     // 顶栏（标题 / 搜索 / 音源切换）整体作为列表第一项：下滑时内容从状态栏下面穿过
     Box(modifier = modifier.fillMaxSize()) {

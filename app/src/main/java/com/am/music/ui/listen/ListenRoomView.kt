@@ -1,0 +1,714 @@
+package com.am.music.ui.listen
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.am.music.AppContainer
+import com.am.music.data.account.ListenRoom
+import com.am.music.data.account.UserSummary
+import com.am.music.ui.components.EmptyState
+import com.am.music.ui.components.MotionIconButton
+import com.am.music.ui.components.bottomBarInset
+import com.am.music.ui.components.keyedRows
+import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.pressFeedback
+import kotlinx.coroutines.launch
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
+
+// ── 房间 ────────────────────────────────────────────────────
+
+@Composable
+internal fun RoomView(
+    container: AppContainer,
+    room: ListenRoom,
+    follow: Boolean,
+    onFollowChange: (Boolean) -> Unit,
+    message: String?,
+    onMessage: (String?) -> Unit,
+    onLeave: () -> Unit,
+    onInviteFriends: () -> Unit,
+    onAddSong: () -> Unit,
+    onOpenChat: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+) {
+    val playback by container.playbackManager.state.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    // 房主判定：本地登录账号就是房主时，亮出上一首/下一首切歌按钮
+    val isHost = container.accountManager.session.value?.id == room.hostUid
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+    ) {
+        // ── 头部：房名 + 房主徽标；右侧复制码 / 退出 ──
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = room.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (isHost) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "房主",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "房间码 ${room.code} · ${room.members.size} 人正在听",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onOpenChat) {
+                Text("聊天")
+                if (room.chat.isNotEmpty()) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = room.chat.size.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(room.code)) }) { Text("复制码") }
+            TextButton(onClick = onLeave) { Text("退出", color = MaterialTheme.colorScheme.error) }
+        }
+
+        // ── 正在播放大卡：大封面 + 状态 + 进度 + 控制条，一眼读全 ──
+        val song = room.song
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
+                    RoundedCornerShape(24.dp),
+                )
+                .padding(18.dp)
+                .animateContentSize(animationSpec = Motion.settle()),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song != null && !song.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = song.coverUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(18.dp)),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    if (song == null) {
+                        Text(
+                            "还没有人在放歌",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "点下面的「加歌」开个头，加的第一首直接开播",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (room.playing) {
+                                PlayingBars(MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = if (room.playing) "正在播放" else "已暂停",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (room.playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (room.queue.isNotEmpty()) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "队列 ${room.queueIndex + 1}/${room.queue.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            if (song != null) {
+                val shownMs = if (playback.currentSong?.key == song.key) playback.positionMs else room.projectedPositionMs()
+                val fraction = animateFloatAsState(
+                    targetValue = if (song.durationMs > 0) (shownMs.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f,
+                    animationSpec = tween(300),
+                    label = "listenProgress",
+                )
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction.value)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = formatMs(shownMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (song.durationMs > 0) "-${formatMs((song.durationMs - shownMs).coerceAtLeast(0))}" else formatMs(song.durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // 播放控制：上一首/下一首只有房主能按——切歌推给服务端，全员跟跳；
+                // 中间大按钮：本机在放房间的歌时是播放/暂停，不在时按一下加入当前歌
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isHost) {
+                        val prevIndex = (room.queueIndex - 1).takeIf { it >= 0 && room.queue.isNotEmpty() }
+                        MotionIconButton(
+                            onClick = {
+                                prevIndex?.let { idx ->
+                                    scope.launch { runCatching { container.accountManager.listenSkip(room.code, idx) } }
+                                }
+                            },
+                            enabled = prevIndex != null,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipPrevious,
+                                contentDescription = "上一首",
+                                tint = if (prevIndex != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                        Spacer(Modifier.width(24.dp))
+                    }
+                    val playingRoomSong = playback.currentSong?.key == song.key
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (playingRoomSong) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                            )
+                            .pressFeedback(scale = 0.92f, dim = 0.06f)
+                            .clickable {
+                                if (playingRoomSong) {
+                                    container.playbackManager.togglePlayPause()
+                                } else {
+                                    // 未登录禁止播放；登录态走服务端切歌（全员对齐）
+                                    if (container.accountManager.session.value == null) {
+                                        onMessage("登录后才能播放歌曲")
+                                    } else {
+                                        scope.launch { runCatching { container.accountManager.listenSkip(room.code, room.queueIndex) } }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (playingRoomSong && playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (playingRoomSong && playback.isPlaying) "暂停" else "播放",
+                            tint = if (playingRoomSong) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    if (isHost) {
+                        Spacer(Modifier.width(24.dp))
+                        val nextIndex = (room.queueIndex + 1).takeIf { it < room.queue.size }
+                        MotionIconButton(
+                            onClick = {
+                                nextIndex?.let { idx ->
+                                    scope.launch { runCatching { container.accountManager.listenSkip(room.code, idx) } }
+                                }
+                            },
+                            enabled = nextIndex != null,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "下一首",
+                                tint = if (nextIndex != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 成员与跟听 ──
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "在房间的人（${room.members.size}）",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (isHost) "你是房主，上一首/下一首随你切" else "房主可以切歌，点队列里的歌直接跳",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            // 0.7.33 强制跟听：房主多一个「强制」开关；成员的跟听被锁死在开
+            val forced = room.forceFollow
+            val followShown = follow || forced
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (forced) "强制跟听" else "跟听",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (followShown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (isHost) {
+                    Switch(
+                        checked = forced,
+                        onCheckedChange = { force ->
+                            scope.launch {
+                                runCatching { container.accountManager.listenForceFollow(room.code, force) }
+                                    .onFailure { onMessage("切换失败，稍后再试") }
+                            }
+                        },
+                    )
+                } else {
+                    Switch(
+                        checked = followShown,
+                        onCheckedChange = { if (forced) onMessage("房主已开启强制跟听") else onFollowChange(it) },
+                        enabled = !forced,
+                    )
+                }
+            }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            itemsIndexed(room.members, key = { _, it -> it.id }) { _, member ->
+                MemberChip(
+                    member = member,
+                    isHost = member.id == room.hostUid,
+                    onClick = { if (member.username.isNotBlank()) onOpenProfile(member.username) },
+                )
+            }
+        }
+
+        message?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TextButton(onClick = onInviteFriends) {
+                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("邀请好友")
+            }
+            TextButton(onClick = onAddSong) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("加歌")
+            }
+        }
+
+        QueueSection(
+            container = container,
+            room = room,
+            onMessage = onMessage,
+            onAddSong = onAddSong,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.height(bottomBarInset() + 24.dp))
+    }
+}
+
+/** 「正在播放」小均衡器：三根跳动的竖条，一眼看出歌在走。 */
+@Composable
+internal fun PlayingBars(color: Color) {
+    val transition = rememberInfiniteTransition(label = "listenEq")
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(3) { i ->
+            val h by transition.animateFloat(
+                initialValue = 3f,
+                targetValue = 11f,
+                animationSpec = infiniteRepeatable(
+                    tween(durationMillis = 380, delayMillis = i * 130, easing = LinearEasing),
+                    RepeatMode.Reverse,
+                ),
+                label = "listenEqBar$i",
+            )
+            Box(
+                modifier = Modifier
+                    .size(3.dp, h.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MemberChip(member: UserSummary, isHost: Boolean, onClick: () -> Unit = {}) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (member.avatar.isNotBlank()) {
+                AsyncImage(
+                    model = member.avatar,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+            } else {
+                Text(member.displayName.firstOrNull()?.toString() ?: "?", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = member.displayName + if (isHost) "·房主" else "",
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 队列：所有人可点播 / 拖动排序 / 删除；右上角加歌。 */
+@Composable
+internal fun QueueSection(
+    container: AppContainer,
+    room: ListenRoom,
+    onMessage: (String?) -> Unit,
+    onAddSong: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    // 本地队列镜像：拖动期间不让轮询刷新打断手感；拖完推服务端，新一轮房间数据回来再对齐
+    var localQueue by remember { mutableStateOf(room.queue) }
+    var lastRevision by remember { mutableStateOf(room.revision) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(room.revision, room.code) {
+        if (!dragging && room.revision != lastRevision) {
+            lastRevision = room.revision
+            localQueue = room.queue
+        }
+    }
+
+    val lazyListState = rememberLazyListState()
+    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        localQueue = localQueue.toMutableList().apply {
+            add(to.index, removeAt(from.index))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "队列（${localQueue.size}）",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onAddSong) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("加歌")
+        }
+    }
+
+    if (localQueue.isEmpty()) {
+        EmptyState(
+            title = "还没有歌",
+            subtitle = "任何人都可以加歌，加完自动排在队尾",
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+
+    LazyColumn(
+        state = lazyListState,
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(bottom = bottomBarInset()),
+    ) {
+        val rows = localQueue.keyedRows { it.key }
+        itemsIndexed(rows, key = { _, row -> row.first }) { index, row ->
+            val song = row.second
+            ReorderableItem(
+                reorderableState,
+                key = song.key,
+                modifier = Modifier.animateItem(
+                    placementSpec = Motion.place(),
+                    fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
+                    fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                ),
+            ) { isDragging ->
+                val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                var wasDragging by remember { mutableStateOf(false) }
+                LaunchedEffect(isDragging) {
+                    if (wasDragging && !isDragging) {
+                        dragging = false
+                        runCatching {
+                            container.accountManager.listenReorder(room.code, localQueue.map { it.key + "|" + (it.platform?.key ?: "local") })
+                        }
+                    } else if (isDragging) {
+                        dragging = true
+                    }
+                    wasDragging = isDragging
+                }
+                val isCurrent = index == room.queueIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            when {
+                                isDragging -> MaterialTheme.colorScheme.surfaceVariant
+                                isCurrent -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                else -> Color.Transparent
+                            },
+                        )
+                        .pressFeedback(scale = 1f, dim = 0.05f)
+                        .clickable {
+                            // 未登录禁止播放；登录态先推服务端（别人下一轮跟上），本地也立刻切
+                            if (container.accountManager.session.value == null) {
+                                onMessage("登录后才能播放歌曲")
+                            } else {
+                                scope.launch {
+                                    runCatching { container.accountManager.listenSkip(room.code, index) }
+                                }
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!song.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = song.coverUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        )
+                    } else {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isCurrent && room.playing) {
+                                PlayingBars(MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    MotionIconButton(onClick = {
+                        scope.launch {
+                            runCatching { container.accountManager.listenRemoveSong(room.code, index) }
+                                .onSuccess { onMessage(null) }
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "从队列移除",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.DragHandle,
+                        contentDescription = "拖动排序",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(22.dp)
+                            .draggableHandle(interactionSource = interactionSource),
+                    )
+                }
+            }
+        }
+    }
+}

@@ -113,6 +113,7 @@ import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.LocalBottomBarInset
+import com.am.music.ui.components.HintHost
 import com.am.music.ui.island.IslandNavigator
 import com.am.music.ui.navigation.AppNavGraph
 import com.am.music.ui.navigation.ExternalNavigation
@@ -365,6 +366,12 @@ fun AMMusicRoot(container: AppContainer) {
         }
     }
 
+    // 侧边抽屉开着时，返回键先关抽屉（注册在 tab 返回处理器之后，优先级更高），
+    // 不要直接走到「回在线 / 二次退出」。
+    BackHandler(enabled = drawerState.isOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -524,6 +531,16 @@ fun AMMusicRoot(container: AppContainer) {
             }
         }
         }
+
+        // 提示层：和浮岛同在一个 Box 内、画在浮岛之后——盖住浮岛，但盖不住系统 Dialog 弹窗。
+        // 层级顺序：页面内容 < 底部浮岛（小播放器 + tab）< 悬浮提示 < 弹窗（系统 Dialog 窗口）。
+        HintHost(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = (if (showBottomBars) bottomInset else collapsedBottomInset) + BOTTOM_GAP,
+                ),
+        )
     }
 
     val feed = announcementFeed
@@ -631,7 +648,6 @@ fun AMMusicRoot(container: AppContainer) {
     }
 }
 
-
 /** 从任意 Context 往上找到宿主 Activity（沉浸式要拿它的 window）。 */
 private fun Context.findActivity(): Activity? {
     var context: Context? = this
@@ -641,5 +657,3 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
-
-
