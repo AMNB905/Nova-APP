@@ -64,7 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.animateListItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
@@ -335,11 +335,7 @@ fun LocalMusicScreen(
                         SongItem(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
-                            modifier = Modifier.animateItem(
-                                placementSpec = Motion.place(),
-                                fadeInSpec = tween(280),
-                                fadeOutSpec = tween(170),
-                            ),
+                            modifier = animateListItem(),
                             onClick = { container.playbackManager.playContext(results, index) },
                             onMoreClick = { actionSong = song },
                             badge = song.downloadedQuality?.let { DownloadsRepository.qualityLabel(it) },
@@ -358,7 +354,7 @@ fun LocalMusicScreen(
                         SongItem(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
-                            modifier = Modifier.animateItem(placementSpec = Motion.place(), fadeInSpec = tween(280), fadeOutSpec = tween(170)),
+                            modifier = animateListItem(),
                             onClick = { container.playbackManager.playContext(visible, index) },
                             onMoreClick = { actionSong = song },
                             badge = DownloadsRepository.qualityLabel(song.downloadedQuality ?: ""),
@@ -380,7 +376,7 @@ fun LocalMusicScreen(
                         SongItem(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
-                            modifier = Modifier.animateItem(placementSpec = Motion.place(), fadeInSpec = tween(280), fadeOutSpec = tween(170)),
+                            modifier = animateListItem(),
                             onClick = {
                                 container.playbackManager.playContext(visible, downloads.size + index)
                             },

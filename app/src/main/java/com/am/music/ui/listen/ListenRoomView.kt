@@ -119,7 +119,7 @@ internal fun RoomView(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
+                                .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
@@ -389,7 +389,7 @@ internal fun RoomView(
             val followShown = follow || forced
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -501,7 +501,7 @@ internal fun PlayingBars(color: Color) {
 internal fun MemberChip(member: UserSummary, isHost: Boolean, onClick: () -> Unit = {}) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(CircleShape)
             .clickable(onClick = onClick)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 8.dp, vertical = 4.dp),

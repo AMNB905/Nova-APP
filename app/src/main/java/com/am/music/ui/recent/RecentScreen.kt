@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.animateListItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
@@ -227,7 +228,7 @@ fun RecentScreen(
                                 isCurrent = playbackState.currentSong?.key == song.key,
                                 onClick = { playAction(searchList, index) },
                                 onMoreClick = { actionSong = song },
-                                modifier = Modifier.animateItem(placementSpec = Motion.place(), fadeInSpec = tween(280), fadeOutSpec = tween(170)),
+                                modifier = animateListItem(),
                             )
                         }
                     }
@@ -243,7 +244,7 @@ fun RecentScreen(
                                 isCurrent = playbackState.currentSong?.key == entry.song.key,
                                 onClick = { if (index >= 0) playAction(flatSongs, index) },
                                 onMoreClick = { actionSong = entry.song },
-                                modifier = Modifier.animateItem(placementSpec = Motion.place(), fadeInSpec = tween(280), fadeOutSpec = tween(170)),
+                                modifier = animateListItem(),
                             )
                         }
                     }

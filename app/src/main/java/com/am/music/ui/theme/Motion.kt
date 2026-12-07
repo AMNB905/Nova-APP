@@ -4,8 +4,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,16 @@ object Motion {
     const val EXIT = 200
     const val SWAP = 260
 
+    /** 微小过渡（图标切换、色块淡入淡出这类「眨眼」级变化）。 */
+    const val MICRO = 120
+
+    /** 快速反馈（按下态、选中态、小弹层的进出）。 */
+    const val FAST = 160
+
+    /** 列表项进入 / 退出的统一时长：长列表滚动时不抢戏，只做淡入淡出。 */
+    const val LIST_ENTER = 280
+    const val LIST_EXIT = 170
+
     /** 会「过冲一点点再回来」的弹性：给图标、小元素用，点下去有手感。 */
     fun <T> pop() = spring<T>(dampingRatio = 0.42f, stiffness = 620f)
 
@@ -55,6 +68,19 @@ object Motion {
     /** 屏幕整体切换：横向位移用弹簧收尾，比 tween 更「活」。 */
     fun <T> travel() = spring<T>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
 }
+
+/**
+ * 列表项的统一进出动画：重排时平滑让位、增删时淡入淡出。
+ *
+ * 之前每个列表页各写一遍 `animateItem(place(), tween(280), tween(170))`，
+ * 抽成一处后，列表节奏有统一口径，改一处全局生效。
+ */
+fun LazyItemScope.animateListItem(): Modifier =
+    Modifier.animateItem(
+        placementSpec = Motion.place(),
+        fadeInSpec = tween(Motion.LIST_ENTER),
+        fadeOutSpec = tween(Motion.LIST_EXIT),
+    )
 
 /**
  * 按下去缩一点、松手弹回来的手感。

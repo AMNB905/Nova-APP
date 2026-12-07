@@ -392,7 +392,7 @@ private fun SongShareCard(song: Song, mine: Boolean, onPlay: () -> Unit) {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.06f)),
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(20.dp))

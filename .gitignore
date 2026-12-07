@@ -43,3 +43,6 @@ Desktop.ini
 # Kotlin 编译器会话临时文件
 .kotlin/
 releases/*.bak*
+
+# 发版工作目录（签名包、GitHub 响应、上传状态等本地临时件）
+dist/
