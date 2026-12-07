@@ -1,4 +1,5 @@
 package com.am.music.ui.favorites
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
@@ -199,8 +200,8 @@ fun FavoritesScreen(
         // 回执条：压下展开、收起收拢，清空收藏后不会让列表「跳一下」
         AnimatedVisibility(
             visible = message != null,
-            enter = fadeIn(tween(180)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(170, easing = Motion.EmphasizedAccel)),
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Text(
                 text = message.orEmpty(),
@@ -215,7 +216,7 @@ fun FavoritesScreen(
             uiState.songs.isEmpty() -> 1
             else -> 2
         }
-        androidx.compose.animation.Crossfade(targetState = phase, animationSpec = tween(240), label = "favPhase") { stage ->
+        androidx.compose.animation.Crossfade(targetState = phase, animationSpec = tween(Motion.SWAP), label = "favPhase") { stage ->
             when (stage) {
                 0 -> Column(Modifier.fillMaxSize()) {
                     InlineLoading("正在整理收藏…")
@@ -230,14 +231,14 @@ fun FavoritesScreen(
                     // 搜索条从标题栏下面展开，与歌单详情页同一套动效
                     AnimatedVisibility(
                         visible = searching,
-                        enter = fadeIn(tween(200)) +
+                        enter = fadeIn(tween(Motion.EXIT)) +
                             expandVertically(
                                 animationSpec = tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
                                 expandFrom = Alignment.Top,
                             ),
-                        exit = fadeOut(tween(140)) +
+                        exit = fadeOut(tween(Motion.FAST)) +
                             shrinkVertically(
-                                animationSpec = tween(200, easing = Motion.EmphasizedAccel),
+                                animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedAccel),
                                 shrinkTowards = Alignment.Top,
                             ),
                     ) {
@@ -252,7 +253,7 @@ fun FavoritesScreen(
                             )
                             val progressAlpha by animateFloatAsState(
                                 targetValue = if (computing) 1f else 0f,
-                                animationSpec = tween(160),
+                                animationSpec = tween(Motion.FAST),
                                 label = "favSearchProgress",
                             )
                             LinearProgressIndicator(
@@ -291,7 +292,7 @@ fun FavoritesScreen(
                                     // 只有「让位」这一点点过渡；被拎那行不在这层画，动不到它
                                     val shiftY by animateFloatAsState(
                                         targetValue = dragState.shiftFor(index),
-                                        animationSpec = tween(110),
+                                        animationSpec = tween(Motion.MICRO),
                                         label = "favReorderShift",
                                     )
                                     FavoriteSongRow(
@@ -392,7 +393,7 @@ private fun FavoriteSongRow(
                     scaleY = 1.02f
                 }
             }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Radius.Panel))
             .background(
                 if (isDragging) {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)

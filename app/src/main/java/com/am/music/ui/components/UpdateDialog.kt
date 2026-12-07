@@ -138,9 +138,9 @@ fun UpdateDialog(
                 AnimatedContent(
                     targetState = phase,
                     transitionSpec = {
-                        (fadeIn(tween(220, delayMillis = 30)) +
-                            slideInVertically(tween(260, easing = Motion.EmphasizedDecel)) { it / 20 }) togetherWith
-                            fadeOut(tween(150))
+                        (fadeIn(tween(Motion.SWAP, delayMillis = 30)) +
+                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it / 20 }) togetherWith
+                            fadeOut(tween(Motion.FAST))
                     },
                     label = "updatePhase",
                 ) { current ->

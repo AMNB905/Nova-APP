@@ -1,4 +1,5 @@
 package com.am.music.ui.playlists
+import com.am.music.ui.theme.Radius
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -129,7 +130,7 @@ fun ImportPlaylistDialog(
                         OutlinedButton(
                             onClick = { openGuide(context) },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(2.dp),
+                            shape = RoundedCornerShape(Radius.Control),
                             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                                 horizontal = 12.dp,

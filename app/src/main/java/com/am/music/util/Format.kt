@@ -7,6 +7,19 @@ fun formatDuration(ms: Long): String {
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
+/** 播放进度/时长的钟表式展示：支持小时（1:02:03），负数按 0 处理。固定 Locale.US。 */
+fun formatDurationClock(ms: Long): String {
+    val total = (ms.coerceAtLeast(0L)) / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%d:%02d", m, s)
+    }
+}
+
 /** 合计时长说人话：42 分钟 / 1 小时 42 分 / 12 小时。别把「612:10」丢给用户。 */
 fun formatTotalDuration(ms: Long): String {
     val minutes = (ms / 60_000L).toInt()

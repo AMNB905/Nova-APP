@@ -1,4 +1,6 @@
 package com.am.music.ui.settings
+import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 
 import android.content.Intent
 import android.net.Uri
@@ -59,8 +61,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.BuildConfig
 import com.am.music.data.cache.CacheSnapshot
-import com.am.music.data.settings.AudioQuality
-import com.am.music.data.settings.ThemeMode
 import com.am.music.data.update.UpdateInfo
 import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.FadingImage
@@ -70,7 +70,6 @@ import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
-import com.am.music.ui.theme.ThemeAccentPresets
 import com.am.music.util.formatBytes
 import kotlinx.coroutines.launch
 
@@ -90,13 +89,6 @@ fun SettingsScreen(
     /** 歌词缓存不在这里一刀切：进子页面按歌挑，或者勾一批一起删。 */
     onOpenLyricsCache: () -> Unit = {},
 ) {
-    val quality by container.settingsRepository.quality.collectAsStateWithLifecycle()
-    val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
-    val accentArgb by container.settingsRepository.accentColor.collectAsStateWithLifecycle()
-    val mixWithOthers by container.settingsRepository.mixWithOthers.collectAsStateWithLifecycle()
-    val hideSystemIsland by container.settingsRepository.hideSystemMediaIsland.collectAsStateWithLifecycle()
-    val dataSaver by container.settingsRepository.dataSaver.collectAsStateWithLifecycle()
-    val sleepRemaining by container.sleepTimer.remainingSeconds.collectAsStateWithLifecycle()
     var showSleepDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val versionName = remember(context) {
@@ -152,236 +144,17 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.outline,
         )
 
-        SettingGroup(title = "播放", summary = quality.label) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AudioQuality.entries.forEach { level ->
-                    Chip(
-                        text = level.label,
-                        selected = level == quality,
-                        onClick = {
-                            container.settingsRepository.setQuality(level)
-                            // 切档后旧直链立即失效：清缓存，下一次点播按新档解析
-                            container.onlineMusicRepository.clearStreamCache()
-                            cacheCleared = false
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = quality.note + "。之后播放才生效。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            Text(
-                text = "与其他应用同时播放",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (mixWithOthers) {
-                    "允许与其他应用同时出声。"
-                } else {
-                    "其他应用出声时自动暂停。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip(
-                    text = "独占",
-                    selected = !mixWithOthers,
-                    onClick = { container.settingsRepository.setMixWithOthers(false) },
-                )
-                Chip(
-                    text = "同时播放",
-                    selected = mixWithOthers,
-                    onClick = { container.settingsRepository.setMixWithOthers(true) },
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            Text(
-                text = "系统媒体岛",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (hideSystemIsland) {
-                    "不顶出系统媒体岛，通知栏和按键照常。"
-                } else {
-                    "播放时由系统顶出媒体岛。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip(
-                    text = "跟随系统",
-                    selected = !hideSystemIsland,
-                    onClick = { container.settingsRepository.setHideSystemMediaIsland(false) },
-                )
-                Chip(
-                    text = "关闭",
-                    selected = hideSystemIsland,
-                    onClick = { container.settingsRepository.setHideSystemMediaIsland(true) },
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            // 0.7.33 省流模式：开着就不主动加载任何在线图片（封面/头像/横幅全空）
-            Text(
-                text = "省流模式",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (dataSaver) {
-                    "已开启：封面等在线图片一律不加载，音频照常。"
-                } else {
-                    "关闭：正常加载封面与图片。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip(
-                    text = "关闭",
-                    selected = !dataSaver,
-                    onClick = { container.settingsRepository.setDataSaver(false) },
-                )
-                Chip(
-                    text = "开启",
-                    selected = dataSaver,
-                    onClick = { container.settingsRepository.setDataSaver(true) },
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            ActionRow(
-                title = "定时关闭",
-                subtitle = if (sleepRemaining > 0L) {
-                    "还剩 ${formatRemaining(sleepRemaining)}"
-                } else {
-                    "未开启"
-                },
-                action = if (sleepRemaining > 0L) "取消" else "设置",
-                onAction = {
-                    if (sleepRemaining > 0L) {
-                        container.sleepTimer.cancel()
-                        PlaybackNotice.brief("已取消定时关闭")
-                    } else {
-                        showSleepDialog = true
-                    }
-                },
-            )
-        }
+        PlaybackSettingsGroup(
+            container = container,
+            onShowSleepDialog = { showSleepDialog = true },
+            onQualityChanged = { cacheCleared = false },
+        )
 
         IslandSettingsGroup()
 
         FloatingLyricsSettingsGroup()
 
-        SettingGroup(title = "外观", summary = themeMode.label) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    Chip(
-                        text = mode.label,
-                        selected = mode == themeMode,
-                        onClick = { container.settingsRepository.setThemeMode(mode) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "主题色",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            Text(
-                text = "按钮图标换色。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ThemeAccentPresets.forEach { preset ->
-                    val selected = accentArgb == preset
-                    // 0 = 默认黑白，就用当前前景色画一颗「黑白点」
-                    val fill = if (preset == 0) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        Color(preset)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(fill)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                },
-                                shape = CircleShape,
-                            )
-                            .clickable {
-                                container.settingsRepository.setAccentColor(preset)
-                            },
-                    )
-                }
-            }
-        }
+        AppearanceSettingsGroup(container)
 
         // 存储默认收起：四行清理按钮 + 一键清理不需要一直占着屏幕，标题上已经写了总占用
         SettingGroup(title = "存储与缓存", summary = storageSummary, initiallyExpanded = false) {
@@ -635,7 +408,7 @@ internal fun SettingGroup(
             AnimatedContent(
                 targetState = summary,
                 transitionSpec = {
-                    fadeIn(tween(200, delayMillis = 20)) togetherWith fadeOut(tween(140))
+                    fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))
                 },
                 label = "groupSummary",
             ) { text ->
@@ -651,9 +424,9 @@ internal fun SettingGroup(
         AnimatedContent(
             targetState = expanded,
             transitionSpec = {
-                (fadeIn(tween(150, delayMillis = 20)) +
+                (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                     scaleIn(spring(dampingRatio = 0.45f, stiffness = 560f), initialScale = 0.5f)) togetherWith
-                    fadeOut(tween(120))
+                    fadeOut(tween(Motion.MICRO))
             },
             label = "groupSign",
         ) { isExpanded ->
@@ -668,9 +441,9 @@ internal fun SettingGroup(
     AnimatedVisibility(
         visible = expanded,
         enter = expandVertically(
-            animationSpec = tween(200, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
-        ) + fadeIn(tween(160)),
-        exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(tween(140)),
+            animationSpec = tween(Motion.EXIT, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+        ) + fadeIn(tween(Motion.FAST)),
+        exit = shrinkVertically(animationSpec = tween(Motion.EXIT)) + fadeOut(tween(Motion.FAST)),
     ) {
         Column(
             modifier = Modifier.padding(bottom = 10.dp),
@@ -696,7 +469,7 @@ private fun AuthorRow() {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(Radius.Control))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             FadingImage(
@@ -716,25 +489,13 @@ private fun AuthorRow() {
     }
 }
 
-/** 剩余时间：一小时以内报 mm:ss，超过报 h:mm:ss。 */
-private fun formatRemaining(seconds: Long): String {
-    val h = seconds / 3600
-    val m = (seconds % 3600) / 60
-    val s = seconds % 60
-    return if (h > 0) {
-        "%d:%02d:%02d".format(h, m, s)
-    } else {
-        "%02d:%02d".format(m, s)
-    }
-}
-
 /** 作者头像：https 必填（明文 http 会被系统拦掉）。 */
 private const val AUTHOR_AVATAR_URL =
     "https://q2.qlogo.cn/headimg_dl?dst_uin=1958832195&spec=5"
 
 
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     title: String,
     subtitle: String,
     action: String,
@@ -768,7 +529,7 @@ private fun ActionRow(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+internal fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

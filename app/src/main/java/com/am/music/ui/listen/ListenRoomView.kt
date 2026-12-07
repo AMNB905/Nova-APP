@@ -1,4 +1,5 @@
 package com.am.music.ui.listen
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -153,12 +154,12 @@ internal fun RoomView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 14.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(Radius.Sheet))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .border(
                     1.dp,
                     MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
-                    RoundedCornerShape(24.dp),
+                    RoundedCornerShape(Radius.Sheet),
                 )
                 .padding(18.dp)
                 .animateContentSize(animationSpec = Motion.settle()),
@@ -171,13 +172,13 @@ internal fun RoomView(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(92.dp)
-                            .clip(RoundedCornerShape(18.dp)),
+                            .clip(RoundedCornerShape(Radius.Sheet)),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .size(92.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(Radius.Sheet))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -246,7 +247,7 @@ internal fun RoomView(
                 val shownMs = if (playback.currentSong?.key == song.key) playback.positionMs else room.projectedPositionMs()
                 val fraction = animateFloatAsState(
                     targetValue = if (song.durationMs > 0) (shownMs.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f,
-                    animationSpec = tween(300),
+                    animationSpec = tween(Motion.ENTER),
                     label = "listenProgress",
                 )
                 Spacer(Modifier.height(16.dp))
@@ -490,7 +491,7 @@ internal fun PlayingBars(color: Color) {
             Box(
                 modifier = Modifier
                     .size(3.dp, h.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(Radius.Control))
                     .background(color),
             )
         }
@@ -604,8 +605,8 @@ internal fun QueueSection(
                 key = song.key,
                 modifier = Modifier.animateItem(
                     placementSpec = Motion.place(),
-                    fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                    fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                    fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                    fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                 ),
             ) { isDragging ->
                 val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -625,7 +626,7 @@ internal fun QueueSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(Radius.Card))
                         .background(
                             when {
                                 isDragging -> MaterialTheme.colorScheme.surfaceVariant
@@ -654,7 +655,7 @@ internal fun QueueSection(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                                .clip(RoundedCornerShape(Radius.Card)),
                         )
                     } else {
                         Text(

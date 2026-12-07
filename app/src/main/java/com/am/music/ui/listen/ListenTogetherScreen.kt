@@ -1,4 +1,5 @@
 package com.am.music.ui.listen
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -303,7 +304,7 @@ private fun Lobby(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(Radius.Panel))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -348,7 +349,7 @@ private fun Lobby(
                 onValueChange = { onJoinCodeChange(it.uppercase().take(8)) },
                 singleLine = true,
                 label = { Text("房间码") },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(Radius.Panel),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -387,7 +388,7 @@ private fun Lobby(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(Radius.Panel))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .pressFeedback(scale = 1f, dim = 0.06f)
                         .clickable {

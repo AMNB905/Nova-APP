@@ -1,4 +1,6 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -79,7 +81,7 @@ internal fun ClearScreenPlayer(
                 uri = song.albumArtUri,
                 songKey = song.key,
                 size = side,
-                shape = RoundedCornerShape(3.dp),
+                shape = RoundedCornerShape(Radius.Control),
             )
         }
 
@@ -87,8 +89,8 @@ internal fun ClearScreenPlayer(
         AnimatedVisibility(
             visible = hintVisible,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(300)),
-            exit = fadeOut(tween(420)),
+            enter = fadeIn(tween(Motion.ENTER)),
+            exit = fadeOut(tween(Motion.SLOW)),
         ) {
             Text(
                 text = "点击任意位置退出",

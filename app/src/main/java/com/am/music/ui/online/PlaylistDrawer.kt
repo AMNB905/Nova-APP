@@ -1,4 +1,5 @@
 package com.am.music.ui.online
+import com.am.music.ui.theme.Radius
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -94,8 +95,8 @@ internal fun BoxScope.PlaylistDrawer(
     // 遮罩：吃掉所有手势，别让下面的列表跟着滚；轻点关闭
     AnimatedVisibility(
         visible = open,
-        enter = fadeIn(tween(160)),
-        exit = fadeOut(tween(180)),
+        enter = fadeIn(tween(Motion.FAST)),
+        exit = fadeOut(tween(Motion.EXIT)),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
@@ -126,18 +127,18 @@ internal fun BoxScope.PlaylistDrawer(
     AnimatedVisibility(
         visible = open,
         enter = slideInVertically(
-            animationSpec = tween(300, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+            animationSpec = tween(Motion.ENTER, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
             initialOffsetY = { it },
-        ) + fadeIn(tween(200)),
+        ) + fadeIn(tween(Motion.EXIT)),
         exit = slideOutVertically(
-            animationSpec = tween(240, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)),
+            animationSpec = tween(Motion.SWAP, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)),
             targetOffsetY = { it },
-        ) + fadeOut(tween(200)),
+        ) + fadeOut(tween(Motion.EXIT)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         val current = shown ?: return@AnimatedVisibility
         Surface(
-            shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp),
+            shape = RoundedCornerShape(topStart = Radius.Control, topEnd = Radius.Control),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
             modifier = Modifier
@@ -182,7 +183,7 @@ internal fun BoxScope.PlaylistDrawer(
                 Crossfade(
                     targetState = shownLoading,
                     modifier = Modifier.weight(1f),
-                    animationSpec = tween(220),
+                    animationSpec = tween(Motion.SWAP),
                     label = "drawerBody",
                 ) { isLoading ->
                     if (isLoading) {
@@ -209,7 +210,7 @@ internal fun BoxScope.PlaylistDrawer(
                                     isCurrent = song.key == currentKey,
                                     onClick = { onPlayAt(index) },
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(240),
+                                        fadeInSpec = tween(Motion.SWAP),
                                         placementSpec = Motion.place(),
                                     ),
                                 )
@@ -237,7 +238,7 @@ private fun PlaylistHeader(
             AlbumArt(
                 uri = playlist.coverUrl?.let { Uri.parse(it) },
                 size = 84.dp,
-                shape = RoundedCornerShape(2.dp),
+                shape = RoundedCornerShape(Radius.Control),
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {

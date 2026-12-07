@@ -78,7 +78,7 @@ internal fun PlayerTransportBar(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(160),
+        animationSpec = tween(Motion.FAST),
         label = "scrubTimeColor",
     )
 
@@ -119,9 +119,9 @@ internal fun PlayerTransportBar(
                 AnimatedContent(
                     targetState = playMode,
                     transitionSpec = {
-                        (fadeIn(tween(150, delayMillis = 20)) +
+                        (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                             scaleIn(Motion.pop(), initialScale = 0.56f)) togetherWith
-                            (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f))
+                            (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.8f))
                     },
                     label = "playMode",
                 ) { mode ->
@@ -151,9 +151,9 @@ internal fun PlayerTransportBar(
                 AnimatedContent(
                     targetState = isPlaying,
                     transitionSpec = {
-                        (fadeIn(tween(140, delayMillis = 20)) +
+                        (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                             scaleIn(Motion.pop(), initialScale = 0.56f)) togetherWith
-                            (fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.82f))
+                            (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.82f))
                     },
                     label = "playPause",
                 ) { playing ->
@@ -195,7 +195,7 @@ internal fun PlayerSongMeta(
         transitionSpec = {
             (fadeIn(tween(Motion.SWAP, delayMillis = 70)) +
                 slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 6 }) togetherWith
-                (fadeOut(tween(180)) + slideOutVertically(tween(Motion.EXIT)) { -it / 10 })
+                (fadeOut(tween(Motion.EXIT)) + slideOutVertically(tween(Motion.EXIT)) { -it / 10 })
         },
         label = "songMeta",
         modifier = modifier,

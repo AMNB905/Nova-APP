@@ -120,9 +120,9 @@ fun MessagesScreen(
             visible = message != null,
             enter = expandVertically(
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
-            ) + fadeIn(tween(200)),
-            exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) +
-                fadeOut(tween(140)),
+            ) + fadeIn(tween(Motion.EXIT)),
+            exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Top) +
+                fadeOut(tween(Motion.FAST)),
         ) {
             Text(
                 text = lastMessage,
@@ -142,8 +142,8 @@ fun MessagesScreen(
                     InviteRow(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         invite = invite,
                         onAccept = {
@@ -186,8 +186,8 @@ fun MessagesScreen(
                     ConversationRow(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         conv = conv,
                         onClick = { onOpenChat(conv.peerUsername) },

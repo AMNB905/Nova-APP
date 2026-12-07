@@ -1,4 +1,5 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -33,7 +34,7 @@ import java.io.File
 internal fun CustomCoverArt(
     cover: CustomCover,
     size: Dp,
-    shape: Shape = RoundedCornerShape(3.dp),
+    shape: Shape = RoundedCornerShape(Radius.Control),
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current

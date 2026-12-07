@@ -46,6 +46,7 @@ import com.am.music.AMMusicApp
 import com.am.music.data.island.IslandAppearance
 import com.am.music.data.island.IslandPrefs
 import com.am.music.data.model.Song
+import com.am.music.util.formatDurationClock
 import com.am.music.ui.island.IslandDebug
 import com.am.music.ui.island.IslandNavigator
 import com.am.music.ui.island.IslandProgressLineView
@@ -61,6 +62,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 频谱动画一个周期时长（毫秒）：1 秒一圈，视觉上连续跳动。 */
+private const val SPECTRUM_FRAME_MS = 1000L
+
+/** 进度条千分比上限：0..1000 表示 0%..100%，比 0..100 更细。 */
+private const val PROGRESS_MAX_THOUSANDTH = 1000
 
 /**
  * 灵动岛（系统级悬浮窗，仿 iOS Dynamic Island）。
@@ -354,7 +361,7 @@ class DynamicIslandService : Service() {
             includeFontPadding = false
         }
         val tProgress = SeekBar(this, null, android.R.attr.seekBarStyle).apply {
-            max = 1000
+            max = PROGRESS_MAX_THOUSANDTH
             progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x33FFFFFF.toInt())
             thumbTintList = android.content.res.ColorStateList.valueOf(accentColor)
@@ -370,7 +377,7 @@ class DynamicIslandService : Service() {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
                         val player = playbackState()?.durationMs ?: 0L
-                        curTimeTv?.text = timeText((progress / 1000f * player).toLong())
+                        curTimeTv?.text = formatDurationClock((progress / 1000f * player).toLong())
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -1237,8 +1244,8 @@ class DynamicIslandService : Service() {
         val p = progressBar
         if (p != null && !seekDragging) {
             p.progress = if (duration > 0) ((position.toFloat() / duration) * 1000).toInt().coerceIn(0, 1000) else 0
-            curTimeTv?.text = timeText(position)
-            totalTimeTv?.text = timeText(duration)
+            curTimeTv?.text = formatDurationClock(position)
+            totalTimeTv?.text = formatDurationClock(duration)
         }
 
         val pb = playBtn
@@ -1316,7 +1323,7 @@ class DynamicIslandService : Service() {
         val sv = spectrumView ?: return
         lastSpectrumFrame = 0L
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1000L
+            duration = SPECTRUM_FRAME_MS
             repeatCount = ValueAnimator.INFINITE
             addUpdateListener {
                 val now = SystemClock.elapsedRealtime()
@@ -1387,19 +1394,6 @@ class DynamicIslandService : Service() {
     }
 
     private fun screenWidth(): Int = runCatching { resources.displayMetrics.widthPixels }.getOrDefault(1080)
-
-    /** m:ss，长于 1 小时就是 h:mm:ss；展开卡里两行时间要对齐，所以不定长补零。 */
-    private fun timeText(ms: Long): String {
-        val total = (ms.coerceAtLeast(0L)) / 1000
-        val h = total / 3600
-        val m = (total % 3600) / 60
-        val s = total % 60
-        return if (h > 0) {
-            String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
-        } else {
-            String.format(java.util.Locale.US, "%d:%02d", m, s)
-        }
-    }
 
     private fun screenHeight(): Int = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

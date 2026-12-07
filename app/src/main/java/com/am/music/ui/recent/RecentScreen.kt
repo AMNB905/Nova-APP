@@ -152,14 +152,14 @@ fun RecentScreen(
         // 搜索条从标题栏下面展开：高度和透明度一起动，与歌单详情页同一套手感
         AnimatedVisibility(
             visible = searching,
-            enter = fadeIn(tween(200)) +
+            enter = fadeIn(tween(Motion.EXIT)) +
                 expandVertically(
                     animationSpec = tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
                     expandFrom = Alignment.Top,
                 ),
-            exit = fadeOut(tween(140)) +
+            exit = fadeOut(tween(Motion.FAST)) +
                 shrinkVertically(
-                    animationSpec = tween(200, easing = Motion.EmphasizedAccel),
+                    animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedAccel),
                     shrinkTowards = Alignment.Top,
                 ),
         ) {
@@ -174,7 +174,7 @@ fun RecentScreen(
                 )
                 val progressAlpha by animateFloatAsState(
                     targetValue = if (computing) 1f else 0f,
-                    animationSpec = tween(160),
+                    animationSpec = tween(Motion.FAST),
                     label = "recentSearchProgress",
                 )
                 LinearProgressIndicator(
@@ -194,7 +194,7 @@ fun RecentScreen(
             uiState.entries.isEmpty() -> 1
             else -> 2
         }
-        Crossfade(targetState = phase, animationSpec = tween(240), label = "recentPhase") { stage ->
+        Crossfade(targetState = phase, animationSpec = tween(Motion.SWAP), label = "recentPhase") { stage ->
         when (stage) {
             0 -> Column(Modifier.fillMaxSize()) {
                 InlineLoading("正在读取播放记录…")

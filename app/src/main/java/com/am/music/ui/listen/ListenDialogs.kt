@@ -1,4 +1,5 @@
 package com.am.music.ui.listen
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -206,7 +207,7 @@ internal fun AddSongDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(Radius.Card))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(3.dp),
                 ) {
@@ -214,7 +215,7 @@ internal fun AddSongDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(Radius.Card))
                                 .background(if (mode == index) MaterialTheme.colorScheme.surface else Color.Transparent)
                                 .selectable(selected = mode == index) { mode = index }
                                 .padding(vertical = 7.dp),
@@ -238,7 +239,7 @@ internal fun AddSongDialog(
                             onValueChange = { keyword = it },
                             singleLine = true,
                             label = { Text("搜索歌曲") },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(Radius.Card),
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { doSearch() }, enabled = keyword.isNotBlank() && !searching) {
@@ -358,7 +359,7 @@ internal fun SongPickList(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(RoundedCornerShape(Radius.Card)),
                     )
                     Spacer(Modifier.width(10.dp))
                 }

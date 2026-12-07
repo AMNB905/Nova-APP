@@ -1,4 +1,5 @@
 package com.am.music.ui.ranking
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -173,8 +174,8 @@ fun RankingScreen(
                 LoadingBlock(
                     boardName = selected.name,
                     modifier = Modifier.animateItem(
-                        fadeInSpec = tween(200),
-                        fadeOutSpec = tween(140),
+                        fadeInSpec = tween(Motion.EXIT),
+                        fadeOutSpec = tween(Motion.FAST),
                     ),
                 )
             }
@@ -203,8 +204,8 @@ fun RankingScreen(
                     onClick = { play(songs, index) },
                     // 换榜（新 key 进场）淡入；同名歌曲换位走 placement 弹簧，行会滑过去而不是瞬移
                     modifier = Modifier.animateItem(
-                        fadeInSpec = tween(240),
-                        fadeOutSpec = tween(160),
+                        fadeInSpec = tween(Motion.SWAP),
+                        fadeOutSpec = tween(Motion.FAST),
                         placementSpec = Motion.place(),
                     ),
                 )
@@ -273,7 +274,7 @@ private fun BoardChip(board: RankingBoard, selected: Boolean, onClick: () -> Uni
         style = MaterialTheme.typography.bodySmall,
         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(Radius.Control))
             .background(
                 if (selected) {
                     MaterialTheme.colorScheme.primary
@@ -316,7 +317,7 @@ private fun RankSongRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        AlbumArt(uri = song.albumArtUri, size = 44.dp, shape = RoundedCornerShape(2.dp), songKey = song.key)
+        AlbumArt(uri = song.albumArtUri, size = 44.dp, shape = RoundedCornerShape(Radius.Control), songKey = song.key)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -1,4 +1,5 @@
 package com.am.music.ui.playlists
+import com.am.music.ui.theme.Motion
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -87,7 +88,7 @@ fun AddSongsScreen(
                 val added = song.id in uiState.addedIds
                 Row(
                     modifier = Modifier
-                        .animateItem(fadeInSpec = tween(240))
+                        .animateItem(fadeInSpec = tween(Motion.SWAP))
                         .fillMaxWidth()
                         .pressFeedback(scale = 1f, dim = 0.05f)
                         .clickable { viewModel.toggle(song) }

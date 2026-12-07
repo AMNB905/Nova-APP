@@ -1,4 +1,5 @@
 package com.am.music.ui.listen
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -127,8 +128,8 @@ fun RoomChatSheet(
                         RoomChatRow(
                             modifier = Modifier.animateItem(
                                 placementSpec = Motion.place(),
-                                fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                                fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                                fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                                fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                             ),
                             msg = msg,
                             mine = msg.uid == myId,
@@ -159,7 +160,7 @@ fun RoomChatSheet(
                     modifier = Modifier.weight(1f),
                     placeholder = { Text("说点什么…") },
                     maxLines = 3,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(Radius.Sheet),
                 )
                 Spacer(Modifier.width(6.dp))
                 IconButton(

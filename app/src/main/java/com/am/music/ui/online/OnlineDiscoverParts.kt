@@ -1,4 +1,6 @@
 package com.am.music.ui.online
+import com.am.music.ui.theme.Radius
+import androidx.compose.ui.graphics.RectangleShape
 
 import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
@@ -69,7 +71,7 @@ internal fun ConnectionStatus(reachable: Boolean?) {
         Box(
             modifier = Modifier
                 .size(5.dp)
-                .clip(RoundedCornerShape(0.dp))
+                .clip(RectangleShape)
                 .background(
                     if (reachable == false) {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
@@ -225,7 +227,7 @@ internal fun SectionHeader(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(Radius.Control))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -246,7 +248,7 @@ internal fun KeywordChip(word: String, onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(Radius.Control))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -324,7 +326,7 @@ internal fun DailyPager(
                     modifier = Modifier
                         .weight(1f)
                         .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
+                        .clip(RoundedCornerShape(Radius.Control))
                         .background(
                             if (active) {
                                 MaterialTheme.colorScheme.primary
@@ -361,7 +363,7 @@ private fun DailySongCell(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(Radius.Control))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -413,7 +415,7 @@ internal fun PlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(Radius.Control))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {

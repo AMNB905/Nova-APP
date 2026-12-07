@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
@@ -179,7 +180,7 @@ private fun QualityRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(Radius.Control))
             .pressFeedback(scale = 1f, dim = 0.06f)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
@@ -203,7 +204,7 @@ private fun QualityRow(
                         else -> "未下载"
                     },
                     transitionSpec = {
-                        fadeIn(tween(190, delayMillis = 20)) togetherWith fadeOut(tween(140))
+                        fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))
                     },
                     label = "qualityStatus",
                 ) { status ->
@@ -233,15 +234,15 @@ private fun QualityRow(
         // 进度线是「撑开」的：出现/收回都带高度动画，取消下载时不会把下面几行往上顶
         AnimatedVisibility(
             visible = running,
-            enter = expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(180, easing = Motion.EmphasizedAccel)) + fadeOut(tween(140)),
+            enter = expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) + fadeIn(tween(Motion.EXIT)),
+            exit = shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)) + fadeOut(tween(Motion.FAST)),
         ) {
             Column {
                 Spacer(Modifier.height(6.dp))
                 // 下载进度本身也平滑一下：上游是几百毫秒一跳的数字，直接喂给进度条会一格一格蹦
                 val fraction by animateFloatAsState(
                     targetValue = task?.fraction ?: 0f,
-                    animationSpec = tween(420),
+                    animationSpec = tween(Motion.SLOW),
                     label = "qualityProgress",
                 )
                 LinearProgressIndicator(

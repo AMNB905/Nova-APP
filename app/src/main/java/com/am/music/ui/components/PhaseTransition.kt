@@ -69,7 +69,7 @@ fun FadingImage(
     var loaded by remember(model) { mutableStateOf(false) }
     val appear by animateFloatAsState(
         targetValue = if (loaded) 1f else 0f,
-        animationSpec = tween(300, easing = Motion.EmphasizedDecel),
+        animationSpec = tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
         label = "imageAppear",
     )
     AsyncImage(

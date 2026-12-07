@@ -246,7 +246,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             // 把真实错误码/原因记下来：
             // 1) logcat 里能查（NovaPlay）；
             // 2) 放弃时那句话带上它，用户报问题时能直接看出是网络、还是解码、还是解封装。
-            val detail = errorDetail(error)
+            val detail = playbackErrorDetail(error)
             android.util.Log.w("NovaPlay", "player error song=${song.title} code=${error.errorCodeName} detail=$detail")
             lastErrorDetail = detail
             requestRepair(song, "播放中断")
@@ -1241,7 +1241,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             }
             else -> {
                 repairStage = STAGE_GIVE_UP
-                toast(giveUpText(reason))
+                toast(giveUpMessage(reason, lastErrorDetail))
             }
         }
     }
@@ -1266,40 +1266,6 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         repairStage = STAGE_NONE
         healthMuteUntil = 0L
         lastErrorDetail = null
-    }
-
-    /**
-     * 放弃时给用户的一句话。
-     *
-     * 带上**真实原因**：用户报「放不出来」时，只有「网络不稳」这种笼统说法是查不下去的；
-     * 写明「服务器返回 403 / 音频格式读不出来 / 解码器启动失败」，一眼就知道下一步查哪儿。
-     */
-    private fun giveUpText(reason: String): String {
-        val detail = lastErrorDetail
-        return if (detail.isNullOrBlank()) {
-            "$reason，这首暂时放不出来，可以先听别的"
-        } else {
-            "$reason（$detail），这首暂时放不出来，可以先听别的"
-        }
-    }
-
-    /** 把 [PlaybackException] 翻译成一句人能看懂的短句。 */
-    private fun errorDetail(error: PlaybackException): String {
-        val chain = generateSequence(error as Throwable?) { it.cause }.toList()
-        chain.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
-            .firstOrNull()?.let { return "服务器返回 ${it.responseCode}" }
-        return when (error.errorCode) {
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "解码器启动失败"
-            PlaybackException.ERROR_CODE_DECODING_FAILED -> "解码失败"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "音频文件损坏"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "音频格式读不出来"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "连不上音频服务器"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "音频服务器超时"
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "音频地址无效"
-            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频输出打不开"
-            else -> chain.lastOrNull { !it.message.isNullOrBlank() }?.message?.take(40)
-                ?: error.errorCodeName
-        }
     }
 
     /**
@@ -1328,7 +1294,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         if (resolver == null) {
             // 没有网络层可用（比如纯本地场景）：没得修，直接收手
             repairStage = STAGE_GIVE_UP
-            toast(giveUpText(reason))
+            toast(giveUpMessage(reason, lastErrorDetail))
             return
         }
 
@@ -1349,7 +1315,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         if (url.isNullOrBlank()) {
             // 原音源签不出地址：到此为止，不再重试、不再找别的音源
             repairStage = STAGE_GIVE_UP
-            toast(giveUpText(reason))
+            toast(giveUpMessage(reason, lastErrorDetail))
             return
         }
 

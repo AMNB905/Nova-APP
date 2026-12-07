@@ -1,4 +1,5 @@
 package com.am.music.ui.social
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -195,7 +196,7 @@ fun UserProfileScreen(
         // remember(p.username)：切到另一个人的主页时重新播一次。
         val appear = remember(p.username) { Animatable(0f) }
         LaunchedEffect(appear) {
-            appear.animateTo(1f, tween(340, easing = Motion.EmphasizedDecel))
+            appear.animateTo(1f, tween(Motion.ENTER, easing = Motion.EmphasizedDecel))
         }
 
         Column(
@@ -241,7 +242,7 @@ fun UserProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Radius.Card))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +252,7 @@ fun UserProfileScreen(
                             model = nowPlaying.coverUrl,
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(6.dp)),
+                                .clip(RoundedCornerShape(Radius.Thumb)),
                         )
                         Spacer(Modifier.width(10.dp))
                     }
@@ -332,9 +333,9 @@ fun UserProfileScreen(
                 visible = message != null,
                 enter = expandVertically(
                     animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
-                ) + fadeIn(tween(200)),
-                exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) +
-                    fadeOut(tween(140)),
+                ) + fadeIn(tween(Motion.EXIT)),
+                exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Top) +
+                    fadeOut(tween(Motion.FAST)),
             ) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -372,7 +373,7 @@ fun UserProfileScreen(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(Radius.Card))
                                     .background(
                                         if (badge.unlocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
@@ -433,7 +434,7 @@ fun UserProfileScreen(
                                 model = list.cover,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
+                                    .clip(RoundedCornerShape(Radius.Card)),
                             )
                             Spacer(Modifier.width(10.dp))
                         }
@@ -471,7 +472,7 @@ fun UserProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(Radius.Card))
                             .clickable(enabled = index >= 0) {
                                 if (index >= 0) container.playbackManager.playContext(songs, index)
                             }
@@ -483,7 +484,7 @@ fun UserProfileScreen(
                                 model = item.cover,
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
+                                    .clip(RoundedCornerShape(Radius.Thumb)),
                             )
                             Spacer(Modifier.width(10.dp))
                         }

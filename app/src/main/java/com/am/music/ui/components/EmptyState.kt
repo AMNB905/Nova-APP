@@ -34,7 +34,7 @@ fun EmptyState(
 ) {
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        appear.animateTo(1f, tween(durationMillis = 420, easing = Motion.EmphasizedDecel))
+        appear.animateTo(1f, tween(durationMillis = Motion.SLOW, easing = Motion.EmphasizedDecel))
     }
     Box(
         modifier = modifier

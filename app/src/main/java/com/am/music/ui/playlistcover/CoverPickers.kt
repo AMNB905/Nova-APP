@@ -1,4 +1,5 @@
 package com.am.music.ui.playlistcover
+import com.am.music.ui.theme.Radius
 
 import android.Manifest
 import android.content.Context
@@ -114,7 +115,7 @@ fun MediaPickerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 28.dp),
-            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+            shape = RoundedCornerShape(topStart = Radius.Sheet, topEnd = Radius.Sheet),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -286,7 +287,7 @@ fun CoverCropDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(Radius.Card),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(

@@ -41,9 +41,9 @@ fun AnimatedIcon(
     AnimatedContent(
         targetState = imageVector,
         transitionSpec = {
-            (fadeIn(tween(150, delayMillis = 20)) +
+            (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                 scaleIn(Motion.pop(), initialScale = 0.55f)) togetherWith
-                (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.82f))
+                (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.82f))
         },
         label = "animatedIcon",
     ) { vec ->
@@ -93,8 +93,8 @@ fun IconAppear(
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(160)) + scaleIn(Motion.pop(), initialScale = 0.6f),
-        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.8f),
+        enter = fadeIn(tween(Motion.FAST)) + scaleIn(Motion.pop(), initialScale = 0.6f),
+        exit = fadeOut(tween(Motion.FAST)) + scaleOut(tween(Motion.FAST), targetScale = 0.8f),
     ) {
         content()
     }

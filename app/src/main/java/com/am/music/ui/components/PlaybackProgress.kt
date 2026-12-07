@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -138,7 +139,7 @@ fun PlaybackProgress(
                         rippleX = offset.x
                         scope.launch {
                             ripple.snapTo(0f)
-                            ripple.animateTo(1f, tween(420, easing = Motion.EmphasizedDecel))
+                            ripple.animateTo(1f, tween(Motion.SLOW, easing = Motion.EmphasizedDecel))
                             rippleX = -1f
                         }
                         onSeek((offset.x / size.width * duration).toLong().coerceIn(0L, duration))
@@ -226,8 +227,8 @@ fun PlaybackProgress(
 
         AnimatedVisibility(
             visible = dragging,
-            enter = fadeIn(tween(120)) + scaleIn(Motion.pop(), initialScale = 0.8f),
-            exit = fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.92f),
+            enter = fadeIn(tween(Motion.MICRO)) + scaleIn(Motion.pop(), initialScale = 0.8f),
+            exit = fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.92f),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset {
@@ -243,7 +244,7 @@ fun PlaybackProgress(
                 modifier = Modifier
                     .width(chipWidth)
                     .height(26.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(Radius.Control))
                     .background(active),
                 contentAlignment = Alignment.Center,
             ) {

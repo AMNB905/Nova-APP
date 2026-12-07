@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -100,8 +101,8 @@ fun SimilarSongsDialog(
                         },
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(260),
-                            fadeOutSpec = tween(160),
+                            fadeInSpec = tween(Motion.SWAP),
+                            fadeOutSpec = tween(Motion.FAST),
                         ),
                     )
                 }
@@ -252,7 +253,7 @@ private fun ExtrasShell(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(RoundedCornerShape(Radius.Control))
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )

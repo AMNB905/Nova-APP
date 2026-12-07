@@ -49,9 +49,12 @@ object Motion {
     /** 快速反馈（按下态、选中态、小弹层的进出）。 */
     const val FAST = 160
 
-    /** 列表项进入 / 退出的统一时长：长列表滚动时不抢戏，只做淡入淡出。 */
+    /** 淡入 / 淡出的通用档：列表项进出、小图块浮现都走它，节奏轻、不抢戏。 */
     const val LIST_ENTER = 280
     const val LIST_EXIT = 170
+
+    /** 慢速强调：空态出现、大幅面展开这类想让人看清的过渡。 */
+    const val SLOW = 420
 
     /** 会「过冲一点点再回来」的弹性：给图标、小元素用，点下去有手感。 */
     fun <T> pop() = spring<T>(dampingRatio = 0.42f, stiffness = 620f)
@@ -72,7 +75,7 @@ object Motion {
 /**
  * 列表项的统一进出动画：重排时平滑让位、增删时淡入淡出。
  *
- * 之前每个列表页各写一遍 `animateItem(place(), tween(280), tween(170))`，
+ * 之前每个列表页各写一遍 `animateItem(place(), tween(Motion.LIST_ENTER), tween(Motion.LIST_EXIT))`，
  * 抽成一处后，列表节奏有统一口径，改一处全局生效。
  */
 fun LazyItemScope.animateListItem(): Modifier =
@@ -121,7 +124,7 @@ fun Modifier.pressFeedback(
     )
     val dimValue by animateFloatAsState(
         targetValue = if (pressed) dim else 0f,
-        animationSpec = tween(140),
+        animationSpec = tween(Motion.FAST),
         label = "pressDim",
     )
     val haptics = LocalHapticFeedback.current

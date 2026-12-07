@@ -1,4 +1,5 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Radius
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -139,7 +140,7 @@ fun PlayerScreen(
     LaunchedEffect(Unit) {
         coverEntry.snapTo(0f)
         // 稍微等面板先抬起来一点，封面再跟着长，先后有层次但整体仍是一段动作
-        coverEntry.animateTo(1f, tween(420, delayMillis = 50, easing = Motion.EmphasizedDecel))
+        coverEntry.animateTo(1f, tween(Motion.SLOW, delayMillis = 50, easing = Motion.EmphasizedDecel))
     }
     // 退出时反过来缩回去，同时让路由把页面落下去：两段一起走，
     // 观感是封面缩回底部那颗小播放器、面板同时往下沉，而不是先停一下再翻页
@@ -149,7 +150,7 @@ fun PlayerScreen(
         if (!leaving) {
             leaving = true
             exitScope.launch {
-                coverEntry.animateTo(0f, tween(280, easing = Motion.EmphasizedAccel))
+                coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
             }
             onBack()
             Unit
@@ -260,7 +261,7 @@ fun PlayerScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(RoundedCornerShape(Radius.Control))
                                 .pressFeedback(scale = 0.98f, haptic = true)
                                 .clickable {
                                     container.playbackManager.setSpeed(value)
@@ -364,7 +365,7 @@ fun PlayerScreen(
                             scaleIn(
                                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
                                 initialScale = 0.86f,
-                            )) togetherWith (fadeOut(tween(180)) +
+                            )) togetherWith (fadeOut(tween(Motion.EXIT)) +
                             scaleOut(animationSpec = tween(Motion.EXIT), targetScale = 0.94f))
                     },
                     label = "coverLyrics",
@@ -427,7 +428,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 10.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(Radius.Panel))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -477,8 +478,8 @@ fun PlayerScreen(
         // 退出时再淡出去，和播放页其他进出是同一套手感
         AnimatedVisibility(
             visible = clearScreen && song != null,
-            enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.985f),
-            exit = fadeOut(tween(220)) + scaleOut(tween(220), targetScale = 0.985f),
+            enter = fadeIn(tween(Motion.SWAP)) + scaleIn(tween(Motion.SWAP), initialScale = 0.985f),
+            exit = fadeOut(tween(Motion.SWAP)) + scaleOut(tween(Motion.SWAP), targetScale = 0.985f),
         ) {
             val clearSong = song
             if (clearSong != null) {
@@ -651,7 +652,7 @@ private fun CoverMenuRow(text: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(Radius.Control))
             .pressFeedback(scale = 0.98f, haptic = true)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 12.dp),

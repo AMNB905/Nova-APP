@@ -1,4 +1,6 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,25 +71,25 @@ fun SongItem(
                     scaleX = s
                     scaleY = s
                 }
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(Radius.Control))
                 .border(
                     width = 1.5.dp,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f * currentEmphasis),
-                    shape = RoundedCornerShape(2.dp),
+                    shape = RoundedCornerShape(Radius.Control),
                 ),
         ) {
             AlbumArt(
                 uri = song.albumArtUri,
                 songKey = song.key,
                 size = 44.dp,
-                shape = RoundedCornerShape(2.dp),
+                shape = RoundedCornerShape(Radius.Control),
             )
         }
         Spacer(Modifier.width(14.dp))
         // 标题颜色跟着「是否正在播」渐变：切歌时是慢慢亮起来，而不是一帧之内换色
         val titleColor by animateColorAsState(
             targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            animationSpec = tween(260),
+            animationSpec = tween(Motion.SWAP),
             label = "songTitleColor",
         )
         Column(Modifier.weight(1f)) {

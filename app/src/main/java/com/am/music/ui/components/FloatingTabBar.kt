@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
@@ -61,7 +62,7 @@ data class FloatingTabSpec(
 @Composable
 fun FloatingIsland(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(percent = 50),
+    shape: Shape = CircleShape,
     content: @Composable () -> Unit,
 ) {
     Surface(
@@ -150,7 +151,7 @@ private fun TabGlowIndicator(selectedIndex: Int, count: Int) {
                 .width(pillWidth.coerceAtLeast(0.dp))
                 .height(52.dp)
                 .padding(top = 6.dp)
-                .clip(RoundedCornerShape(percent = 50))
+                .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)),
         )
     }
@@ -171,7 +172,7 @@ private fun TabContent(item: FloatingTabSpec, selected: Boolean) {
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(200),
+        animationSpec = tween(Motion.EXIT),
         label = "tabColor",
     )
     Icon(
@@ -207,7 +208,7 @@ private fun RowScope.TabCell(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(CircleShape)
             // 切 tab 给一下轻震：底部这条是全局入口，按下去该「有回应」
             .pressFeedback(scale = 0.92f, haptic = true)
             .clickable(

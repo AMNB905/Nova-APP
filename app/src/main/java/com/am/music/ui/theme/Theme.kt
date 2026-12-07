@@ -64,13 +64,13 @@ private val DarkColors = darkColorScheme(
     onError = NightInk,
 )
 
-/** 直角/微圆角，避免卡片化。 */
+/** 直角/微圆角，避免卡片化。五档口径见 [Radius]。 */
 private val MinimalShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(3.dp),
-    large = RoundedCornerShape(4.dp),
-    extraLarge = RoundedCornerShape(6.dp),
+    extraSmall = RoundedCornerShape(Radius.Control),
+    small = RoundedCornerShape(Radius.Thumb),
+    medium = RoundedCornerShape(Radius.Card),
+    large = RoundedCornerShape(Radius.Panel),
+    extraLarge = RoundedCornerShape(Radius.Sheet),
 )
 
 @Composable

@@ -1,4 +1,5 @@
 package com.am.music.ui.account
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -133,7 +134,7 @@ fun AchievementSection(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(Radius.Card))
                             .background(
                                 if (badge.unlocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
                                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
@@ -210,7 +211,7 @@ fun AchievementSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(Radius.Card))
                         .clickable(enabled = index >= 0) {
                             if (index >= 0) container.playbackManager.playContext(songs, index)
                         }
@@ -224,7 +225,7 @@ fun AchievementSection(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(6.dp)),
+                                .clip(RoundedCornerShape(Radius.Thumb)),
                         )
                         Spacer(Modifier.width(10.dp))
                     }

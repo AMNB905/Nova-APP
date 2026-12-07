@@ -1,4 +1,5 @@
 package com.am.music.ui.settings
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -128,8 +129,8 @@ fun LyricsCacheScreen(
         // 回执条：压下展开、收起收拢，删完列表不会「跳一下」
         AnimatedVisibility(
             visible = message != null,
-            enter = fadeIn(tween(180)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(170, easing = Motion.EmphasizedAccel)),
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Text(
                 text = message.orEmpty(),
@@ -182,8 +183,8 @@ fun LyricsCacheScreen(
         // 选中了才出现的删除条：一直摆着一条灰色「删除」反而像主操作
         AnimatedVisibility(
             visible = selected.isNotEmpty(),
-            enter = fadeIn(tween(160)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(170, easing = Motion.EmphasizedAccel)),
+            enter = fadeIn(tween(Motion.FAST)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Column {
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -249,7 +250,7 @@ private fun LyricsCacheRow(
                     } else {
                         MaterialTheme.colorScheme.surface
                     },
-                    shape = RoundedCornerShape(2.dp),
+                    shape = RoundedCornerShape(Radius.Control),
                 )
                 .then(
                     if (checked) {
@@ -258,7 +259,7 @@ private fun LyricsCacheRow(
                         Modifier.border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outline,
-                            shape = RoundedCornerShape(2.dp),
+                            shape = RoundedCornerShape(Radius.Control),
                         )
                     },
                 ),

@@ -1,4 +1,5 @@
 package com.am.music.ui.online
+import com.am.music.ui.theme.Radius
 
 import com.am.music.ui.components.SearchField
 import androidx.compose.animation.core.Spring
@@ -131,7 +132,7 @@ fun OnlineMusicScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(2.dp))
+                                    .clip(RoundedCornerShape(Radius.Control))
                                     .pressFeedback(scale = 0.92f, haptic = true)
                                     .clickable(onClick = onRecognize)
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -239,7 +240,7 @@ fun OnlineMusicScreen(
                 // 汽水推荐：只有汽水音源有这块。点入口直接拉推荐流起播，进播放页听。
                 if (uiState.platform == OnlinePlatform.QISHUI) {
                     item(key = "qishui-feed-entry") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(220))) {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             QishuiFeedEntry(onClick = { viewModel.startQishuiFeed(onOpenPlayer) })
                         }
                     }
@@ -249,18 +250,18 @@ fun OnlineMusicScreen(
                 // 不提供刷新入口：这份数据每进程只拉一次，之后走本地快照。
                 if (uiState.dailySongs.isNotEmpty()) {
                     item(key = "daily-label") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(220))) {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             SectionHeader(title = "每日推荐")
                         }
                     }
                     item(key = "daily-pager") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(260))) {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             DailyPager(uiState.dailySongs, play)
                         }
                     }
                 } else if (uiState.isSearching) {
                     item(key = "daily-skeleton") {
-                        Column(Modifier.animateItem(fadeOutSpec = tween(160))) {
+                        Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
                             SectionHeader(title = "每日推荐")
                             CoverWallSkeleton(cells = 3)
                         }
@@ -307,7 +308,7 @@ fun OnlineMusicScreen(
                 if (uiState.playlists.isNotEmpty()) {
                     // 唯一保留「刷新」的入口：推荐歌单会变，用户想立刻看到新的就点这里
                     item(key = "playlist-label") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(220))) {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             SectionHeader(
                                 title = "推荐歌单",
                                 action = "刷新",
@@ -323,8 +324,8 @@ fun OnlineMusicScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem(
-                                    fadeInSpec = tween(260),
-                                    fadeOutSpec = tween(160),
+                                    fadeInSpec = tween(Motion.SWAP),
+                                    fadeOutSpec = tween(Motion.FAST),
                                     placementSpec = Motion.place(),
                                 )
                                 .padding(horizontal = 24.dp, vertical = 7.dp),
@@ -342,7 +343,7 @@ fun OnlineMusicScreen(
                     }
                 } else if (uiState.isSearching) {
                     item(key = "playlist-skeleton") {
-                        Column(Modifier.animateItem(fadeOutSpec = tween(160))) {
+                        Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
                             SectionLabel("推荐歌单")
                             CoverWallSkeleton(cells = 2)
                         }
@@ -352,7 +353,7 @@ fun OnlineMusicScreen(
                 // 搜索结果：**两个音源各一块**。切音源只是把当前音源排前面，不重新搜。
                 if (uiState.searchGroups.isEmpty() && uiState.isSearching) {
                     item(key = "search-skeleton") {
-                        Column(Modifier.animateItem(fadeOutSpec = tween(160))) {
+                        Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
                             RotatingLoadingHint(
                                 messages = listOf("两个源一起搜…", "正在配对…", "马上就好"),
                                 modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
@@ -369,7 +370,7 @@ fun OnlineMusicScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 24.dp, vertical = 6.dp)
-                                .animateItem(fadeInSpec = tween(220)),
+                                .animateItem(fadeInSpec = tween(Motion.SWAP)),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             val total = uiState.sourceCounts.sumOf { it.second }
@@ -392,7 +393,7 @@ fun OnlineMusicScreen(
                 uiState.searchGroups.forEach { group ->
                     val start = cursor
                     item(key = "group-${group.platform.key}") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(220))) {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             SectionLabel("${group.platform.label} · ${group.songs.size} 首")
                         }
                     }
@@ -403,8 +404,8 @@ fun OnlineMusicScreen(
                             onClick = { viewModel.playAt(start + offset) },
                             onMoreClick = { actionSong = song },
                             modifier = Modifier.animateItem(
-                                fadeInSpec = tween(240),
-                                fadeOutSpec = tween(160),
+                                fadeInSpec = tween(Motion.SWAP),
+                                fadeOutSpec = tween(Motion.FAST),
                                 placementSpec = Motion.place(),
                             ),
                         )

@@ -1,4 +1,5 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -91,7 +92,7 @@ internal fun CoverCropDialog(
                 Box(
                     modifier = Modifier
                         .size(boxSize)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(Radius.Thumb))
                         .background(Color.Black)
                         .pointerInput(boxPx) {
                             detectTransformGestures { _, pan, zoom, _ ->

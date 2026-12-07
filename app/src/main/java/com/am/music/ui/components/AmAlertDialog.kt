@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -35,7 +36,7 @@ fun AmAlertDialog(
             text?.invoke()
         },
         dismissButton = dismissButton,
-        shape = RoundedCornerShape(2.dp),
+        shape = RoundedCornerShape(Radius.Control),
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,

@@ -1,4 +1,5 @@
 package com.am.music.ui.queue
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -240,8 +241,8 @@ fun QueueScreen(
                         modifier = Modifier
                             .animateItem(
                                 placementSpec = null,
-                                fadeInSpec = tween(280),
-                                fadeOutSpec = tween(170),
+                                fadeInSpec = tween(Motion.LIST_ENTER),
+                                fadeOutSpec = tween(Motion.LIST_EXIT),
                             )
                             .zIndex(if (isDragging) 2f else 0f)
                             .graphicsLayer {
@@ -260,7 +261,7 @@ fun QueueScreen(
                 val pillShown = currentOutOfView && state.currentIndex >= 0 && undoItem == null
                 val pillAlpha by animateFloatAsState(
                     targetValue = if (pillShown) 1f else 0f,
-                    animationSpec = tween(190, easing = Motion.EmphasizedDecel),
+                    animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedDecel),
                     label = "queuePillAlpha",
                 )
                 val pillLift by animateFloatAsState(
@@ -279,7 +280,7 @@ fun QueueScreen(
                                 translationY = pillLift.dp.toPx()
                             }
                             .padding(bottom = 22.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(Radius.Sheet))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.94f))
                             .pressFeedback(scale = 0.95f, haptic = true)
                             .clickable(enabled = pillShown) {
@@ -296,7 +297,7 @@ fun QueueScreen(
                 val removed = undoItem
                 val undoAlpha by animateFloatAsState(
                     targetValue = if (removed != null) 1f else 0f,
-                    animationSpec = tween(170),
+                    animationSpec = tween(Motion.LIST_EXIT),
                     label = "queueUndoAlpha",
                 )
                 val undoLift by animateFloatAsState(
@@ -316,7 +317,7 @@ fun QueueScreen(
                         Row(
                             modifier = Modifier
                                 .padding(bottom = 22.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(Radius.Sheet))
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f))
                                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +398,7 @@ private fun QueueSongRow(
         modifier = modifier
             .fillMaxWidth()
             .height(ROW_HEIGHT)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Radius.Panel))
             .background(
                 if (isDragging) {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
@@ -424,7 +425,7 @@ private fun QueueSongRow(
                     scaleY = emphasis
                     alpha = emphasis
                 }
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.Control)),
         )
         Spacer(Modifier.width(9.dp))
         Box(
@@ -435,11 +436,11 @@ private fun QueueSongRow(
                     scaleX = s
                     scaleY = s
                 }
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(Radius.Card))
                 .border(
                     width = 1.5.dp,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f * emphasis),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(Radius.Card),
                 ),
         ) {
             AlbumArt(uri = song.albumArtUri, size = 48.dp, songKey = song.key)
@@ -469,7 +470,7 @@ private fun QueueSongRow(
                         modifier = Modifier
                             .weight(1f)
                             .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
+                            .clip(RoundedCornerShape(Radius.Control))
                             .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                     ) {
                         Box(

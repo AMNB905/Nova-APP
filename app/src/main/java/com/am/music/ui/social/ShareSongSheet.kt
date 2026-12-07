@@ -1,4 +1,5 @@
 package com.am.music.ui.social
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -97,7 +98,7 @@ fun ShareSongSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(Radius.Panel))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -107,13 +108,13 @@ fun ShareSongSheet(
                         model = song.coverUrl,
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(RoundedCornerShape(Radius.Card)),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(Radius.Card))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -176,11 +177,11 @@ fun ShareSongSheet(
                             modifier = Modifier
                                 .animateItem(
                                     placementSpec = Motion.place(),
-                                    fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                                    fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                                    fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                                    fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                                 )
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(Radius.Card))
                                 .clickable(enabled = sendingTo == null) {
                                     scope.launch {
                                         sendingTo = friend.id

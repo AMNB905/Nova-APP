@@ -1,4 +1,5 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -133,7 +134,7 @@ internal fun PlayerCoverStage(
                 uri = prevSong.albumArtUri,
                 songKey = prevSong.key,
                 size = 236.dp,
-                shape = RoundedCornerShape(3.dp),
+                shape = RoundedCornerShape(Radius.Control),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .graphicsLayer {
@@ -153,7 +154,7 @@ internal fun PlayerCoverStage(
                 uri = nextSong.albumArtUri,
                 songKey = nextSong.key,
                 size = 236.dp,
-                shape = RoundedCornerShape(3.dp),
+                shape = RoundedCornerShape(Radius.Control),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .graphicsLayer {
@@ -239,11 +240,11 @@ internal fun PlayerCoverStage(
                             animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
                         ) { full -> full / 2 * swapDir } +
                         scaleIn(Motion.settle(), initialScale = 0.92f)) togetherWith
-                        (fadeOut(tween(190)) +
+                        (fadeOut(tween(Motion.EXIT)) +
                             slideOutHorizontally(
-                                animationSpec = tween(200, easing = Motion.EmphasizedAccel),
+                                animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedAccel),
                             ) { full -> -full / 3 * swapDir } +
-                            scaleOut(tween(200), targetScale = 1.04f))
+                            scaleOut(tween(Motion.EXIT), targetScale = 1.04f))
                 },
                 label = "coverSwap",
             ) { current ->
@@ -254,7 +255,7 @@ internal fun PlayerCoverStage(
                     CustomCoverArt(
                         cover = custom,
                         size = 260.dp,
-                        shape = RoundedCornerShape(3.dp),
+                        shape = RoundedCornerShape(Radius.Control),
                         modifier = Modifier.pressScale(0.97f),
                     )
                 } else {
@@ -262,7 +263,7 @@ internal fun PlayerCoverStage(
                         uri = current.albumArtUri,
                         songKey = current.key,
                         size = 260.dp,
-                        shape = RoundedCornerShape(3.dp),
+                        shape = RoundedCornerShape(Radius.Control),
                         // 播放中让封面极缓推近（14 秒一个来回），静止的图也有气息
                         drift = isPlaying,
                         modifier = Modifier.pressScale(0.97f),

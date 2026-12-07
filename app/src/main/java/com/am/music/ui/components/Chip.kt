@@ -36,7 +36,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         },
-        animationSpec = tween(200, easing = Motion.EmphasizedDecel),
+        animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedDecel),
         label = "chipBg",
     )
     val contentColor by animateColorAsState(
@@ -45,7 +45,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
         } else {
             MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = tween(200),
+        animationSpec = tween(Motion.EXIT),
         label = "chipFg",
     )
     val pop by animateFloatAsState(

@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -254,7 +255,7 @@ fun MiniPlayer(
                         // 位移加厚一档（1/10 → 1/6），换歌在迷你条上也能看出来
                         (fadeIn(tween(Motion.SWAP, delayMillis = 50)) +
                             slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 6 }) togetherWith
-                            fadeOut(tween(170))
+                            fadeOut(tween(Motion.LIST_EXIT))
                     },
                     modifier = Modifier.weight(1f),
                     label = "miniMeta",
@@ -264,7 +265,7 @@ fun MiniPlayer(
                             uri = current.albumArtUri,
                             songKey = current.key,
                             size = 38.dp,
-                            shape = RoundedCornerShape(2.dp),
+                            shape = RoundedCornerShape(Radius.Control),
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -300,14 +301,14 @@ fun MiniPlayer(
                             targetState = position,
                             transitionSpec = {
                                 if (targetState > initialState) {
-                                    (fadeIn(tween(150, delayMillis = 40)) +
+                                    (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
                                         slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it }) togetherWith
-                                        (fadeOut(tween(140)) +
+                                        (fadeOut(tween(Motion.FAST)) +
                                             slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it })
                                 } else {
-                                    (fadeIn(tween(150, delayMillis = 40)) +
+                                    (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
                                         slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { -it }) togetherWith
-                                        (fadeOut(tween(140)) +
+                                        (fadeOut(tween(Motion.FAST)) +
                                             slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it })
                                 }
                             },
@@ -333,9 +334,9 @@ fun MiniPlayer(
                         targetState = state.isPlaying,
                         transitionSpec = {
                             // 和播放页同一套手感：小图标弹出来，旧的缩回去
-                            (fadeIn(tween(140, delayMillis = 20)) +
+                            (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                                 scaleIn(Motion.pop(), initialScale = 0.56f)) togetherWith
-                                fadeOut(tween(110))
+                                fadeOut(tween(Motion.MICRO))
                         },
                         label = "miniPlayPause",
                     ) { playing ->

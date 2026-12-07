@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -59,7 +60,7 @@ fun AlbumArt(
     uri: Uri?,
     size: Dp,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(8.dp),
+    shape: Shape = RoundedCornerShape(Radius.Card),
     // 慢漂移：播放页那张大封面在播放时以 14 秒为周期极缓推近再退回。
     // 静态图放在那儿本来一动不动，加一层几乎察觉不到的镜头推进，
     // 画面就从「一张图」变成「一个镜头」。列表小图不开，开了一屏都在晃。

@@ -1,4 +1,5 @@
 package com.am.music.ui.playlists
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -219,14 +220,14 @@ fun PlaylistDetailScreen(
                 // 搜索条从标题栏下面「展开」：高度和透明度一起动，不是突然多出一行
                 AnimatedVisibility(
                     visible = searching,
-                    enter = fadeIn(tween(200)) +
+                    enter = fadeIn(tween(Motion.EXIT)) +
                         expandVertically(
                             animationSpec = tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
                             expandFrom = Alignment.Top,
                         ),
-                    exit = fadeOut(tween(140)) +
+                    exit = fadeOut(tween(Motion.FAST)) +
                         shrinkVertically(
-                            animationSpec = tween(200, easing = Motion.EmphasizedAccel),
+                            animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedAccel),
                             shrinkTowards = Alignment.Top,
                         ),
                 ) {
@@ -243,7 +244,7 @@ fun PlaylistDetailScreen(
                         // 位置固定留好、只淡入淡出——不然每打一个字列表都会被顶一下。
                         val progressAlpha by animateFloatAsState(
                             targetValue = if (computing) 1f else 0f,
-                            animationSpec = tween(160),
+                            animationSpec = tween(Motion.FAST),
                             label = "searchProgress",
                         )
                         LinearProgressIndicator(
@@ -273,7 +274,7 @@ fun PlaylistDetailScreen(
                 ) {
                     AnimatedContent(
                         targetState = countText,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                        transitionSpec = { fadeIn(tween(Motion.FAST)) togetherWith fadeOut(tween(Motion.MICRO)) },
                         label = "playlistCount",
                         modifier = Modifier.weight(1f),
                     ) { text ->
@@ -325,7 +326,7 @@ fun PlaylistDetailScreen(
                                 // 只有「让位」这一点点过渡；被拎那行不在这层画，动不到它
                                 val shiftY by animateFloatAsState(
                                     targetValue = dragState.shiftFor(index),
-                                    animationSpec = tween(110),
+                                    animationSpec = tween(Motion.MICRO),
                                     label = "reorderShift",
                                 )
                                 PlaylistSongRow(
@@ -405,7 +406,7 @@ private fun PlaylistSongRow(
                     scaleY = 1.02f
                 }
             }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Radius.Panel))
             .background(
                 if (isDragging) {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)

@@ -1,4 +1,5 @@
 package com.am.music.ui.playlists
+import com.am.music.ui.theme.Radius
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -208,7 +209,7 @@ fun PlaylistsScreen(
                 item(key = "skeleton-$i") {
                     PosterSkeleton(
                         index = i,
-                        modifier = Modifier.animateItem(fadeOutSpec = tween(180)),
+                        modifier = Modifier.animateItem(fadeOutSpec = tween(Motion.EXIT)),
                     )
                 }
             }
@@ -242,8 +243,8 @@ fun PlaylistsScreen(
                 modifier = Modifier
                     .animateItem(
                         placementSpec = Motion.place(),
-                        fadeInSpec = tween(280),
-                        fadeOutSpec = tween(170),
+                        fadeInSpec = tween(Motion.LIST_ENTER),
+                        fadeOutSpec = tween(Motion.LIST_EXIT),
                     )
                     .then(posterEnter(3 + uiState.playlists.indexOf(playlist))),
                 title = playlist.name,
@@ -356,7 +357,7 @@ fun PlaylistsScreen(
         Dialog(onDismissRequest = {}) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(Radius.Card),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -387,7 +388,7 @@ private fun posterEnter(index: Int): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay((index.coerceIn(0, 11) * 55).toLong())
-        progress.animateTo(1f, tween(durationMillis = 420, easing = Motion.EmphasizedDecel))
+        progress.animateTo(1f, tween(durationMillis = Motion.SLOW, easing = Motion.EmphasizedDecel))
     }
     return Modifier.graphicsLayer {
         // 在 layer 里读 progress.value：每帧只重画这一层，不会让整个网格重组

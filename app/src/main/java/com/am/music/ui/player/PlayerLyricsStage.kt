@@ -1,4 +1,5 @@
 package com.am.music.ui.player
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -133,7 +134,7 @@ internal fun PlayerLyricsStage(
             transitionSpec = {
                 (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
                     slideInVertically(tween(Motion.ENTER)) { it / 8 }) togetherWith
-                    fadeOut(tween(170))
+                    fadeOut(tween(Motion.LIST_EXIT))
             },
             modifier = Modifier.fillMaxSize(),
             label = "lyricsSwap",
@@ -227,14 +228,14 @@ internal fun PlayerLyricsStage(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 6.dp),
-            enter = fadeIn(tween(320)),
-            exit = fadeOut(tween(420)),
+            enter = fadeIn(tween(Motion.ENTER)),
+            exit = fadeOut(tween(Motion.SLOW)),
         ) {
             Box(
                 modifier = Modifier
                     .background(
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                        RoundedCornerShape(20.dp),
+                        RoundedCornerShape(Radius.Sheet),
                     )
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
@@ -270,7 +271,7 @@ private fun AlignPanel(
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .background(
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                RoundedCornerShape(2.dp),
+                RoundedCornerShape(Radius.Control),
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {

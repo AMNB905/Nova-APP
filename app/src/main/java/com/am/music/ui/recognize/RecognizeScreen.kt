@@ -1,4 +1,5 @@
 package com.am.music.ui.recognize
+import com.am.music.ui.theme.Radius
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -143,7 +144,7 @@ fun RecognizeScreen(
             transitionSpec = {
                 (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
                     slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 }) togetherWith
-                    fadeOut(tween(150, easing = Motion.EmphasizedAccel))
+                    fadeOut(tween(Motion.FAST, easing = Motion.EmphasizedAccel))
             },
             label = "recognizeStage",
         ) { current ->
@@ -466,7 +467,7 @@ private fun RecordButton(
                 AnimatedContent(
                     targetState = phase,
                     transitionSpec = {
-                        fadeIn(tween(170, delayMillis = 20)) togetherWith fadeOut(tween(120))
+                        fadeIn(tween(Motion.LIST_EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.MICRO))
                     },
                     label = "recordPhaseText",
                 ) { p ->
@@ -494,8 +495,8 @@ private fun RecordButton(
                 AnimatedContent(
                     targetState = if (phase == RecognizePhase.RECORDING) elapsedSeconds else null,
                     transitionSpec = {
-                        (fadeIn(tween(140, delayMillis = 30)) + scaleIn(tween(200), initialScale = 0.8f)) togetherWith
-                            fadeOut(tween(120))
+                        (fadeIn(tween(Motion.FAST, delayMillis = 30)) + scaleIn(tween(Motion.EXIT), initialScale = 0.8f)) togetherWith
+                            fadeOut(tween(Motion.MICRO))
                     },
                     label = "recordSeconds",
                 ) { sec ->
@@ -628,7 +629,7 @@ private fun ResultBlock(
         AlbumArt(
             uri = coverUrl?.let { android.net.Uri.parse(it) },
             size = 132.dp,
-            shape = RoundedCornerShape(2.dp),
+            shape = RoundedCornerShape(Radius.Control),
         )
         Spacer(Modifier.height(22.dp))
         Text(
@@ -662,7 +663,7 @@ private fun ResultBlock(
         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
             Box(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.Control))
                     .pressFeedback(scale = 0.92f, haptic = true)
                     .clickable(enabled = !playing, onClick = onPlay)
                     .padding(horizontal = 20.dp, vertical = 10.dp),

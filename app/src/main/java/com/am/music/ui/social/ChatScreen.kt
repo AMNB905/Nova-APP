@@ -1,4 +1,5 @@
 package com.am.music.ui.social
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -196,7 +197,7 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(Radius.Card))
                     .clickable { onOpenProfile(username) }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -251,8 +252,8 @@ fun ChatScreen(
                     MessageRow(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         message = msg,
                         mine = msg.fromUid == myId,
@@ -292,7 +293,7 @@ fun ChatScreen(
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("发消息…") },
                 maxLines = 4,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(Radius.Sheet),
             )
             IconButton(
                 onClick = { doSend(input) },
@@ -371,7 +372,7 @@ private fun MessageRow(
 private fun SongShareCard(song: Song, mine: Boolean, onPlay: () -> Unit) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(Radius.Card))
             .background(if (mine) MaterialTheme.colorScheme.surface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
             .clickable(onClick = onPlay)
             .padding(8.dp),
@@ -384,14 +385,14 @@ private fun SongShareCard(song: Song, mine: Boolean, onPlay: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(RoundedCornerShape(6.dp)),
+                    .clip(RoundedCornerShape(Radius.Thumb)),
             )
             Spacer(Modifier.width(10.dp))
         } else {
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(Radius.Thumb))
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
                 contentAlignment = Alignment.Center,
             ) {

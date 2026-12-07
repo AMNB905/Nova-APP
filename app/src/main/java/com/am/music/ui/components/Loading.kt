@@ -1,4 +1,6 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
@@ -196,7 +198,7 @@ fun RotatingLoadingHint(
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         AnimatedContent(
             targetState = index,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            transitionSpec = { fadeIn(tween(Motion.SWAP)) togetherWith fadeOut(tween(Motion.FAST)) },
             label = "loadingHint",
         ) { slot ->
             Text(
@@ -226,7 +228,7 @@ fun InlineLoading(text: String, modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(5.dp)
-                .clip(RoundedCornerShape(1.dp))
+                .clip(RoundedCornerShape(Radius.Control))
                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = shimmerAlpha())),
         )
         Spacer(Modifier.width(8.dp))

@@ -1,4 +1,5 @@
 package com.am.music.ui
+import com.am.music.ui.theme.Radius
 
 import android.Manifest
 import android.app.Activity
@@ -410,12 +411,12 @@ fun AMMusicRoot(container: AppContainer) {
             // 底部浮岛跟随页面进出：滑上来/滑下去，而不是突然出现
             enter = slideInVertically(
                 animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-            ) { it } + fadeIn(tween(240)),
+            ) { it } + fadeIn(tween(Motion.SWAP)),
             // 从上滑手势进播放页时，浮岛不能慢慢淡出去——它会飘在已经出现的播放页上面，
             // 一眼就看出「两页在打架」。这一种情况让它直接消失（封面飞行层已经盖在上面了）。
             exit = slideOutVertically(
                 animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
-            ) { it } + fadeOut(tween(170)),
+            ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
         ) {
             // 浮岛：不再是一条贴满屏宽的栏，而是离底边、左右留白的两颗胶囊（小播放器一颗、导航一颗）。
             // 内容一直画到屏幕底边，从浮岛下面滚过去；底部该让多少由页面按 LocalBottomBarInset 自己留。
@@ -433,9 +434,9 @@ fun AMMusicRoot(container: AppContainer) {
                     enter = expandVertically(
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                         expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(200)),
-                    exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Bottom) +
-                        fadeOut(tween(140)),
+                    ) + fadeIn(tween(Motion.EXIT)),
+                    exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Bottom) +
+                        fadeOut(tween(Motion.FAST)),
                 ) {
                     NoticeBar(text = lastNotice)
                 }
@@ -445,9 +446,9 @@ fun AMMusicRoot(container: AppContainer) {
                     enter = expandVertically(
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                         expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(200)),
-                    exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Bottom) +
-                        fadeOut(tween(140)),
+                    ) + fadeIn(tween(Motion.EXIT)),
+                    exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Bottom) +
+                        fadeOut(tween(Motion.FAST)),
                 ) {
                     PreparingBar(title = lastPreparing)
                 }
@@ -460,15 +461,15 @@ fun AMMusicRoot(container: AppContainer) {
                     enter = expandVertically(
                         animationSpec = spring(dampingRatio = 0.7f, stiffness = 240f),
                         expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(220)),
+                    ) + fadeIn(tween(Motion.SWAP)),
                     exit = shrinkVertically(
                         animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
                         shrinkTowards = Alignment.Bottom,
-                    ) + fadeOut(tween(170)),
+                    ) + fadeOut(tween(Motion.LIST_EXIT)),
                 ) {
                     Column {
                         FloatingIsland(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(Radius.Sheet),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             MiniPlayer(

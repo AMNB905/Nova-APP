@@ -1,4 +1,5 @@
 package com.am.music.ui.components
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +80,7 @@ fun AppDrawerContent(
     val user by container.accountManager.session.collectAsStateWithLifecycle()
 
     ModalDrawerSheet(
-        drawerShape = RoundedCornerShape(20.dp),
+        drawerShape = RoundedCornerShape(Radius.Sheet),
         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(0.82f),
     ) {

@@ -71,24 +71,24 @@ fun AppNavGraph(
         // 再叠一层极轻的缩放：新页从 97% 长到原位，旧页缩到 99% 退场，
         // 位移解决「从哪里来」，缩放解决「深度」——两页不再像并排贴着的两张纸。
         enterTransition = {
-            fadeIn(tween(220)) +
+            fadeIn(tween(Motion.SWAP)) +
                 slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 } +
                 scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
         },
         exitTransition = {
-            fadeOut(tween(170)) +
+            fadeOut(tween(Motion.LIST_EXIT)) +
                 slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it / 16 } +
-                scaleOut(tween(200, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
+                scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
         },
         popEnterTransition = {
-            fadeIn(tween(220)) +
+            fadeIn(tween(Motion.SWAP)) +
                 slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { -it / 12 } +
                 scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
         },
         popExitTransition = {
-            fadeOut(tween(170)) +
+            fadeOut(tween(Motion.LIST_EXIT)) +
                 slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it / 16 } +
-                scaleOut(tween(200, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
+                scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
         },
     ) {
         composable(Screen.Local.route) {
@@ -235,12 +235,12 @@ fun AppNavGraph(
             // 播放页从底部升起，退出时落回去。位移给到整屏，配强调减速曲线，
             // 像一块面板被抬起来，而不是淡出来一张图。
             enterTransition = {
-                slideInVertically(tween(340, easing = Motion.EmphasizedDecel)) { it } +
-                    fadeIn(tween(220, delayMillis = 40))
+                slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it } +
+                    fadeIn(tween(Motion.SWAP, delayMillis = 40))
             },
             popExitTransition = {
-                slideOutVertically(tween(280, easing = Motion.EmphasizedAccel)) { it } +
-                    fadeOut(tween(200))
+                slideOutVertically(tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel)) { it } +
+                    fadeOut(tween(Motion.EXIT))
             },
         ) {
             PlayerScreen(

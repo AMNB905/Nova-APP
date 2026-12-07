@@ -1,4 +1,5 @@
 package com.am.music.ui.friends
+import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -161,7 +162,7 @@ fun FriendsScreen(
                 onValueChange = { keyword = it },
                 singleLine = true,
                 label = { Text("搜用户名 / 昵称") },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(Radius.Panel),
                 colors = OutlinedTextFieldDefaults.colors(),
                 modifier = Modifier.weight(1f),
             )
@@ -207,8 +208,8 @@ fun FriendsScreen(
                     UserCard(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         user = user,
                         trailing = {
@@ -238,10 +239,10 @@ fun FriendsScreen(
                             .fillMaxWidth()
                             .animateItem(
                                 placementSpec = Motion.place(),
-                                fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                                fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                                fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                                fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                             )
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(Radius.Panel))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .pressFeedback(scale = 1f, dim = 0.06f)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -319,8 +320,8 @@ fun FriendsScreen(
                     UserCard(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(280, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(170, easing = Motion.EmphasizedAccel),
+                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         user = friend,
                         alias = friendMeta.aliases[friend.id].orEmpty(),
@@ -386,7 +387,7 @@ private fun FriendMetaDialog(
                     singleLine = true,
                     label = { Text("备注名") },
                     placeholder = { Text("留空则显示昵称") },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(Radius.Panel),
                     colors = OutlinedTextFieldDefaults.colors(),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -433,7 +434,7 @@ private fun FriendMetaDialog(
 private fun PresenceDot(online: Boolean) {
     val color by animateColorAsState(
         targetValue = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-        animationSpec = tween(260),
+        animationSpec = tween(Motion.SWAP),
         label = "presenceDot",
     )
     Box(
@@ -486,7 +487,7 @@ private fun UserCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(Radius.Panel))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .pressFeedback(scale = 1f, dim = 0.06f)
             .then(
