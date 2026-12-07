@@ -5,11 +5,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -83,8 +85,16 @@ fun AMMusicTheme(
         colorScheme = target.animatedScheme(),
         typography = Typography,
         shapes = MinimalShapes,
-        content = content,
-    )
+    ) {
+        // LocalContentColor 的默认值是黑色，只有 Surface 会重设它。这个 App 大量
+        // 直接用 Box 布局（播放页、设置分区、底部 Tab），没显式给颜色的文字/图标
+        // 会继承这个默认值——浅色下恰好和 onSurface 一样看不出，深色下就成了
+        // 黑字贴黑底。在主题根部统一兜底成 onSurface。
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            content = content,
+        )
+    }
 }
 
 /**
