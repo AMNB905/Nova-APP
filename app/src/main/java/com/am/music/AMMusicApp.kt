@@ -68,8 +68,11 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 好友列表秒开快照：上次拉到的列表落盘，进页先铺快照。 */
     val friendsCache = com.am.music.data.account.FriendsCache(context)
 
-    /** 好友头像本地缓存：列表只认本地文件，进主页才刷新。 */
+    /** 好友头像本地缓存：列表只认本地文件，启动后后台批量补齐。 */
     val avatarCache = com.am.music.data.account.AvatarCache(context)
+
+    /** 主页本地快照：自己的 / 上次看过的，进页先用它铺首帧，网络回来再覆盖。 */
+    val profileSnapshot = com.am.music.data.account.ProfileSnapshotCache(context)
 
     val onlineMusicRepository: OnlineMusicRepository =
         RemoteOnlineMusicRepository(
@@ -160,10 +163,29 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         playbackManager.playGate = {
             if (accountManager.session.value == null) "登录后才能播放歌曲" else null
         }
-        // 登出即暂停，且把好友快照/头像缓存一并清掉——换账号登录不能看到上一个号的好友
+        // 登出即暂停，且把好友快照/主页快照一并清掉——换账号登录不能看到上一个号的东西
         accountManager.onLogout = {
             playbackManager.pauseNow()
             friendsCache.clear()
+            profileSnapshot.clear()
+        }
+
+        // 秒开预热：好友快照读到内存（不占首帧），缺的头像在后台补进 filesDir，
+        // 等用户点开好友页时列表和头像都已经是本地现成的。
+        appScope.launch {
+            runCatching {
+                friendsCache.warmUp()
+                avatarCache.prefetchAll(friendsCache.cached())
+            }
+        }
+
+        // 自己的头像也提前落一份：账户页 / 我的主页首帧就有图，不用等下载。
+        appScope.launch {
+            accountManager.session.collect { user ->
+                if (user != null && user.avatar.isNotBlank()) {
+                    runCatching { avatarCache.refresh(user.id, user.avatar) }
+                }
+            }
         }
 
         // 队列补料：离队尾只剩几首时，从「当前播放上下文」里按序签下几首追加进队列。

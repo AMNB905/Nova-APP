@@ -41,12 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountApi
 import com.am.music.data.account.AccountException
@@ -323,7 +325,11 @@ private fun ProfileSection(
                         )
                     },
             ) {
-                AvatarImage(avatarUrl = user.avatar, name = user.displayName, size = 64.dp)
+                AvatarImage(
+                    model = container.avatarCache.localFile(user.id) ?: user.avatar,
+                    name = user.displayName,
+                    size = 64.dp,
+                )
                 // 右下角相机角标：暗示「这里可以点」
                 Box(
                     modifier = Modifier
@@ -523,12 +529,22 @@ private fun StatCell(label: String, value: Int) {
     }
 }
 
-/** 头像：有 URL 加载远端，没有就退回首字圆形占位。 */
+/** 头像：优先本地缓存文件（启动时已落好，秒开），没有再用远端 URL，都没有就退回首字圆形占位。 */
 @Composable
-private fun AvatarImage(avatarUrl: String, name: String, size: androidx.compose.ui.unit.Dp) {
-    if (avatarUrl.isNotBlank()) {
+private fun AvatarImage(model: Any?, name: String, size: androidx.compose.ui.unit.Dp) {
+    val hasImage = when (model) {
+        is String -> model.isNotBlank()
+        is java.io.File -> model.exists()
+        null -> false
+        else -> true
+    }
+    if (hasImage) {
         AsyncImage(
-            model = avatarUrl,
+            // 本地文件不做淡入，第一帧就是图
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(model)
+                .crossfade(false)
+                .build(),
             contentDescription = "头像",
             contentScale = ContentScale.Crop,
             modifier = Modifier

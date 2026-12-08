@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.tween
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.FriendRequest
@@ -86,10 +88,10 @@ fun FriendsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val friendMeta by container.friendMetaStore.meta.collectAsState()
-    // 秒开：先铺上次拉到的快照，有快照就不出加载态；网络回来再覆盖
-    var friends by remember { mutableStateOf(container.friendsCache.load()) }
+    // 秒开：先铺进程内快照（启动时已从磁盘预热好），首帧就有列表；网络回来再覆盖
+    var friends by remember { mutableStateOf(container.friendsCache.cached()) }
     var metaTarget by remember { mutableStateOf<UserSummary?>(null) }
-    var requests by remember { mutableStateOf<List<FriendRequest>>(emptyList()) }
+    var requests by remember { mutableStateOf(container.friendsCache.cachedRequests()) }
     var loading by remember { mutableStateOf(friends.isEmpty()) }
     var keyword by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
@@ -100,8 +102,16 @@ fun FriendsScreen(
         container.accountManager.friends().onSuccess {
             friends = it
             container.friendsCache.save(it)
+            // 顺手把缺的头像落盘：这次可能还在等，下次（以及下次启动）就是本地现成的
+            scope.launch { container.avatarCache.prefetchAll(it) }
         }
-        container.accountManager.friendRequests().onSuccess { requests = it }
+        container.accountManager.friendRequests().onSuccess {
+            requests = it
+            container.friendsCache.saveRequests(it)
+            scope.launch {
+                container.avatarCache.prefetchPairs(it.map { req -> req.fromUid to req.avatar })
+            }
+        }
         loading = false
     }
 
@@ -208,8 +218,6 @@ fun FriendsScreen(
                     UserCard(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         user = user,
                         trailing = {
@@ -239,8 +247,6 @@ fun FriendsScreen(
                             .fillMaxWidth()
                             .animateItem(
                                 placementSpec = Motion.place(),
-                                fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
-                                fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                             )
                             .clip(RoundedCornerShape(Radius.Panel))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -320,8 +326,6 @@ fun FriendsScreen(
                     UserCard(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
-                            fadeInSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
-                            fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         user = friend,
                         alias = friendMeta.aliases[friend.id].orEmpty(),
@@ -563,7 +567,11 @@ private fun MiniAvatar(model: Any?, name: String, online: Boolean = false) {
         }
         if (hasImage) {
             AsyncImage(
-                model = model,
+                // 头像不淡入：本地文件/内存命中时第一帧就直接是图，不再「等一下才浮出来」。
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(model)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

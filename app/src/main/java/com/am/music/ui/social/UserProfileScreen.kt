@@ -50,16 +50,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.PublicHistoryItem
 import com.am.music.data.account.PublicProfile
 import com.am.music.data.account.UserStats
+import com.am.music.data.account.accountUserProfile
+import com.am.music.data.account.withAccountIdentity
 import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
 import com.am.music.ui.components.FadingImage
@@ -88,27 +92,44 @@ fun UserProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var profile by remember(username) { mutableStateOf<PublicProfile?>(null) }
+    // 秒开：先用本地快照铺满首帧；自己的主页还能拿登录资料兜底（第一次进也不等接口）。
+    val initialProfile = remember(username) {
+        val self = container.accountManager.session.value
+            ?.takeIf { it.username.equals(username, ignoreCase = true) }
+        val snapshot = container.profileSnapshot.load(username)
+        when {
+            // 自己的主页：快照给统计，昵称/头像/简介用最新的登录资料
+            self != null && snapshot != null -> snapshot.withAccountIdentity(self)
+            self != null -> accountUserProfile(self)
+            else -> snapshot
+        }
+    }
+    var profile by remember(username) { mutableStateOf(initialProfile) }
     var stats by remember(username) { mutableStateOf<UserStats?>(null) }
     var history by remember(username) { mutableStateOf<List<PublicHistoryItem>>(emptyList()) }
-    var loading by remember(username) { mutableStateOf(true) }
+    var loading by remember(username) { mutableStateOf(initialProfile == null) }
     var message by remember(username) { mutableStateOf<String?>(null) }
-    var liked by remember(username) { mutableStateOf(false) }
-    var likeCount by remember(username) { mutableStateOf(0) }
-    var friendStatus by remember(username) { mutableStateOf("none") }
+    var liked by remember(username) { mutableStateOf(initialProfile?.isLiked ?: false) }
+    var likeCount by remember(username) { mutableStateOf(initialProfile?.likesCount ?: 0) }
+    var friendStatus by remember(username) { mutableStateOf(initialProfile?.friendStatus ?: "none") }
     var busy by remember(username) { mutableStateOf(false) }
 
     val loggedIn = container.accountManager.isLoggedIn
+    val isSelf = remember(username) {
+        container.accountManager.session.value?.username?.equals(username, ignoreCase = true) == true
+    }
 
     LaunchedEffect(username) {
-        loading = true
+        loading = profile == null
         container.accountManager.publicProfile(username)
             .onSuccess {
                 profile = it
                 liked = it.isLiked
                 likeCount = it.likesCount
                 friendStatus = it.friendStatus
-                // 头像只在进主页时刷新一次并落盘：好友列表之后复用本地缓存，不再反复拉
+                // 落一份快照：下次进这个主页首帧就有内容，不用再等接口
+                container.profileSnapshot.save(username, it)
+                // 头像按 URL 校验刷新并落盘：好友列表/账户页之后复用本地文件
                 scope.launch { container.avatarCache.refresh(it.id, it.avatar) }
             }
             .onFailure { message = (it as? AccountException)?.message ?: "主页加载失败" }
@@ -194,9 +215,12 @@ fun UserProfileScreen(
 
         // 主页浮现：数据落位后整块从下方 40px 轻推上来并淡入，与导航转场同一手感。
         // remember(p.username)：切到另一个人的主页时重新播一次。
-        val appear = remember(p.username) { Animatable(0f) }
+        // 本地快照直接铺满时不播「浮现」，首帧就是最终样式（秒开）。
+        val appear = remember(p.username) { Animatable(if (initialProfile != null) 1f else 0f) }
         LaunchedEffect(appear) {
-            appear.animateTo(1f, tween(Motion.ENTER, easing = Motion.EmphasizedDecel))
+            if (appear.value < 1f) {
+                appear.animateTo(1f, tween(Motion.ENTER, easing = Motion.EmphasizedDecel))
+            }
         }
 
         Column(
@@ -208,7 +232,7 @@ fun UserProfileScreen(
                 },
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Avatar(p.avatar, p.displayName, 72.dp)
+                Avatar(container.avatarCache.localFile(p.id) ?: p.avatar, p.displayName, 72.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -289,11 +313,12 @@ fun UserProfileScreen(
 
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (friendStatus == "friends") {
+                // 自己的主页没有「加好友」这回事，社交按钮一律不铺
+                if (!isSelf && friendStatus == "friends") {
                     FilledTonalButton(onClick = { onOpenChat(p.username) }) { Text("发消息") }
-                } else if (friendStatus == "pending_out") {
+                } else if (!isSelf && friendStatus == "pending_out") {
                     FilledTonalButton(onClick = {}, enabled = false) { Text("已申请") }
-                } else {
+                } else if (!isSelf) {
                     Button(
                         onClick = {
                             if (!loggedIn) { message = "登录后才能加好友"; return@Button }
@@ -563,7 +588,13 @@ private fun MiniStat(label: String, value: String) {
 }
 
 @Composable
-private fun Avatar(url: String, name: String, size: androidx.compose.ui.unit.Dp) {
+private fun Avatar(model: Any?, name: String, size: androidx.compose.ui.unit.Dp) {
+    val hasImage = when (model) {
+        is String -> model.isNotBlank()
+        is java.io.File -> model.exists()
+        null -> false
+        else -> true
+    }
     Box(
         modifier = Modifier
             .size(size)
@@ -571,9 +602,13 @@ private fun Avatar(url: String, name: String, size: androidx.compose.ui.unit.Dp)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (url.isNotBlank()) {
+        if (hasImage) {
             AsyncImage(
-                model = url,
+                // 本地头像文件直接上屏，不做淡入（等下载的观感就来自这里）
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(model)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

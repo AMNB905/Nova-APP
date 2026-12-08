@@ -62,7 +62,7 @@ internal fun InviteFriendsDialog(
 ) {
     val scope = rememberCoroutineScope()
     // 秒开：先铺好友快照，网络回来再覆盖
-    var friends by remember { mutableStateOf<List<UserSummary>?>(container.friendsCache.load().ifEmpty { null }) }
+    var friends by remember { mutableStateOf<List<UserSummary>?>(container.friendsCache.cached().ifEmpty { null }) }
     var invited by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(Unit) {
         container.accountManager.friends().onSuccess {

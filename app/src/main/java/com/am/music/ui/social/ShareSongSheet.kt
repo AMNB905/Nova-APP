@@ -65,7 +65,7 @@ fun ShareSongSheet(
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var friends by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
+    var friends by remember { mutableStateOf(container.friendsCache.cached()) }
     var sendingTo by remember { mutableStateOf<String?>(null) }
     var sentTo by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
