@@ -1360,7 +1360,7 @@ class DynamicIslandService : Service() {
 
     private fun loadCover(song: Song) {
         coverJob?.cancel()
-        val url = song.coverUrl ?: song.albumArtUri?.toString() ?: return
+        val url = song.artworkUri?.toString() ?: return
         coverJob = scope.launch {
             val file = runCatching { app().container.coverCache.ensure(url) }.getOrNull()
             val key = song.key

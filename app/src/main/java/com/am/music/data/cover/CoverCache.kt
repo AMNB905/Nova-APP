@@ -92,7 +92,13 @@ class CoverCache(context: Context) {
         val tmp = File(dir, hash(url) + "-" + System.nanoTime() + ".tmp").apply { parentFile?.mkdirs() }
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            // targetSdk 34 默认禁明文：http 封面在 9.0+ 上直接连不上，统一按 https 取
+            val requestUrl = if (url.startsWith("http://")) {
+                "https://" + url.removePrefix("http://")
+            } else {
+                url
+            }
+            conn = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 10_000
                 readTimeout = 15_000

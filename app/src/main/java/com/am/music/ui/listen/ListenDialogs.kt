@@ -352,9 +352,9 @@ internal fun SongPickList(
                     .padding(vertical = 6.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!song.coverUrl.isNullOrBlank()) {
+                if (song.artworkUri != null) {
                     AsyncImage(
-                        model = song.coverUrl,
+                        model = song.artworkUri,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

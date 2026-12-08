@@ -351,7 +351,7 @@ class DownloadsRepository(
                     artist = song.artist,
                     album = song.album,
                     durationMs = song.durationMs,
-                    coverUrl = song.coverUrl,
+                    coverUrl = song.artworkUri?.toString()?.takeIf { it.startsWith("http") },
                     fileName = fileName,
                     bytes = bytes,
                     kbps = kbps,
@@ -365,7 +365,7 @@ class DownloadsRepository(
                 ),
             )
             // 封面顺手落本地：离线时本地页、队列、播放页都能直接出图
-            runCatching { coverPrefetch?.invoke(song.coverUrl ?: song.albumArtUri?.toString()) }
+            runCatching { coverPrefetch?.invoke(song.artworkUri?.toString()) }
             PlaybackNotice.brief("已下载「${song.title}」· ${qualityLabel(quality)}")
         } catch (e: CancellationException) {
             throw e

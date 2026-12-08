@@ -131,7 +131,7 @@ internal fun PlayerCoverStage(
         if (dragFraction > 0.01f && prevSong != null) {
             val p = dragFraction
             AlbumArt(
-                uri = prevSong.albumArtUri,
+                uri = prevSong.artworkUri,
                 songKey = prevSong.key,
                 size = 236.dp,
                 shape = RoundedCornerShape(Radius.Control),
@@ -151,7 +151,7 @@ internal fun PlayerCoverStage(
         if (dragFraction < -0.01f && nextSong != null) {
             val p = -dragFraction
             AlbumArt(
-                uri = nextSong.albumArtUri,
+                uri = nextSong.artworkUri,
                 songKey = nextSong.key,
                 size = 236.dp,
                 shape = RoundedCornerShape(Radius.Control),
@@ -260,7 +260,7 @@ internal fun PlayerCoverStage(
                     )
                 } else {
                     AlbumArt(
-                        uri = current.albumArtUri,
+                        uri = current.artworkUri,
                         songKey = current.key,
                         size = 260.dp,
                         shape = RoundedCornerShape(Radius.Control),

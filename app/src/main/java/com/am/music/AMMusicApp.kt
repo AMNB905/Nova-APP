@@ -255,7 +255,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
                     val song = playbackManager.state.value.currentSong ?: return@collect
                     if (song.key != key) return@collect
                     runCatching { recentlyPlayedRepository.record(song) }
-                    runCatching { coverCache.ensure(song.coverUrl ?: song.albumArtUri?.toString()) }
+                    runCatching { coverCache.ensure(song.artworkUri?.toString()) }
                     runCatching { prewarmLyrics(song) }
                 }
         }

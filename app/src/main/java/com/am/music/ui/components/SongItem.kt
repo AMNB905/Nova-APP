@@ -79,7 +79,7 @@ fun SongItem(
                 ),
         ) {
             AlbumArt(
-                uri = song.albumArtUri,
+                uri = song.artworkUri,
                 songKey = song.key,
                 size = 44.dp,
                 shape = RoundedCornerShape(Radius.Control),

@@ -71,14 +71,14 @@ internal fun ClearScreenPlayer(
                 isPlaying = isPlaying,
                 onSeek = onSeek,
                 onAlignLine = onAlignLine,
-                coverUrl = song.coverUrl ?: song.albumArtUri?.toString(),
+                coverUrl = song.artworkUri?.toString(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 32.dp, vertical = 64.dp),
             )
         } else {
             AlbumArt(
-                uri = song.albumArtUri,
+                uri = song.artworkUri,
                 songKey = song.key,
                 size = side,
                 shape = RoundedCornerShape(Radius.Control),

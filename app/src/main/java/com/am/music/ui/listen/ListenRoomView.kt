@@ -165,9 +165,9 @@ internal fun RoomView(
                 .animateContentSize(animationSpec = Motion.settle()),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (song != null && !song.coverUrl.isNullOrBlank()) {
+                if (song != null && song.artworkUri != null) {
                     AsyncImage(
-                        model = song.coverUrl,
+                        model = song.artworkUri,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -648,9 +648,9 @@ internal fun QueueSection(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!song.coverUrl.isNullOrBlank()) {
+                    if (song.artworkUri != null) {
                         AsyncImage(
-                            model = song.coverUrl,
+                            model = song.artworkUri,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

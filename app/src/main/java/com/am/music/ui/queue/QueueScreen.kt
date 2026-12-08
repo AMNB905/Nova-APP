@@ -443,7 +443,7 @@ private fun QueueSongRow(
                     shape = RoundedCornerShape(Radius.Card),
                 ),
         ) {
-            AlbumArt(uri = song.albumArtUri, size = 48.dp, songKey = song.key)
+            AlbumArt(uri = song.artworkUri, size = 48.dp, songKey = song.key)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

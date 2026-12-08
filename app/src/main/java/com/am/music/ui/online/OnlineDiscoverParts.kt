@@ -373,7 +373,7 @@ private fun DailySongCell(
                 tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
                 modifier = Modifier.size(18.dp),
             )
-            val cover = song.coverUrl ?: song.albumArtUri?.toString()
+            val cover = song.artworkUri?.toString()
             if (cover != null) {
                 // 走本地封面缓存：每日推荐的封面墙在离线/弱网时也要有图
                 FadingImage(

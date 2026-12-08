@@ -21,7 +21,7 @@ import com.am.music.data.model.Song
  */
 @OptIn(UnstableApi::class)
 internal fun Song.toMediaItem(quality: String?): MediaItem {
-    val artwork = CoverOverrideStore.artworkFor(key) ?: albumArtUri
+    val artwork = CoverOverrideStore.artworkFor(key) ?: artworkUri
     // 已下载：uri 就是本地文件，既不读缓存占位地址，也别再往播放缓存里抄一份
     if (downloadedQuality != null && localPath != null) {
         return MediaItem.Builder()

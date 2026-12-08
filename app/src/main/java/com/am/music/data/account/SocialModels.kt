@@ -342,6 +342,8 @@ fun PublicHistoryItem.toPlayableSong(): com.am.music.data.model.Song? {
         album = album,
         durationMs = duration.toLong() * 1000L,
         uri = android.net.Uri.parse("am-account://$source/$id"),
+        albumArtUri = cover.takeIf { it.isNotBlank() }
+            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() },
         source = com.am.music.data.model.SongSource.ONLINE,
         platform = platform,
         coverUrl = cover.takeIf { it.isNotBlank() },

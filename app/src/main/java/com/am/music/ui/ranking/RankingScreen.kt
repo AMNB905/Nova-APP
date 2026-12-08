@@ -317,7 +317,7 @@ private fun RankSongRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        AlbumArt(uri = song.albumArtUri, size = 44.dp, shape = RoundedCornerShape(Radius.Control), songKey = song.key)
+        AlbumArt(uri = song.artworkUri, size = 44.dp, shape = RoundedCornerShape(Radius.Control), songKey = song.key)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -164,7 +164,7 @@ fun RecognizeScreen(
                 title = song!!.title,
                 artist = song.artist,
                 album = song.album,
-                coverUrl = song.coverUrl,
+                coverUrl = song.artworkUri?.toString(),
                 source = uiState.clip?.sourceLine,
                 playing = uiState.playing,
                 onPlay = viewModel::playRecognized,

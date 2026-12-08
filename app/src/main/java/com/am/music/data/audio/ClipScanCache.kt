@@ -101,6 +101,8 @@ class ClipScanCache(private val dir: File) {
             album = json.optString("album"),
             durationMs = json.optLong("durationMs", 0L),
             uri = android.net.Uri.EMPTY,
+            albumArtUri = json.optString("cover").ifBlank { null }
+                ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() },
             source = SongSource.ONLINE,
             platform = when (json.optString("platform")) {
                 OnlinePlatform.NETEASE.key -> OnlinePlatform.NETEASE

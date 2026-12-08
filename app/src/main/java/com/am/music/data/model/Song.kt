@@ -67,4 +67,28 @@ data class Song(
 
     val isOnline: Boolean
         get() = source == SongSource.ONLINE || platform != null
+
+    /**
+     * 界面与通知栏统一用的封面地址。
+     *
+     * 一张封面在两个字段里流转：[albumArtUri] 是本地曲（MediaStore 的 content://）和
+     * 在线接口解析时顺手填好的；[coverUrl] 是同步到服务端的纯字符串。
+     * 从服务端 JSON 还原回来的曲目（一起听房间、听歌成就的最近常听、云端曲库、
+     * 视频转音乐缓存）只带得出 [coverUrl] —— 0.7.65 及之前播放页只读
+     * [albumArtUri]，这些途径点进来的歌就只有音符占位、没有封面。
+     *
+     * 所以「显示哪张图」只走这一个口子：先 [albumArtUri]，没有再用 [coverUrl]。
+     * `http://` 一律抬成 `https://`：targetSdk 34 默认禁明文，http 图床在 9.0+ 上
+     * 连请求都发不出去（Coil 和自有下载器都一样），抬成 https 才有一半以上的机会能取到。
+     */
+    val artworkUri: Uri?
+        get() {
+            val raw = albumArtUri?.toString()
+                ?: coverUrl?.takeIf { it.isNotBlank() }
+                ?: return null
+            return runCatching { Uri.parse(upgrade(raw)) }.getOrNull()
+        }
+
+    private fun upgrade(raw: String): String =
+        if (raw.startsWith("http://")) "https://" + raw.removePrefix("http://") else raw
 }

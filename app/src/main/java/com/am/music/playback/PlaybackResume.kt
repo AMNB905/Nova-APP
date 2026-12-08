@@ -94,7 +94,7 @@ object PlaybackResume {
         put("durationMs", durationMs)
         put("uri", uri.toString())
         put("source", source.name)
-        albumArtUri?.let { put("albumArtUri", it.toString()) }
+        artworkUri?.let { put("albumArtUri", it.toString()) }
         localPath?.let { put("localPath", it) }
         platform?.let { put("platform", it.key) }
         coverUrl?.let { put("coverUrl", it) }
@@ -111,7 +111,9 @@ object PlaybackResume {
         album = optString("album", ""),
         durationMs = optLong("durationMs", 0L),
         uri = Uri.parse(optString("uri", "")),
-        albumArtUri = optString("albumArtUri", null)?.let { Uri.parse(it) },
+        albumArtUri = (optString("albumArtUri", null) ?: optString("coverUrl", null))
+            ?.takeIf { it.isNotBlank() }
+            ?.let { Uri.parse(it) },
         source = SongSource.entries.firstOrNull { it.name == optString("source") } ?: SongSource.LOCAL,
         localPath = optString("localPath", null),
         platform = OnlinePlatform.fromKey(optString("platform", null)),

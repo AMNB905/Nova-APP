@@ -308,7 +308,7 @@ fun PlayerScreen(
     Box(modifier = modifier.fillMaxSize()) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
-            PlayerAmbientBackground(artUri = song.albumArtUri)
+            PlayerAmbientBackground(artUri = song.artworkUri)
         }
 
         Column(
@@ -375,7 +375,7 @@ fun PlayerScreen(
                             lyricsState = lyricsState,
                             positionMs = state.positionMs,
                             isPlaying = state.isPlaying,
-                            coverUrl = song.coverUrl ?: song.albumArtUri?.toString(),
+                            coverUrl = song.artworkUri?.toString(),
                             onSeek = viewModel::seekTo,
                             onAlignLine = viewModel::startLyricAlign,
                             onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },

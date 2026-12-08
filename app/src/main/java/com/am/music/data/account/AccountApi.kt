@@ -816,7 +816,11 @@ object CloudLibraryCodec {
         put("duration", (song.durationMs / 1000L).toInt())
         put("size", 0)
         put("bitrate", 0)
-        put("cover", song.coverUrl ?: "")
+        put(
+            "cover",
+            // 只上传 http(s) 封面：本地曲的 content:// 传到别的设备是打不开的
+            song.coverUrl ?: song.albumArtUri?.toString()?.takeIf { it.startsWith("http") }.orEmpty(),
+        )
         put("link", "")
         put("url", "")
         put("is_vip", false)
@@ -878,6 +882,7 @@ object CloudLibraryCodec {
                 album = song.optString("album"),
                 durationMs = durationSec * 1000L,
                 uri = android.net.Uri.EMPTY,
+                albumArtUri = cover?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() },
                 source = com.am.music.data.model.SongSource.ONLINE,
                 platform = platform,
                 coverUrl = cover,
