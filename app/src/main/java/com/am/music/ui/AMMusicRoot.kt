@@ -201,6 +201,20 @@ fun AMMusicRoot(container: AppContainer) {
         }
     }
 
+    // 私信 / 好友申请通知点击（0.7.67）：落到对应页面，而不是停在首页。
+    val openChatRequest by ExternalNavigation.openChat.collectAsStateWithLifecycle()
+    LaunchedEffect(openChatRequest) {
+        openChatRequest?.let { request ->
+            navController.navigate(Screen.Chat.routeFor(request.username)) { launchSingleTop = true }
+        }
+    }
+    val openFriendsRequest by ExternalNavigation.openFriends.collectAsStateWithLifecycle()
+    LaunchedEffect(openFriendsRequest) {
+        if (openFriendsRequest > 0) {
+            navController.navigate(Screen.Friends.route) { launchSingleTop = true }
+        }
+    }
+
     // ---------------------------------------------------------------- 沉浸式
     // 全局 edge-to-edge（MainActivity 已 enableEdgeToEdge）：状态栏/导航栏透明，
     // 图标明暗跟随当前主题，否则深色主题下会出现「黑字黑底」看不见。

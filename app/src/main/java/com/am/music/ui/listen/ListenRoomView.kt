@@ -615,7 +615,12 @@ internal fun QueueSection(
                     if (wasDragging && !isDragging) {
                         dragging = false
                         runCatching {
-                            container.accountManager.listenReorder(room.code, localQueue.map { it.key + "|" + (it.platform?.key ?: "local") })
+                            // 服务端 songKey 是「id|source」；Song.key 是「source:id」，
+                            // 不能再拿 key 拼，否则每次拖动都会被服务端判定为队列不一致。
+                            container.accountManager.listenReorder(
+                                room.code,
+                                localQueue.map { it.id + "|" + (it.platform?.key ?: "local") },
+                            )
                         }
                     } else if (isDragging) {
                         dragging = true

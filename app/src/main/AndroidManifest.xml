@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 私信 / 好友申请通知的震动 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 定时关闭兜底闹钟：精确闹钟被拒时降级 setAndAllowWhileIdle -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

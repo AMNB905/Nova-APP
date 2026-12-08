@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,12 @@ fun ChatScreen(
                 error = null
             }
             .onFailure { error = "消息加载失败，检查网络后重试" }
+    }
+
+    // 打开会话期间告诉通知轮询器：这个人的消息我正在看，别弹通知。
+    DisposableEffect(username) {
+        container.socialWatcher.openChat(username)
+        onDispose { container.socialWatcher.closeChat(username) }
     }
 
     LaunchedEffect(username) {

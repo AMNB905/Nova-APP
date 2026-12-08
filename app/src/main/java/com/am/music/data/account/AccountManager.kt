@@ -181,6 +181,9 @@ class AccountManager(
 
     suspend fun friendRequests(): Result<List<FriendRequest>> = guarded { api.friendRequests(it) }
 
+    /** 通知轮询：只拿未读会话和最近好友申请。 */
+    suspend fun socialNotify(): Result<SocialNotify> = guarded { api.socialNotify(it) }
+
     suspend fun searchUsers(keyword: String): Result<List<UserSummary>> =
         withContext(Dispatchers.IO) { runCatching { api.searchUsers(keyword) } }
 

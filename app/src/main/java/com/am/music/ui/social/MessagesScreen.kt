@@ -55,6 +55,7 @@ import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Motion
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,7 +93,13 @@ fun MessagesScreen(
         loading = false
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            reload()
+            // 在消息中心停留时也让未读/最后一条跟上，不用退出重进
+            delay(10_000)
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(

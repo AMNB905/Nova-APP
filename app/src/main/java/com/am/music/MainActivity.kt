@@ -28,6 +28,12 @@ class MainActivity : ComponentActivity() {
          * 不带它（比如桌面图标启动）就按正常首页进入。
          */
         const val EXTRA_OPEN_PLAYER = "com.am.music.extra.OPEN_PLAYER"
+
+        /** 点私信通知：直接打开与这个 username 的私聊。 */
+        const val EXTRA_OPEN_CHAT = "com.am.music.extra.OPEN_CHAT"
+
+        /** 点好友申请通知：打开好友页（申请列表就在顶部）。 */
+        const val EXTRA_OPEN_FRIENDS = "com.am.music.extra.OPEN_FRIENDS"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +54,7 @@ class MainActivity : ComponentActivity() {
         ensureIslandRunning()
         ensureFloatingLyricsRunning()
         handleOpenPlayerIntent(intent)
+        handleSocialIntent(intent)
         setContent {
             val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
             val accentArgb by container.settingsRepository.accentColor.collectAsStateWithLifecycle()
@@ -78,10 +85,25 @@ class MainActivity : ComponentActivity() {
         ExternalNavigation.requestOpenPlayer()
     }
 
+    /** 通知点击：私聊 / 好友页。extra 消费掉，避免下次启动重复跳转。 */
+    private fun handleSocialIntent(intent: Intent?) {
+        if (intent == null) return
+        val chat = intent.getStringExtra(EXTRA_OPEN_CHAT)
+        if (!chat.isNullOrBlank()) {
+            intent.removeExtra(EXTRA_OPEN_CHAT)
+            ExternalNavigation.requestOpenChat(chat)
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_FRIENDS, false)) {
+            intent.removeExtra(EXTRA_OPEN_FRIENDS)
+            ExternalNavigation.requestOpenFriends()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleOpenPlayerIntent(intent)
+        handleSocialIntent(intent)
     }
 
     /**

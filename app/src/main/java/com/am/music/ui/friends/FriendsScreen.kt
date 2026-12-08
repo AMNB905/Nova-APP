@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -97,6 +98,19 @@ fun FriendsScreen(
     var results by remember { mutableStateOf<List<UserSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    // 同一个关键词 60 秒内不再打网络：输入框式搜索经常反复搜同一个人
+    val searchCache = remember { mutableMapOf<String, Pair<Long, List<UserSummary>>>() }
+
+    // 好友页在前台时，新申请直接进列表，不再重复弹系统通知
+    DisposableEffect(Unit) {
+        container.socialWatcher.onFriendsScreenOpened()
+        onDispose { container.socialWatcher.onFriendsScreenClosed() }
+    }
+    // 预热连接：空关键词服务端直接返回空，不查库，但能把 TLS 先握好，
+    // 第一次真正搜索少掉 1 秒左右的握手时间。
+    LaunchedEffect(Unit) {
+        runCatching { container.accountManager.searchUsers("") }
+    }
 
     suspend fun reload() {
         container.accountManager.friends().onSuccess {
@@ -181,9 +195,22 @@ fun FriendsScreen(
                 enabled = keyword.isNotBlank() && !searching,
                 onClick = {
                     scope.launch {
+                        val query = keyword.trim()
+                        val cacheKey = query.lowercase()
+                        val cached = searchCache[cacheKey]
+                        if (cached != null && System.currentTimeMillis() - cached.first < 60_000L) {
+                            results = cached.second
+                            message = if (cached.second.isEmpty()) "没找到" else null
+                            return@launch
+                        }
                         searching = true
-                        container.accountManager.searchUsers(keyword.trim())
-                            .onSuccess { results = it; message = if (it.isEmpty()) "没找到" else null }
+                        message = "搜索中…"
+                        container.accountManager.searchUsers(query)
+                            .onSuccess {
+                                results = it
+                                searchCache[cacheKey] = System.currentTimeMillis() to it
+                                message = if (it.isEmpty()) "没找到" else null
+                            }
                             .onFailure { message = "搜索失败" }
                         searching = false
                     }

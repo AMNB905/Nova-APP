@@ -141,6 +141,13 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         scope = appScope,
     )
 
+    /** 私信未读 / 好友申请通知：进程级轮询 + 系统通知 + 震动。 */
+    val socialWatcher = com.am.music.data.social.SocialWatcher(
+        context = context.applicationContext,
+        accounts = accountManager,
+        scope = appScope,
+    )
+
     /** 定时关闭：到点让播放器走同一条 240ms 渐隐暂停曲线；另有系统闹钟兜底（见 SleepTimerReceiver）。 */
     val sleepTimer = com.am.music.playback.SleepTimer(
         context = context,
@@ -231,6 +238,9 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
 
         // 在听状态 / 在线心跳 / 听歌时长三条上报：进程级常驻，播放状态一变就自己记账
         listeningReporter.start()
+
+        // 私信 / 好友申请：本地轮询发现新消息就发系统通知 + 震动
+        socialWatcher.start()
 
         // 音频缓存从 cacheDir 搬到 filesDir 之后，旧目录里那份既读不到也占着空间，一次性收掉。
         // 只在启动时做一次：SimpleCache 还没碰过旧目录，删它是安全的。

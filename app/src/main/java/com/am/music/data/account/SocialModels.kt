@@ -349,3 +349,32 @@ fun PublicHistoryItem.toPlayableSong(): com.am.music.data.model.Song? {
         coverUrl = cover.takeIf { it.isNotBlank() },
     )
 }
+
+/** 私信未读 / 好友申请的轻量轮询结果（social-notify）。 */
+data class SocialNotify(
+    val unreadTotal: Int,
+    val conversations: List<SocialNotifyConversation>,
+    val friendRequests: List<FriendRequest>,
+)
+
+data class SocialNotifyConversation(
+    val peerUsername: String,
+    val peerNickname: String,
+    val peerAvatar: String,
+    val lastText: String,
+    val lastTs: Long,
+    val unread: Int,
+) {
+    val displayName: String get() = peerNickname.ifBlank { peerUsername }
+
+    companion object {
+        fun fromJson(o: org.json.JSONObject): SocialNotifyConversation = SocialNotifyConversation(
+            peerUsername = o.optString("peerUsername"),
+            peerNickname = o.optString("peerNickname").ifBlank { o.optString("peerUsername") },
+            peerAvatar = o.optString("peerAvatar"),
+            lastText = o.optString("lastText"),
+            lastTs = o.optLong("lastTs"),
+            unread = o.optInt("unread"),
+        )
+    }
+}

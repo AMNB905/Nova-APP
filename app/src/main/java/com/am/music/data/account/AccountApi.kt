@@ -193,6 +193,39 @@ class AccountApi {
             token,
         ).optString("friendStatus")
 
+    /** 未读私信 + 好友申请的轻量轮询（通知用，不拉历史）。 */
+    suspend fun socialNotify(token: String): SocialNotify {
+        val json = getJson("$ENDPOINT?action=social-notify", token)
+        val conversations = buildList {
+            val arr = json.optJSONArray("conversations") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { add(SocialNotifyConversation.fromJson(it)) }
+            }
+        }
+        val requests = buildList {
+            val arr = json.optJSONArray("friendRequests") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i)
+                if (o != null) {
+                    add(
+                        FriendRequest(
+                            fromUid = o.optString("fromUid"),
+                            username = o.optString("fromUsername"),
+                            nickname = o.optString("fromNickname"),
+                            avatar = o.optString("fromAvatar"),
+                            ts = o.optLong("ts"),
+                        ),
+                    )
+                }
+            }
+        }
+        return SocialNotify(
+            unreadTotal = json.optInt("unreadTotal"),
+            conversations = conversations,
+            friendRequests = requests,
+        )
+    }
+
     suspend fun friendRemove(token: String, username: String) {
         postJson("$ENDPOINT?action=friend-remove", JSONObject().put("username", username), token)
     }
