@@ -34,6 +34,13 @@ import kotlinx.coroutines.withContext
 data class PlaybackState(
     val currentSong: Song? = null,
     val isPlaying: Boolean = false,
+    /**
+     * 「要放」的意图（Media3 的 playWhenReady）。
+     *
+     * 和 [isPlaying] 的区别很关键：缓冲、换源、切歌的那几百毫秒到几秒里，isPlaying 是 false，
+     * 但用户的意图没变。一起听同步必须按意图比，否则每次缓冲都会被当成「用户按了暂停」。
+     */
+    val playWhenReady: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     /** 整条队列（歌单全量），包含还没签出直链的曲目——队列页据此显示全部，而不是只显示「已解析的几首」。 */
@@ -626,9 +633,12 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
 
     fun togglePlayPause() {
         val connected = controller ?: return
-        // 渐隐要几百毫秒，这段时间 isPlaying 还是旧值：照它判会把「我要播」当成「再暂停一次」，
-        // 所以记住上一次点出来的意图，按意图翻，而不是按播放器的当前状态翻。
-        val intendsPlaying = wantPlaying ?: connected.isPlaying
+        // 渐隐要几百毫秒、缓冲要几秒，这段时间 isPlaying 还是 false：照它判会把「我要播」当成
+        // 「再暂停一次」，也会把「缓冲中」当成「用户按了暂停」。
+        // 所以按**意图**翻：手上有没有一次点击留下的意图 → 没有就看 playWhenReady；
+        // 只有「放完了（ENDED）」才当停，这样队尾按播放是重播而不是接着往下翻。
+        val intendsPlaying = wantPlaying
+            ?: (connected.playWhenReady && connected.playbackState != Player.STATE_ENDED)
         if (intendsPlaying) {
             wantPlaying = false
             pauseWithFade(connected)
@@ -1370,6 +1380,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         _state.value = PlaybackState(
             currentSong = currentSong,
             isPlaying = connected.isPlaying,
+            playWhenReady = connected.playWhenReady,
             positionMs = connected.currentPosition.coerceAtLeast(0L),
             durationMs = connected.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L,
             queue = virtual,
