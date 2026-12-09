@@ -262,6 +262,36 @@ private fun AuthForm(
 
 // ── 已登录：资料 + 同步 ────────────────────────────────────
 
+/**
+ * 账户管理区（0.7.68 起合并进「我的主页」底部）。
+ *
+ * 只保留账户才有的东西：云歌单同步、资料编辑；头像/统计/「我的主页」按钮由主页自己展示。
+ */
+@Composable
+fun AccountSection(container: AppContainer, modifier: Modifier = Modifier) {
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
+    val syncState by container.accountManager.syncState.collectAsStateWithLifecycle()
+    var editingNickname by rememberSaveable { mutableStateOf(false) }
+    var editingBio by rememberSaveable { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val user = session ?: return
+    ProfileSection(
+        container = container,
+        user = user,
+        syncState = syncState,
+        editingNickname = editingNickname,
+        onEditingNicknameChange = { editingNickname = it },
+        editingBio = editingBio,
+        onEditingBioChange = { editingBio = it },
+        message = message,
+        onMessage = { message = it },
+        onOpenProfile = {},
+        onOpenMessages = {},
+        compact = true,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun ProfileSection(
     container: AppContainer,
@@ -275,6 +305,8 @@ private fun ProfileSection(
     onMessage: (String?) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMessages: () -> Unit,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     var editDraft by rememberSaveable { mutableStateOf("") }
@@ -311,8 +343,10 @@ private fun ProfileSection(
         }
     }
 
-    Column(Modifier.padding(horizontal = 24.dp)) {
-        // 头像（点击换）+ 昵称 / 用户名
+    Column(modifier.padding(horizontal = 24.dp)) {
+        // 主页已展示头像与统计，合并模式下只保留账户独有的设置
+        if (!compact) {
+            // 头像（点击换）+ 昵称 / 用户名
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -389,6 +423,7 @@ private fun ProfileSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { onOpenProfile(user.username) }) { Text("我的主页") }
             TextButton(onClick = onOpenMessages) { Text("消息") }
+        }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -617,3 +652,4 @@ private fun EditableRow(
         }
     }
 }
+

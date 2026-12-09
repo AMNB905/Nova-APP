@@ -42,8 +42,9 @@ data class ChatConversation(
     }
 }
 
-/** 一条私聊消息（song 非空 = 歌曲分享）。 */
+/** 一条私聊消息（song 非空 = 歌曲分享；recalled = 已撤回，只剩占位提示）。 */
 data class PrivateChatMessage(
+    val id: Long = 0L,
     val fromUid: String,
     val toUid: String,
     val fromName: String,
@@ -51,9 +52,14 @@ data class PrivateChatMessage(
     val text: String,
     val ts: Long,
     val song: com.am.music.data.model.Song? = null,
+    val recalled: Boolean = false,
 ) {
+    /** 稳定标识：新消息有服务端 id，老数据用时间戳兜底。 */
+    val key: String get() = if (id > 0L) "id:$id" else "ts:$ts:$text"
+
     companion object {
         fun fromJson(o: JSONObject): PrivateChatMessage = PrivateChatMessage(
+            id = o.optLong("id"),
             fromUid = o.optString("fromUid"),
             toUid = o.optString("toUid"),
             fromName = o.optString("fromName"),
@@ -61,6 +67,7 @@ data class PrivateChatMessage(
             text = o.optString("text"),
             ts = o.optLong("ts"),
             song = o.optJSONObject("song")?.let { CloudLibraryCodec.songFromJson(it) },
+            recalled = o.optBoolean("recalled"),
         )
     }
 }

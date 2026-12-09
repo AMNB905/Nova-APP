@@ -1,7 +1,9 @@
 package com.am.music.ui.social
 import com.am.music.ui.theme.Radius
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +29,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +90,7 @@ fun ChatScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var recallTarget by remember(username) { mutableStateOf<PrivateChatMessage?>(null) }
 
     val listState = rememberLazyListState()
     val myId = container.accountManager.session.value?.id.orEmpty()
@@ -95,10 +100,7 @@ fun ChatScreen(
             .onSuccess { page ->
                 peerName = page.peer?.displayName ?: username
                 peerAvatar = page.peer?.avatar.orEmpty()
-                val merged = (messages + page.items)
-                    .distinctBy { it.ts to it.text }
-                    .sortedBy { it.ts }
-                messages = merged
+                messages = mergeMessages(messages, page.items)
                 error = null
             }
             .onFailure { error = "消息加载失败，检查网络后重试" }
@@ -123,10 +125,8 @@ fun ChatScreen(
             container.accountManager.chatHistory(username, before = 0L, limit = 30).onSuccess { page ->
                 peerName = page.peer?.displayName ?: peerName
                 peerAvatar = page.peer?.avatar.orEmpty()
-                val merged = (messages + page.items)
-                    .distinctBy { it.ts to it.text }
-                    .sortedBy { it.ts }
-                if (merged.size != messages.size) {
+                val merged = mergeMessages(messages, page.items)
+                if (merged != messages) {
                     messages = merged
                     container.accountManager.markChatRead(username)
                 }
@@ -150,9 +150,7 @@ fun ChatScreen(
                             if (page.items.isEmpty()) {
                                 hasMore = false
                             } else {
-                                messages = (page.items + messages)
-                                    .distinctBy { it.ts to it.text }
-                                    .sortedBy { it.ts }
+                                messages = mergeMessages(page.items, messages)
                             }
                         }
                     loadingOlder = false
@@ -254,8 +252,11 @@ fun ChatScreen(
                 // 稳定 key：新消息淡入落位、翻历史时旧行平滑让位，而不是整列硬跳
                 itemsIndexed(
                     ordered,
-                    key = { _, m -> "${m.ts}:${m.text}:${m.song?.key ?: "-"}" },
+                    key = { _, m -> m.key },
                 ) { _, msg ->
+                    val mine = msg.fromUid == myId
+                    val canRecall = mine && !msg.recalled && msg.id > 0L &&
+                        System.currentTimeMillis() / 1000 - msg.ts in 0..120L
                     MessageRow(
                         modifier = Modifier.animateItem(
                             placementSpec = Motion.place(),
@@ -263,9 +264,10 @@ fun ChatScreen(
                             fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         message = msg,
-                        mine = msg.fromUid == myId,
+                        mine = mine,
                         peerAvatar = peerAvatar,
                         peerName = peerName,
+                        onRecall = if (canRecall) ({ recallTarget = msg }) else null,
                         onPlaySong = { song ->
                             container.playbackManager.playContext(listOf(song), 0)
                         },
@@ -315,8 +317,56 @@ fun ChatScreen(
             }
         }
     }
+
+    // 长按自己的消息 → 确认撤回（服务端只允许 2 分钟内）
+    recallTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { recallTarget = null },
+            title = { Text("撤回这条消息？") },
+            text = { Text("撤回后这条内容会从双方聊天里消失。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        recallTarget = null
+                        scope.launch {
+                            container.accountManager.recallChat(username, target.id)
+                                .onSuccess {
+                                    messages = messages.map {
+                                        if (it.key == target.key) {
+                                            it.copy(recalled = true, text = "", song = null)
+                                        } else {
+                                            it
+                                        }
+                                    }
+                                    reloadLatest()
+                                }
+                                .onFailure { error = it.message ?: "撤回失败" }
+                        }
+                    },
+                ) {
+                    Text("撤回")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { recallTarget = null }) { Text("取消") }
+            },
+        )
+    }
 }
 
+/** 按消息 id 合并（无 id 的老消息用时间戳兜底），后传入的列表覆盖旧状态。 */
+private fun mergeMessages(
+    base: List<PrivateChatMessage>,
+    incoming: List<PrivateChatMessage>,
+): List<PrivateChatMessage> {
+    if (incoming.isEmpty()) return base
+    val map = LinkedHashMap<String, PrivateChatMessage>(base.size + incoming.size)
+    base.forEach { map[it.key] = it }
+    incoming.forEach { map[it.key] = it }
+    return map.values.sortedWith(compareBy({ it.ts }, { it.id }))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(
     message: PrivateChatMessage,
@@ -324,8 +374,20 @@ private fun MessageRow(
     peerAvatar: String,
     peerName: String,
     onPlaySong: (Song) -> Unit,
+    onRecall: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // 撤回后只留一行灰字占位，双方都不再看到原内容
+    if (message.recalled) {
+        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (mine) "你撤回了一条消息" else "对方撤回了一条消息",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+        return
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -349,6 +411,13 @@ private fun MessageRow(
                 .background(
                     if (mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                )
+                .then(
+                    if (onRecall != null) {
+                        Modifier.combinedClickable(onClick = {}, onLongClick = onRecall)
+                    } else {
+                        Modifier
+                    },
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
@@ -445,3 +514,10 @@ private fun SongShareCard(song: Song, mine: Boolean, onPlay: () -> Unit) {
 private fun formatMessageClock(ts: Long): String =
     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
         .format(java.util.Date(ts * 1000))
+
+
+
+
+
+
+

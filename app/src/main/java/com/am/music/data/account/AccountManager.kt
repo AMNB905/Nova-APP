@@ -303,6 +303,9 @@ class AccountManager(
     suspend fun sendChat(toUsername: String, text: String, song: Song? = null): Result<Unit> =
         guarded { api.sendChat(it, toUsername, text, song) }
 
+    suspend fun recallChat(toUsername: String, messageId: Long): Result<Unit> =
+        guarded { api.recallChat(it, toUsername, messageId) }
+
     suspend fun markChatRead(toUsername: String): Result<Unit> = guarded { api.markChatRead(it, toUsername) }
 
     /** 我的听歌成就（徽章 / 统计 / Top 榜单）。成功一次就落盘做本地快照。 */

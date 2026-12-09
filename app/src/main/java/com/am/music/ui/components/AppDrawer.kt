@@ -76,6 +76,7 @@ fun DrawerOpenButton(container: AppContainer, modifier: Modifier = Modifier) {
 fun AppDrawerContent(
     container: AppContainer,
     onNavigate: (Screen) -> Unit,
+    onOpenProfile: (String) -> Unit = {},
 ) {
     val user by container.accountManager.session.collectAsStateWithLifecycle()
 
@@ -115,7 +116,13 @@ fun AppDrawerContent(
 
             Spacer(Modifier.height(6.dp))
 
-            AccountDrawerRow(user = user, onClick = { onNavigate(Screen.Account) })
+            AccountDrawerRow(
+                user = user,
+                onClick = {
+                    val name = user?.username
+                    if (name != null) onOpenProfile(name) else onNavigate(Screen.Account)
+                },
+            )
 
             DividerLine()
             DrawerEntryRow(
@@ -241,3 +248,4 @@ private fun DividerLine() {
         color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
+

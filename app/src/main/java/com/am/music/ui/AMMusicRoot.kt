@@ -408,6 +408,10 @@ fun AMMusicRoot(container: AppContainer) {
                             drawerScope.launch { drawerState.close() }
                             navController.navigate(screen.route) { launchSingleTop = true }
                         },
+                        onOpenProfile = { username ->
+                            drawerScope.launch { drawerState.close() }
+                            navController.navigate(Screen.UserProfile.routeFor(username)) { launchSingleTop = true }
+                        },
                     )
                 },
             ) {

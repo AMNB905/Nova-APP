@@ -66,6 +66,7 @@ import com.am.music.data.account.accountUserProfile
 import com.am.music.data.account.withAccountIdentity
 import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
+import com.am.music.ui.account.AccountSection
 import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
@@ -566,6 +567,16 @@ fun UserProfileScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // 自己的主页＝账户页：底部直接给账户设置（云同步 / 资料编辑），不再有独立入口
+        if (isSelf) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outline,
+            )
+            AccountSection(container = container)
+        }
+
         Spacer(Modifier.height(bottomBarInset() + 24.dp))
     }
 }

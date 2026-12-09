@@ -421,6 +421,15 @@ class AccountApi {
         if (json.optInt("code", -1) != 0) throw AccountException(json.optString("message", "发送失败"))
     }
 
+    /** 撤回自己发出的私聊（服务端限 2 分钟内）。 */
+    suspend fun recallChat(token: String, toUsername: String, messageId: Long) {
+        val body = JSONObject()
+            .put("toUsername", toUsername.trim().lowercase())
+            .put("messageId", messageId)
+        val json = postJson("$ENDPOINT?action=chat-recall", body, token)
+        if (json.optInt("code", -1) != 0) throw AccountException(json.optString("message", "撤回失败"))
+    }
+
     /** 标记与某好友的会话已读。 */
     suspend fun markChatRead(token: String, toUsername: String) {
         postJson(
