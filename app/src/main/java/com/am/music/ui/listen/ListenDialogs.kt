@@ -47,6 +47,7 @@ import com.am.music.data.db.toSong
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.ui.theme.pressFeedback
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // ── 弹层 ────────────────────────────────────────────────────
@@ -139,6 +140,9 @@ internal fun AddSongDialog(
     var playlists by remember { mutableStateOf<List<PlaylistEntity>?>(null) }
     var openPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var playlistSongs by remember { mutableStateOf<List<Song>?>(null) }
+    // 「我喜欢」是收藏的虚拟歌单，不在 playlist 表里，单独取
+    var openFavorites by remember { mutableStateOf(false) }
+    var favoritesSongs by remember { mutableStateOf<List<Song>?>(null) }
 
     // 勾选集合（两个页签共用）：key -> Song
     var picked by remember { mutableStateOf(LinkedHashMap<String, Song>()) }
@@ -182,6 +186,18 @@ internal fun AddSongDialog(
         }
     }
 
+    /** 「我喜欢」不是 playlist 表里的行，走收藏仓库单独取一次。 */
+    fun openFavoritesSongs() {
+        openFavorites = true
+        favoritesSongs = null
+        scope.launch {
+            favoritesSongs = runCatching {
+                val library = container.localMusicRepository.loadSongs().associateBy { it.key }
+                container.favoritesRepository.observeSongs(library).first()
+            }.getOrDefault(emptyList())
+        }
+    }
+
     fun commit() {
         if (picked.isEmpty() || adding) return
         scope.launch {
@@ -194,6 +210,8 @@ internal fun AddSongDialog(
             }
             adding = false
             picked = LinkedHashMap()
+            // 加完立刻同步一轮：空房间的第一首要当场开播，别等 5 秒轮询
+            container.listenSync.pokeNow()
             onMessage(if (ok == songs.size) "已加入 $ok 首到队列" else "已加入 $ok/${songs.size} 首（其余失败）")
         }
     }
@@ -266,33 +284,73 @@ internal fun AddSongDialog(
                     val list = playlists
                     when {
                         list == null -> Text("读取歌单中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        openPlaylist == null -> {
-                            if (list.isEmpty()) {
-                                Text(
-                                    text = "还没有本地歌单，先去「我的」建一个",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        openFavorites -> {
+                            val songs = favoritesSongs
+                            when {
+                                songs == null -> Text("读取歌曲中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                songs.isEmpty() -> Text("「我喜欢」里还没有歌", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else -> SongPickList(
+                                    songs = songs,
+                                    picked = picked,
+                                    onToggle = ::toggle,
+                                    emptyHint = null,
                                 )
-                            } else {
-                                LazyColumn(modifier = Modifier.height(300.dp)) {
-                                    itemsIndexed(list, key = { _, it -> it.id }) { _, entity ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .pressFeedback(scale = 1f, dim = 0.05f)
-                                                .clickable { openPlaylistSongs(entity) }
-                                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(entity.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                        }
+                            }
+                        }
+                        openPlaylist == null -> {
+                            LazyColumn(modifier = Modifier.height(300.dp)) {
+                                // 「我喜欢」是收藏的虚拟歌单：不在 playlist 表里，
+                                // 以前这里只列自建歌单，默认歌单就找不到了。
+                                item(key = "favorites") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressFeedback(scale = 1f, dim = 0.05f)
+                                            .clickable { openFavoritesSongs() }
+                                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            "我喜欢的音乐",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                                if (list.isEmpty()) {
+                                    item(key = "empty") {
+                                        Text(
+                                            text = "还没有自建歌单，先去「我的」建一个",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                        )
+                                    }
+                                }
+                                itemsIndexed(list, key = { _, it -> it.id }) { _, entity ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressFeedback(scale = 1f, dim = 0.05f)
+                                            .clickable { openPlaylistSongs(entity) }
+                                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(entity.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -326,8 +384,13 @@ internal fun AddSongDialog(
         dismissButton = {
             if (picked.isNotEmpty()) {
                 TextButton(enabled = !adding, onClick = { picked = LinkedHashMap() }) { Text("清空") }
-            } else if (openPlaylist != null) {
-                TextButton(enabled = !adding, onClick = { openPlaylist = null; playlistSongs = null }) { Text("返回") }
+            } else if (openPlaylist != null || openFavorites) {
+                TextButton(enabled = !adding, onClick = {
+                    openPlaylist = null
+                    playlistSongs = null
+                    openFavorites = false
+                    favoritesSongs = null
+                }) { Text("返回") }
             }
         },
     )

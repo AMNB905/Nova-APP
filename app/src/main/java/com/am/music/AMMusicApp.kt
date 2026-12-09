@@ -141,6 +141,17 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         scope = appScope,
     )
 
+    /**
+     * 一起听同步内核（0.7.72）：进程级，只要在房间里就一直跟，
+     * 不依赖「一起听页面是否在屏幕上」——进页不再闪、房主是唯一曲目来源。
+     */
+    val listenSync = com.am.music.data.listen.ListenSyncEngine(
+        context = context.applicationContext,
+        playback = playbackManager,
+        accounts = accountManager,
+        scope = appScope,
+    )
+
     /** 私信未读 / 好友申请通知：进程级轮询 + 系统通知 + 震动。 */
     val socialWatcher = com.am.music.data.social.SocialWatcher(
         context = context.applicationContext,

@@ -231,18 +231,19 @@ class AccountManager(
 
     suspend fun listenAddSong(code: String, song: Song): Result<ListenRoom> = guarded {
         api.listenAddSong(it, code, CloudLibraryCodec.songToJson(song))
+            .also { room -> _listenRoom.value = room }
     }
 
     suspend fun listenRemoveSong(code: String, index: Int): Result<ListenRoom> = guarded {
-        api.listenRemoveSong(it, code, index)
+        api.listenRemoveSong(it, code, index).also { room -> _listenRoom.value = room }
     }
 
     suspend fun listenReorder(code: String, songKeys: List<String>): Result<ListenRoom> = guarded {
-        api.listenReorder(it, code, songKeys)
+        api.listenReorder(it, code, songKeys).also { room -> _listenRoom.value = room }
     }
 
     suspend fun listenSkip(code: String, index: Int): Result<ListenRoom> = guarded {
-        api.listenSkip(it, code, index)
+        api.listenSkip(it, code, index).also { room -> _listenRoom.value = room }
     }
 
     /** 0.7.33：房主切换「强制跟听」。 */

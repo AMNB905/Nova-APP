@@ -116,9 +116,17 @@ fun SongActionsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                 )
+                // 「我喜欢」不是数据库里的歌单，是收藏的虚拟视图；
+                // 以前这里只列自建歌单，用户找不到「我喜欢」这个默认歌单。
+                ActionRow(
+                    icon = if (state.isFavorite) Icons.Default.Check else Icons.Default.Favorite,
+                    label = "我喜欢的音乐",
+                    tint = if (state.isFavorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    onClick = { viewModel.toggleFavorite(song) },
+                )
                 if (state.playlists.isEmpty()) {
                     Text(
-                        text = "暂无歌单",
+                        text = "还没有自建歌单",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp),

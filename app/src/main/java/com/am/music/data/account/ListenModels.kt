@@ -23,6 +23,23 @@ data class ListenRoom(
     val chat: List<RoomChatMessage> = emptyList(),
     val chatSeq: Int = 0,
 ) {
+    /**
+     * 房间「真正在放的这首」。
+     *
+     * 服务端换歌只保证写 song，队列下标不一定同步（push 换歌、加歌插队都会错位），
+     * 所以一切以 song 为准，队列下标只当兜底。
+     */
+    val currentSong: com.am.music.data.model.Song?
+        get() = song ?: queue.getOrNull(queueIndex)
+
+    /** 当前曲目在队列里的位置：按 song 反查，查不到才退回服务端下标。 */
+    val currentIndex: Int
+        get() {
+            val key = currentSong?.key ?: return queueIndex.coerceAtLeast(0)
+            val found = queue.indexOfFirst { it.key == key }
+            return if (found >= 0) found else queueIndex.coerceAtLeast(0)
+        }
+
     /** 服务端 songKey（"id|source"）：拖动排序回传用。 */
     fun queueKeyAt(index: Int): String {
         val song = queue.getOrNull(index) ?: return ""

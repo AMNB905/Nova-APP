@@ -219,7 +219,7 @@ internal fun RoomView(
                             if (room.queue.isNotEmpty()) {
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "队列 ${room.queueIndex + 1}/${room.queue.size}",
+                                    text = "队列 ${room.currentIndex + 1}/${room.queue.size}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -289,11 +289,14 @@ internal fun RoomView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isHost) {
-                        val prevIndex = (room.queueIndex - 1).takeIf { it >= 0 && room.queue.isNotEmpty() }
+                        val prevIndex = (room.currentIndex - 1).takeIf { it >= 0 && room.queue.isNotEmpty() }
                         MotionIconButton(
                             onClick = {
                                 prevIndex?.let { idx ->
-                                    scope.launch { runCatching { container.accountManager.listenSkip(room.code, idx) } }
+                                    scope.launch {
+                                        runCatching { container.accountManager.listenSkip(room.code, idx) }
+                                        container.listenSync.pokeNow()
+                                    }
                                 }
                             },
                             enabled = prevIndex != null,
@@ -320,15 +323,26 @@ internal fun RoomView(
                             )
                             .pressFeedback(scale = 0.92f, dim = 0.06f)
                             .clickable {
-                                if (playingRoomSong) {
-                                    container.playbackManager.togglePlayPause()
-                                } else {
-                                    // 未登录禁止播放；登录态走服务端切歌（全员对齐）
-                                    if (container.accountManager.session.value == null) {
-                                        onMessage("登录后才能播放歌曲")
+                                if (container.accountManager.session.value == null) {
+                                    onMessage("登录后才能播放歌曲")
+                                } else if (isHost) {
+                                    // 房主：在放房间这首就是播放/暂停（上行会把全房对齐），
+                                    // 不在放就先本地接上当前歌
+                                    if (playingRoomSong) {
+                                        container.playbackManager.togglePlayPause()
                                     } else {
-                                        scope.launch { runCatching { container.accountManager.listenSkip(room.code, room.queueIndex) } }
+                                        container.listenSync.joinCurrent()
                                     }
+                                } else if (playingRoomSong && playback.isPlaying) {
+                                    // 成员的暂停 = 我先不跟了：本地停住，跟听自动关掉。
+                                    // 否则下一轮跟听纠正会把它拉回「播放中」，看起来就是状态在乱切。
+                                    container.listenSync.setFollow(room.code, false)
+                                    container.playbackManager.togglePlayPause()
+                                    onMessage("已暂停，跟听已关闭；再点播放重新跟上")
+                                } else {
+                                    // 成员「加入当前歌」只动本地：以前推 listen-skip 会把全房进度清零
+                                    container.listenSync.setFollow(room.code, true)
+                                    container.listenSync.joinCurrent()
                                 }
                             },
                         contentAlignment = Alignment.Center,
@@ -346,11 +360,14 @@ internal fun RoomView(
                     }
                     if (isHost) {
                         Spacer(Modifier.width(24.dp))
-                        val nextIndex = (room.queueIndex + 1).takeIf { it < room.queue.size }
+                        val nextIndex = (room.currentIndex + 1).takeIf { it < room.queue.size }
                         MotionIconButton(
                             onClick = {
                                 nextIndex?.let { idx ->
-                                    scope.launch { runCatching { container.accountManager.listenSkip(room.code, idx) } }
+                                    scope.launch {
+                                        runCatching { container.accountManager.listenSkip(room.code, idx) }
+                                        container.listenSync.pokeNow()
+                                    }
                                 }
                             },
                             enabled = nextIndex != null,
@@ -380,7 +397,7 @@ internal fun RoomView(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = if (isHost) "你是房主，上一首/下一首随你切" else "房主可以切歌，点队列里的歌直接跳",
+                    text = if (isHost) "你是房主，切歌和排序都由你定" else "房主切歌，你只会跟听，想加歌点下面「加歌」",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -462,6 +479,7 @@ internal fun RoomView(
         QueueSection(
             container = container,
             room = room,
+            isHost = isHost,
             onMessage = onMessage,
             onAddSong = onAddSong,
             modifier = Modifier.weight(1f),
@@ -535,11 +553,12 @@ internal fun MemberChip(member: UserSummary, isHost: Boolean, onClick: () -> Uni
     }
 }
 
-/** 队列：所有人可点播 / 拖动排序 / 删除；右上角加歌。 */
+/** 队列：房主可点播 / 拖动排序；所有人可加歌、可移除「不是当前这首」的歌。 */
 @Composable
 internal fun QueueSection(
     container: AppContainer,
     room: ListenRoom,
+    isHost: Boolean,
     onMessage: (String?) -> Unit,
     onAddSong: () -> Unit,
     modifier: Modifier = Modifier,
@@ -627,7 +646,7 @@ internal fun QueueSection(
                     }
                     wasDragging = isDragging
                 }
-                val isCurrent = index == room.queueIndex
+                val isCurrent = room.currentSong?.key == song.key
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -641,12 +660,18 @@ internal fun QueueSection(
                         )
                         .pressFeedback(scale = 1f, dim = 0.05f)
                         .clickable {
-                            // 未登录禁止播放；登录态先推服务端（别人下一轮跟上），本地也立刻切
-                            if (container.accountManager.session.value == null) {
+                            // 切歌是房主的活。以前任何人都能点一行就把全房跳走，
+                            // 手滑/拖动脱手都会「歌自己乱跳」，这里收回权限。
+                            if (!isHost) {
+                                onMessage("房主才能切歌，你可以「加歌」到队列")
+                            } else if (container.accountManager.session.value == null) {
                                 onMessage("登录后才能播放歌曲")
                             } else {
+                                val target = room.queue.indexOfFirst { it.key == song.key }
+                                    .takeIf { it >= 0 } ?: index
                                 scope.launch {
-                                    runCatching { container.accountManager.listenSkip(room.code, index) }
+                                    runCatching { container.accountManager.listenSkip(room.code, target) }
+                                    container.listenSync.pokeNow()
                                 }
                             }
                         }
@@ -691,12 +716,23 @@ internal fun QueueSection(
                             )
                         }
                     }
-                    MotionIconButton(onClick = {
-                        scope.launch {
-                            runCatching { container.accountManager.listenRemoveSong(room.code, index) }
-                                .onSuccess { onMessage(null) }
-                        }
-                    }) {
+                    val serverIndex = room.queue.indexOfFirst { it.key == song.key }
+                    MotionIconButton(
+                        onClick = {
+                            // 下标一定按服务端队列算：本地镜像拖动后行号已经和服务端错位了，
+                            // 拿本地 index 删会删掉别人的歌。当前这首只有房主能删（删了全房要跟着跳）。
+                            if (serverIndex < 0) {
+                                onMessage("队列已经变了，刷新后再试")
+                            } else if (isCurrent && !isHost) {
+                                onMessage("正在放的这首只有房主能移除")
+                            } else {
+                                scope.launch {
+                                    runCatching { container.accountManager.listenRemoveSong(room.code, serverIndex) }
+                                    container.listenSync.pokeNow()
+                                }
+                            }
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "从队列移除",
@@ -704,15 +740,17 @@ internal fun QueueSection(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.DragHandle,
-                        contentDescription = "拖动排序",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .size(22.dp)
-                            .draggableHandle(interactionSource = interactionSource),
-                    )
+                    if (isHost) {
+                        Icon(
+                            imageVector = Icons.Default.DragHandle,
+                            contentDescription = "拖动排序",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .size(22.dp)
+                                .draggableHandle(interactionSource = interactionSource),
+                        )
+                    }
                 }
             }
         }

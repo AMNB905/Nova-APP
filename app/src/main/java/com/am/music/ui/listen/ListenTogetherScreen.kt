@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,19 +45,17 @@ import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.pressFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
- * 一起听（0.7.28 重做）。
+ * 一起听（0.7.28 重做，0.7.72 同步内核迁出页面）。
  *
- * 同步口径（轮询 5 秒，服务端 listen.js 同版本）：
- * - 房间带 queue[] + queueIndex，任何人都能加歌 / 跳歌 / 拖动排序 / 邀请好友；
- * - 「跟听」开着时：本地自动切到房间当前歌、进度差 >10 秒自动 seek、播放态跟随；
- * - 自己在播房间的歌时，把本地真实进度推上去，别人下一轮就看见；
- * - 进度按服务端锚点外推（projectedPositionMs），5 秒轮询 + 外推天然满足 ≤10 秒差。
+ * 同步口径（服务端 listen.js 同版本）：
+ * - 房间带 queue[] + queueIndex，所有人都能加歌 / 邀请好友，切歌抹给房主；
+ * - 真正的跟听、纠偏、上行都交给进程级的 `ListenSyncEngine`，页面关闭也照常同步；
+ * - 「跟听」开关按房间码存在本地，进页沿用上次的选择，不再被重置成开。
  *
  * 返回卡顿修复：房间缓存在 AccountManager.listenRoom（进程级），进页立刻有房可显示，
- * 不再「先卡大厅、等一轮网络才跳进房间」。
+ * 不再「先卡大厅、等一轮网络才跳进房间」；缓存由同步内核持续刷新，首帧就不落后。
  */
 @Composable
 fun ListenTogetherScreen(
@@ -73,7 +72,8 @@ fun ListenTogetherScreen(
     var joinCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var follow by remember { mutableStateOf(true) }
+    // 跟听开关放在进程级同步内核里（按房间码持久化），进页不再被重置成开
+    val follow by container.listenSync.follow.collectAsState()
     var showInvite by remember { mutableStateOf(false) }
     var showAddSong by remember { mutableStateOf(false) }
     var showChat by remember { mutableStateOf(false) }
@@ -156,28 +156,14 @@ fun ListenTogetherScreen(
             },
         )
     } else {
-        // ── 房内：5 秒轮询 + 跟听 + 上行推送 ──
-        LaunchedEffect(current.code, follow) {
-            while (true) {
-                val latest = runCatching {
-                    container.accountManager.listenState(current.code).getOrNull()?.room
-                }.getOrNull()
-                if (latest == null) {
-                    message = "房间已结束"
-                    break
-                }
-                // 0.7.33 强制跟听：房主开了 forceFollow，成员本地 follow 视为强制开启
-                val effectiveFollow = follow || latest.forceFollow
-                if (effectiveFollow) adoptRoomState(container, latest)
-                pushLocalState(container, latest)
-                delay(5_000)
-            }
-        }
+        // ── 房内：同步交给进程级的 ListenSyncEngine，页面只负责画 ──
+        // 进页先把房间缓存对着服务端核一次，页面首帧和真实状态不打架
+        LaunchedEffect(current.code) { container.listenSync.pokeNow() }
         RoomView(
             container = container,
             room = current,
             follow = follow,
-            onFollowChange = { follow = it },
+            onFollowChange = { container.listenSync.setFollow(current.code, it) },
             message = message,
             onMessage = { message = it },
             onLeave = {
@@ -225,47 +211,6 @@ fun ListenTogetherScreen(
             delay(3_000)
             message = null
         }
-    }
-}
-
-// ── 同步内核 ────────────────────────────────────────────────
-
-/**
- * 把本地播放器对齐到房间状态（只在跟听开时调用）：
- * - 歌不同 → 整条队列切过去 + seek 到外推位置；
- * - 歌相同 → 进度差 >10 秒才 seek（防跳变），播放态不一致时跟平。
- */
-private suspend fun adoptRoomState(container: AppContainer, room: ListenRoom) {
-    val manager = container.playbackManager
-    val local = manager.state.value
-    val target = room.queue.getOrNull(room.queueIndex) ?: room.song ?: return
-    val maxPos = target.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
-    val projected = room.projectedPositionMs().coerceIn(0L, maxPos)
-    if (local.currentSong?.key != target.key) {
-        val queue = room.queue.ifEmpty { listOf(target) }
-        val index = if (room.queue.isEmpty()) 0 else room.queueIndex
-        manager.playContext(queue, index)
-        runCatching { manager.seekTo(projected) }
-    } else {
-        val drift = local.positionMs - projected
-        if (abs(drift) > 10_000L) runCatching { manager.seekTo(projected) }
-        if (room.playing != local.isPlaying) manager.togglePlayPause()
-    }
-}
-
-/** 自己在播房间的歌才上行推送，别把「正在听别的」噪声盖到房间状态上。 */
-private suspend fun pushLocalState(container: AppContainer, room: ListenRoom) {
-    val state = container.playbackManager.state.value
-    val local = state.currentSong ?: return
-    val inQueue = room.queue.any { it.key == local.key } || room.song?.key == local.key
-    if (!inQueue) return
-    runCatching {
-        container.accountManager.listenPush(
-            code = room.code,
-            song = local,
-            positionMs = state.positionMs,
-            playing = state.isPlaying,
-        )
     }
 }
 
