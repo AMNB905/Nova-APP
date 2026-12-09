@@ -92,7 +92,7 @@ class SocialWatcher(
         }
     }
 
-    private fun sync(summary: SocialNotify) {
+    private suspend fun sync(summary: SocialNotify) {
         _unreadTotal.value = summary.unreadTotal
 
         // 1) 私信：有未读且最后一条比「已通知过的」新，才响。

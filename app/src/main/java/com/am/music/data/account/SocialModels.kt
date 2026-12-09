@@ -53,9 +53,13 @@ data class PrivateChatMessage(
     val ts: Long,
     val song: com.am.music.data.model.Song? = null,
     val recalled: Boolean = false,
+    /** 本地乐观回显的标记（0 = 服务端消息）：负数临时 id，用来在发送返回后精确摘掉自己。 */
+    val localTag: Long = 0L,
+    /** 乐观消息发送失败：保留气泡并标红，可点重发。 */
+    val failed: Boolean = false,
 ) {
-    /** 稳定标识：新消息有服务端 id，老数据用时间戳兜底。 */
-    val key: String get() = if (id > 0L) "id:$id" else "ts:$ts:$text"
+    /** 稳定标识：服务端/本地消息用 id，老数据用时间戳兜底。 */
+    val key: String get() = if (id != 0L) "id:$id" else "ts:$ts:$text"
 
     companion object {
         fun fromJson(o: JSONObject): PrivateChatMessage = PrivateChatMessage(

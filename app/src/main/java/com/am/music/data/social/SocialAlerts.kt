@@ -7,10 +7,19 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -18,6 +27,12 @@ import com.am.music.MainActivity
 import com.am.music.R
 import com.am.music.data.account.FriendRequest
 import com.am.music.data.account.SocialNotifyConversation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.abs
+import kotlin.math.min
 
 /**
  * 私信 / 好友申请的系统通知（0.7.67）。
@@ -33,6 +48,9 @@ class SocialAlerts(private val context: Context) {
     /** 自己发过的通知 id；登出/清空时只撤这些，别碰播放器那条前台通知。 */
     private val posted = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
     private val postedFriends = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+
+    /** 头像内存缓存：同一个人反复来消息不重复下载。 */
+    private val avatarCache = LruCache<String, Bitmap>(32)
 
     fun ensureChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -67,16 +85,19 @@ class SocialAlerts(private val context: Context) {
         return manager.areNotificationsEnabled()
     }
 
-    fun notifyChat(conversation: SocialNotifyConversation) {
+    /** 私信通知：右侧大图直接用对方头像（0.7.70），拉不到就画一个首字母圆标。 */
+    suspend fun notifyChat(conversation: SocialNotifyConversation) {
         if (!canPost()) return
         val username = conversation.peerUsername
         if (username.isBlank()) return
         val text = previewOf(conversation.lastText)
+        val icon = avatarOf(conversation.peerAvatar, conversation.displayName)
         val builder = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_notif_small)
             .setContentTitle(conversation.displayName)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setLargeIcon(icon)
             .setNumber(conversation.unread)
             .setWhen(conversation.lastTs * 1000L)
             .setShowWhen(true)
@@ -98,14 +119,16 @@ class SocialAlerts(private val context: Context) {
         posted.remove(id)
     }
 
-    fun notifyFriendRequest(request: FriendRequest) {
+    suspend fun notifyFriendRequest(request: FriendRequest) {
         if (!canPost()) return
         val name = request.nickname.ifBlank { request.username }
+        val icon = avatarOf(request.avatar, name)
         val builder = NotificationCompat.Builder(context, CHANNEL_FRIEND)
             .setSmallIcon(R.drawable.ic_notif_small)
             .setContentTitle("好友申请")
             .setContentText("$name 请求加你为好友")
             .setStyle(NotificationCompat.BigTextStyle().bigText("$name 请求加你为好友"))
+            .setLargeIcon(icon)
             .setWhen(request.ts * 1000L)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
@@ -135,6 +158,72 @@ class SocialAlerts(private val context: Context) {
         posted.toList().forEach { manager.cancel(it) }
         posted.clear()
         postedFriends.clear()
+    }
+
+    /**
+     * 通知大图 = 对方头像（0.7.70）：内存缓存 → 网络下载 → 首字母圆标兜底，
+     * 三条路径都裁成圆形，通知栏里看起来就是那个人的头，而不是应用图标。
+     */
+    private suspend fun avatarOf(url: String, name: String): Bitmap = withContext(Dispatchers.IO) {
+        val key = if (url.isBlank()) "letter:$name" else url
+        avatarCache.get(key)?.let { return@withContext it }
+        val downloaded = if (url.isBlank()) null else runCatching { downloadAvatar(url) }.getOrNull()
+        val icon = downloaded?.let { circleCrop(it) } ?: letterAvatar(name)
+        avatarCache.put(key, icon)
+        icon
+    }
+
+    private fun downloadAvatar(url: String): Bitmap? {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        return try {
+            conn.connectTimeout = 4_000
+            conn.readTimeout = 4_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Nova/Android")
+            conn.inputStream.use { BitmapFactory.decodeStream(it) }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 居中裁正方形再画成圆。 */
+    private fun circleCrop(src: Bitmap): Bitmap {
+        val size = ICON_SIZE
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+        val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val scale = size / min(src.width, src.height).toFloat()
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate((size - src.width * scale) / 2f, (size - src.height * scale) / 2f)
+        }
+        shader.setLocalMatrix(matrix)
+        paint.shader = shader
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        return out
+    }
+
+    /** 没有头像（或下载失败）时画一个带首字母的彩色圆。 */
+    private fun letterAvatar(name: String): Bitmap {
+        val size = ICON_SIZE
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val hue = (abs(name.hashCode()) % 360).toFloat()
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.42f, 0.72f))
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bg)
+        val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = size * 0.46f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val initial = name.trim().take(1).uppercase().ifBlank { "N" }
+        val baseline = size / 2f - (fg.ascent() + fg.descent()) / 2f
+        canvas.drawText(initial, size / 2f, baseline, fg)
+        return out
     }
 
     private fun previewOf(raw: String): String = when {
@@ -194,5 +283,6 @@ class SocialAlerts(private val context: Context) {
         const val CHANNEL_CHAT = "nova_social_chat"
         const val CHANNEL_FRIEND = "nova_social_friend"
         private const val FRIEND_REQUEST_ID = 9_001
+        private const val ICON_SIZE = 192
     }
 }

@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,7 +89,6 @@ fun ChatScreen(
     var peerName by remember(username) { mutableStateOf(username) }
     var peerAvatar by remember(username) { mutableStateOf("") }
     var input by remember(username) { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
     var loadingOlder by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -94,13 +96,16 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val myId = container.accountManager.session.value?.id.orEmpty()
+    // 键盘弹出时 imePadding 已经把整块内容抬起来了，输入区再叠一层导航栏内边距就会空出一条
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    suspend fun reloadLatest() {
+    suspend fun reloadLatest(dropLocal: Long = 0L) {
         container.accountManager.chatHistory(username, before = 0L, limit = 30)
             .onSuccess { page ->
                 peerName = page.peer?.displayName ?: username
                 peerAvatar = page.peer?.avatar.orEmpty()
-                messages = mergeMessages(messages, page.items)
+                val merged = mergeMessages(messages, page.items)
+                messages = if (dropLocal != 0L) merged.filterNot { it.localTag == dropLocal } else merged
                 error = null
             }
             .onFailure { error = "消息加载失败，检查网络后重试" }
@@ -163,20 +168,43 @@ fun ChatScreen(
         if (messages.isNotEmpty()) listState.animateScrollToItem(0)
     }
 
-    fun doSend(text: String, song: Song? = null) {
-        if (sending) return
+    /**
+     * 乐观发送（0.7.70）：先把自己的气泡插进列表、清空输入框，界面立刻有反馈，
+     * 再异步打接口。成功就把这条临时气泡换成服务端那条，失败则标红留着重发。
+     */
+    fun doSend(text: String, song: Song? = null, resendOf: PrivateChatMessage? = null) {
         val raw = text.trim()
         if (raw.isEmpty() && song == null) return
+        val me = container.accountManager.session.value
+        val localId = resendOf?.localTag?.takeIf { it != 0L } ?: -System.nanoTime()
+        val echo = PrivateChatMessage(
+            id = localId,
+            fromUid = me?.id.orEmpty(),
+            toUid = username,
+            fromName = me?.nickname.orEmpty(),
+            fromAvatar = me?.avatar.orEmpty(),
+            text = raw,
+            ts = System.currentTimeMillis() / 1000,
+            song = song,
+            localTag = localId,
+        )
+        messages = if (resendOf != null) {
+            messages.map { if (it.localTag == localId) echo else it }
+        } else {
+            mergeMessages(messages, listOf(echo))
+        }
+        input = ""
         scope.launch {
-            sending = true
             container.accountManager.sendChat(username, raw, song)
                 .onSuccess {
-                    input = ""
                     error = null
-                    reloadLatest()
+                    reloadLatest(dropLocal = localId)
                 }
-                .onFailure { error = it.message ?: "发送失败" }
-            sending = false
+                .onFailure {
+                    messages = messages.map {
+                        if (it.localTag == localId) it.copy(failed = true) else it
+                    }
+                }
         }
     }
 
@@ -268,6 +296,11 @@ fun ChatScreen(
                         peerAvatar = peerAvatar,
                         peerName = peerName,
                         onRecall = if (canRecall) ({ recallTarget = msg }) else null,
+                        onResend = if (msg.failed) {
+                            ({ doSend(msg.text, msg.song, resendOf = msg) })
+                        } else {
+                            null
+                        },
                         onPlaySong = { song ->
                             container.playbackManager.playContext(listOf(song), 0)
                         },
@@ -276,18 +309,19 @@ fun ChatScreen(
             }
         }
 
-        // 输入区
+        // 输入区：键盘在时只靠外层的 imePadding（否则会多出一条导航栏高的空隙），
+        // 键盘收起时才自己补导航栏高度，避免被手势条盖住。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .then(if (imeVisible) Modifier else Modifier.navigationBarsPadding())
                 .padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             val nowSong = playback.currentSong
             IconButton(
                 onClick = { nowSong?.let { doSend("", it) } },
-                enabled = nowSong != null && !sending,
+                enabled = nowSong != null,
             ) {
                 Icon(
                     imageVector = Icons.Filled.MusicNote,
@@ -306,7 +340,7 @@ fun ChatScreen(
             )
             IconButton(
                 onClick = { doSend(input) },
-                enabled = !sending && input.isNotBlank(),
+                enabled = input.isNotBlank(),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
@@ -363,7 +397,15 @@ private fun mergeMessages(
     val map = LinkedHashMap<String, PrivateChatMessage>(base.size + incoming.size)
     base.forEach { map[it.key] = it }
     incoming.forEach { map[it.key] = it }
-    return map.values.sortedWith(compareBy({ it.ts }, { it.id }))
+    // 乐观回显的去重：服务端那条已经回来了，就丢掉同内容的本地气泡（120 秒内、同发送者同文案）
+    val serverItems = incoming.filter { it.localTag == 0L }
+    val deduped = map.values.filterNot { m ->
+        m.localTag != 0L && !m.failed && serverItems.any { s ->
+            s.fromUid == m.fromUid && s.text == m.text &&
+                s.song?.id == m.song?.id && kotlin.math.abs(s.ts - m.ts) <= 120L
+        }
+    }
+    return deduped.sortedWith(compareBy({ it.ts }, { it.id }))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -375,6 +417,7 @@ private fun MessageRow(
     peerName: String,
     onPlaySong: (Song) -> Unit,
     onRecall: (() -> Unit)? = null,
+    onResend: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // 撤回后只留一行灰字占位，双方都不再看到原内容
@@ -440,6 +483,17 @@ private fun MessageRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.End),
             )
+            if (message.failed) {
+                Text(
+                    text = "未发送，点击重试",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(top = 2.dp)
+                        .clickable { onResend?.invoke() },
+                )
+            }
         }
     }
 }
