@@ -1,6 +1,11 @@
 package com.am.music.ui.social
 import com.am.music.ui.theme.Radius
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -16,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,8 +102,25 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val myId = container.accountManager.session.value?.id.orEmpty()
-    // 键盘弹出时 imePadding 已经把整块内容抬起来了，输入区再叠一层导航栏内边距就会空出一条
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // 键盘弹起时 ime 里已经含了导航栏那一段，再补一次导航栏就会空出一条，补两次就顶到屏幕顶
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val bottomInset = with(density) { (navBottomPx - imeBottomPx).coerceAtLeast(0).toDp() }
+
+    // 这一页自己接管键盘：不让系统再去平移/压缩窗口，只由 imePadding 决定内容抬多高，
+    // 否则「窗口已经被系统顶上去」再加一次内边距，输入框就会飞到屏幕顶部。
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val previous = window?.attributes?.softInputMode
+        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+        onDispose {
+            if (window != null && previous != null) window.setSoftInputMode(previous)
+        }
+    }
 
     suspend fun reloadLatest(dropLocal: Long = 0L) {
         container.accountManager.chatHistory(username, before = 0L, limit = 30)
@@ -309,13 +332,11 @@ fun ChatScreen(
             }
         }
 
-        // 输入区：键盘在时只靠外层的 imePadding（否则会多出一条导航栏高的空隙），
-        // 键盘收起时才自己补导航栏高度，避免被手势条盖住。
+        // 输入区：底部内边距 = 键盘没盖住的那点导航栏高度，键盘在时正好是 0，气泡贴着键盘。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (imeVisible) Modifier else Modifier.navigationBarsPadding())
-                .padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 4.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp + bottomInset),
             verticalAlignment = Alignment.Bottom,
         ) {
             val nowSong = playback.currentSong
@@ -568,6 +589,16 @@ private fun SongShareCard(song: Song, mine: Boolean, onPlay: () -> Unit) {
 private fun formatMessageClock(ts: Long): String =
     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
         .format(java.util.Date(ts * 1000))
+
+/** Compose 的 LocalView.context 常常是 ContextThemeWrapper，往里扒一层才是 Activity。 */
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
 
 
 

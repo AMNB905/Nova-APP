@@ -55,10 +55,22 @@ class SocialWatcher(
         }
     }
 
+    /**
+     * 系统闹钟叫醒进程时补一次即时轮询（0.7.71）：
+     * 进程刚从冻结里出来时，循环里那个 delay 可能还没到点，这一下能让消息立刻弹出来。
+     */
+    fun pollNow() {
+        if (!accounts.isLoggedIn) return
+        scope.launch {
+            accounts.socialNotify().onSuccess { summary ->
+                runCatching { sync(summary) }
+            }
+        }
+    }
+
     fun openChat(username: String) {
         activeChat = username.lowercase()
-        alerts.cancelChat(username)
-    }
+        alerts.cancelChat(username)    }
 
     fun closeChat(username: String) {
         if (activeChat == username.lowercase()) activeChat = null

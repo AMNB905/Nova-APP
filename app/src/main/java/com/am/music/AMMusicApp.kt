@@ -242,14 +242,15 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         // 私信 / 好友申请：本地轮询发现新消息就发系统通知 + 震动
         socialWatcher.start()
 
-        // 0.7.69 后台收不到消息：Android 12 起后台进程会被冻结，轮询跟着停。
-        // 登录期间用一个低优先级前台服务把进程钉住，登出即停；轮询逻辑仍只有 SocialWatcher 一份。
+        // 0.7.71 后台收不到消息：Android 12 起后台进程会被冻结，轮询跟着停。
+        // 不再用前台服务（它必然在通知栏留一条），改成系统闹钟定时叫醒进程，醒来就补一次轮询。
+        // 登录期间排闹钟，登出即取消。
         appScope.launch {
             accountManager.session.collect { user ->
                 if (user != null) {
-                    com.am.music.service.SocialSyncService.start(appContext)
+                    com.am.music.data.social.SocialPollAlarm.schedule(appContext)
                 } else {
-                    com.am.music.service.SocialSyncService.stop(appContext)
+                    com.am.music.data.social.SocialPollAlarm.cancel(appContext)
                 }
             }
         }

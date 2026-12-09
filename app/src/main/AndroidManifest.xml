@@ -12,7 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 消息保活：后台继续轮询私信 / 好友申请 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 私信 / 好友申请通知的震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -60,19 +60,20 @@
             android:name=".service.DynamicIslandService"
             android:exported="false" />
 
-        <!-- 消息保活：低优先级前台服务，防止后台被冻结导致收不到消息 -->
-        <service
-            android:name=".service.SocialSyncService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="持续接收私信与好友申请通知" />
-        </service>
         <!-- 定时关闭到点：系统闹钟唤醒，直接渐隐暂停（不依赖 App 进程存活） -->
         <receiver
             android:name=".playback.SleepTimerReceiver"
             android:exported="false" />
+
+        <!-- 后台消息唤醒：闹钟/开机/装完新包 都把进程叫起来拉一次 social-notify -->
+        <receiver
+            android:name=".data.social.SocialPollReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- 悬浮歌词：同样是普通服务 + 一层悬浮窗，开关独立于灵动岛 -->
         <service
