@@ -242,6 +242,18 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         // 私信 / 好友申请：本地轮询发现新消息就发系统通知 + 震动
         socialWatcher.start()
 
+        // 0.7.69 后台收不到消息：Android 12 起后台进程会被冻结，轮询跟着停。
+        // 登录期间用一个低优先级前台服务把进程钉住，登出即停；轮询逻辑仍只有 SocialWatcher 一份。
+        appScope.launch {
+            accountManager.session.collect { user ->
+                if (user != null) {
+                    com.am.music.service.SocialSyncService.start(appContext)
+                } else {
+                    com.am.music.service.SocialSyncService.stop(appContext)
+                }
+            }
+        }
+
         // 音频缓存从 cacheDir 搬到 filesDir 之后，旧目录里那份既读不到也占着空间，一次性收掉。
         // 只在启动时做一次：SimpleCache 还没碰过旧目录，删它是安全的。
         appScope.launch {

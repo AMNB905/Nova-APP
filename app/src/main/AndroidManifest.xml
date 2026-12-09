@@ -11,6 +11,8 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 消息保活：后台继续轮询私信 / 好友申请 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 私信 / 好友申请通知的震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -58,6 +60,15 @@
             android:name=".service.DynamicIslandService"
             android:exported="false" />
 
+        <!-- 消息保活：低优先级前台服务，防止后台被冻结导致收不到消息 -->
+        <service
+            android:name=".service.SocialSyncService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="持续接收私信与好友申请通知" />
+        </service>
         <!-- 定时关闭到点：系统闹钟唤醒，直接渐隐暂停（不依赖 App 进程存活） -->
         <receiver
             android:name=".playback.SleepTimerReceiver"
@@ -81,3 +92,5 @@
     </application>
 
 </manifest>
+
+
