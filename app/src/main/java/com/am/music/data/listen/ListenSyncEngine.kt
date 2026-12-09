@@ -5,6 +5,7 @@ import com.am.music.data.account.AccountManager
 import com.am.music.data.account.ListenRoom
 import com.am.music.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -79,7 +80,8 @@ class ListenSyncEngine(
     /** 「加入当前歌」：本地直接播房间正在放的这首（不推服务端，别把全房进度清零）。 */
     fun joinCurrent() {
         val room = accounts.listenRoom.value ?: return
-        scope.launch { adopt(room, force = true) }
+        // 播放器（MediaController）有线程断言：必须在主线程调，网络自己会切到 IO
+        scope.launch(Dispatchers.Main.immediate) { adopt(room, force = true) }
     }
 
     fun pokeNow() {
@@ -96,7 +98,7 @@ class ListenSyncEngine(
         lastAdoptKey = null
         lastPushAt = 0L
         lastAutoAdvanceAt = 0L
-        job = scope.launch {
+        job = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 runCatching { tick(code) }
                 withTimeoutOrNull(POLL_MS) { poke.first() }
