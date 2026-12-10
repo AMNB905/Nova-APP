@@ -332,6 +332,19 @@ class AccountApi(
             ).getJSONObject("room"),
         )
 
+    /**
+     * 0.7.77：收听心跳（incr = 这段时间听了几秒，服务端最多按 15 秒算）。
+     * 只累计统计与在线状态，不参与播放控制。
+     */
+    suspend fun listenHeartbeat(token: String, code: String, incr: Int): ListenRoom =
+        ListenRoom.fromJson(
+            postJson(
+                "$ENDPOINT?action=listen-heartbeat",
+                JSONObject().put("code", code).put("incr", incr),
+                token,
+            ).getJSONObject("room"),
+        )
+
     /** 0.7.33：房主切换「强制跟听」（服务端仅房主可改）。 */
     suspend fun listenForceFollow(token: String, code: String, force: Boolean): ListenRoom =
         ListenRoom.fromJson(
@@ -720,6 +733,10 @@ data class UserSummary(
     val statusSong: com.am.music.data.model.Song? = null,
     val statusCover: String = "",
     val statusLyric: String = "",
+    /** 0.7.77：一起听房内统计（其他场景恒为 0 / false）。 */
+    val listenSeconds: Int = 0,
+    val listenCount: Int = 0,
+    val isHost: Boolean = false,
 ) {
     val displayName: String get() = nickname.ifBlank { username }
 
@@ -751,6 +768,9 @@ data class UserSummary(
             },
             statusCover = o.optString("statusCover"),
             statusLyric = o.optString("statusLyric"),
+            listenSeconds = o.optInt("listenSeconds"),
+            listenCount = o.optInt("listenCount"),
+            isHost = o.optBoolean("isHost"),
         )
     }
 }
@@ -772,6 +792,9 @@ fun UserSummary.toJson(): JSONObject = JSONObject()
     )
     .put("statusCover", statusCover)
     .put("statusLyric", statusLyric)
+    .put("listenSeconds", listenSeconds)
+    .put("listenCount", listenCount)
+    .put("isHost", isHost)
 
 /** 服务端 lastActiveAt 是 ISO8601（+00:00），转成「刚刚 / 5 分钟前 / 昨天 / 3 天前」。 */
 fun formatLastSeen(iso: String): String {

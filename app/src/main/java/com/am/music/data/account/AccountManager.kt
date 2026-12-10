@@ -272,6 +272,15 @@ class AccountManager(
     }
 
     /**
+     * 0.7.77：收听心跳。每隔几秒把「这段时间真的听了几秒」报给服务端，
+     * 用来算成员在线状态与本房累计收听时长/次数。失败不弹错、不影响播放。
+     */
+    suspend fun listenHeartbeat(code: String, incrSeconds: Int): Result<ListenRoom> = guarded {
+        api.listenHeartbeat(it, code, incrSeconds.coerceIn(0, 15))
+            .also { room -> _listenRoom.value = room }
+    }
+
+    /**
      * 0.7.76：跟听不再有开关，全房统一跟房主。旧客户端仍会调 listen-forcefollow，
      * 服务端接受但不再改任何状态；新客户端不再调用它。
      */

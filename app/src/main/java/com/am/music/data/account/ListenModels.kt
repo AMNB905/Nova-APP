@@ -27,6 +27,8 @@ data class ListenRoom(
     /** 0.7.35：房内聊天（最近 60 条，时间升序）。 */
     val chat: List<RoomChatMessage> = emptyList(),
     val chatSeq: Int = 0,
+    /** 0.7.77：本房统计（累计收听时长/切歌次数/热门排行），对齐旧版一起听。 */
+    val stats: ListenRoomStats = ListenRoomStats(),
 ) {
     /**
      * 房间「真正在放的这首」。
@@ -113,8 +115,57 @@ data class ListenRoom(
                     }
                 },
                 chatSeq = o.optInt("chatSeq"),
+                stats = o.optJSONObject("stats")?.let { ListenRoomStats.fromJson(it) } ?: ListenRoomStats(),
             )
         }
+    }
+}
+
+/** 一起听房间统计：累计收听时长、切歌次数与热门排行。 */
+data class ListenRoomStats(
+    /** 全房累计收听秒数。 */
+    val totalDuration: Long = 0L,
+    /** 服务端算好的中文文案（"1小时2分"），本地不重复造。 */
+    val totalDurationText: String = "0秒",
+    /** 全房累计「切到某首歌」的次数。 */
+    val totalCount: Int = 0,
+    val rank: List<ListenRankItem> = emptyList(),
+) {
+    val hasAny: Boolean get() = totalDuration > 0L || totalCount > 0 || rank.isNotEmpty()
+
+    companion object {
+        fun fromJson(o: JSONObject): ListenRoomStats {
+            val rank = buildList {
+                o.optJSONArray("rank")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { add(ListenRankItem.fromJson(it)) }
+                    }
+                }
+            }
+            return ListenRoomStats(
+                totalDuration = o.optLong("totalDuration"),
+                totalDurationText = o.optString("totalDurationText", "0秒"),
+                totalCount = o.optInt("totalCount"),
+                rank = rank,
+            )
+        }
+    }
+}
+
+/** 排行里的一首歌：title 是「歌名 - 歌手」，playCount 是本房被切到的次数。 */
+data class ListenRankItem(
+    val source: String,
+    val id: String,
+    val title: String,
+    val playCount: Int,
+) {
+    companion object {
+        fun fromJson(o: JSONObject): ListenRankItem = ListenRankItem(
+            source = o.optString("source", "qq"),
+            id = o.optString("id"),
+            title = o.optString("title"),
+            playCount = o.optInt("playCount"),
+        )
     }
 }
 

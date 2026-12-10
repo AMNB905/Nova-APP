@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonAdd
@@ -61,11 +62,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.ListenRoom
+import com.am.music.data.account.ListenRoomStats
 import com.am.music.data.account.UserSummary
 import com.am.music.ui.components.EmptyState
 import com.am.music.ui.components.MotionIconButton
@@ -453,6 +456,14 @@ internal fun RoomView(
             }
         }
 
+        // ── 本房统计（0.7.77）：累计时长/切歌次数 + 热门排行，只有真有过记录才显示 ──
+        if (room.stats.hasAny) {
+            ListenStatsCard(
+                stats = room.stats,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+
         message?.let {
             Text(
                 text = it,
@@ -535,31 +546,63 @@ internal fun MemberChip(
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (member.avatar.isNotBlank()) {
-                AsyncImage(
-                    model = member.avatar,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                )
-            } else {
-                Text(displayName.firstOrNull()?.toString() ?: "?", style = MaterialTheme.typography.labelSmall)
+        Box(modifier = Modifier.size(22.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (member.avatar.isNotBlank()) {
+                    AsyncImage(
+                        model = member.avatar,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    )
+                } else {
+                    Text(displayName.firstOrNull()?.toString() ?: "?", style = MaterialTheme.typography.labelSmall)
+                }
             }
+            // 在线点在头像右下角：灰=离线，绿=在线（30 秒内有心跳）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (member.online) OnlineDot else MaterialTheme.colorScheme.outline)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            )
         }
         Spacer(Modifier.width(6.dp))
-        Text(
-            text = displayName + if (isHost) "·房主" else "",
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-        )
+        Column {
+            Text(
+                text = displayName + if (isHost) "·房主" else "",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+            if (member.listenSeconds > 0) {
+                Text(
+                    text = "听了 " + formatListenSeconds(member.listenSeconds),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
     }
+}
+
+/** 在线点颜色：深色/浅色主题下都能看清的一档绿。 */
+private val OnlineDot = Color(0xFF3DDC84)
+/** 成员听歌时长：不足一分钟显示秒，超过显示「X 分」。 */
+internal fun formatListenSeconds(seconds: Int): String {
+    if (seconds <= 0) return "0秒"
+    if (seconds < 60) return seconds.toString() + "秒"
+    val minutes = seconds / 60
+    if (minutes < 60) return minutes.toString() + "分"
+    return (minutes / 60).toString() + "小时" + (minutes % 60).toString() + "分"
 }
 
 /** 队列：房主可点播 / 拖动排序；所有人可加歌、可移除「不是当前这首」的歌。 */
@@ -768,6 +811,96 @@ internal fun QueueSection(
                                 .draggableHandle(interactionSource = interactionSource),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 房间统计卡：累计收听时长、切歌次数与前几名热门曲目。 */
+@Composable
+internal fun ListenStatsCard(stats: ListenRoomStats, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.Sheet))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
+                RoundedCornerShape(Radius.Sheet),
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Insights,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "本房统计",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column {
+                Text(
+                    text = stats.totalDurationText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "累计收听",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column {
+                Text(
+                    text = stats.totalCount.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "切歌次数",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (stats.rank.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            stats.rank.take(3).forEachIndexed { index, item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = (index + 1).toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(18.dp),
+                    )
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = item.playCount.toString() + " 次",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

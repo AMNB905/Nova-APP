@@ -1,6 +1,7 @@
 package com.am.music.data.listen
 
 import android.content.Context
+import android.os.SystemClock
 import com.am.music.data.account.AccountManager
 import com.am.music.data.account.ListenRoom
 import com.am.music.playback.PlaybackManager
@@ -59,6 +60,9 @@ class ListenSyncEngine(
     private var lastAdoptKey: String? = null
     private var lastAdoptAt = 0L
     private var lastSeekAt = 0L
+    private var lastHeartbeatTickAt = 0L
+    private var lastHeartbeatSentAt = 0L
+    private var pendingListenMs = 0L
 
     init {
         scope.launch {
@@ -101,6 +105,9 @@ class ListenSyncEngine(
         lastAdoptKey = null
         lastAdoptAt = 0L
         lastSeekAt = 0L
+        lastHeartbeatTickAt = 0L
+        lastHeartbeatSentAt = 0L
+        pendingListenMs = 0L
         fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
         job = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
@@ -112,6 +119,26 @@ class ListenSyncEngine(
         }
     }
 
+    /**
+     * 收听心跳：只统计「播放器真的在放」的时间（playWhenReady && isPlaying），
+     * 攒够 [HEARTBEAT_MS] 报一次，秒数上限交给服务端（单次最多 15 秒）。
+     * 心跳失败完全静默——统计丢了无所谓，不能影响同步。
+     */
+    private suspend fun heartbeat(code: String) {
+        val now = SystemClock.elapsedRealtime()
+        val state = playback.state.value
+        val listening = state.playWhenReady && state.isPlaying && state.currentSong != null
+        if (lastHeartbeatTickAt > 0L && listening) {
+            pendingListenMs += (now - lastHeartbeatTickAt).coerceIn(0L, 15_000L)
+        }
+        lastHeartbeatTickAt = now
+        if (now - lastHeartbeatSentAt < HEARTBEAT_MS) return
+        val incr = (pendingListenMs / 1000L).toInt()
+        lastHeartbeatSentAt = now
+        pendingListenMs = 0L
+        if (incr > 0) runCatching { accounts.listenHeartbeat(code, incr) }
+    }
+
     private fun stop() {
         job?.cancel()
         job = null
@@ -121,6 +148,8 @@ class ListenSyncEngine(
 
     private suspend fun tick(code: String) {
         val room = accounts.listenState(code).getOrNull()?.room ?: return
+        // 0.7.77：每轮都算一段「真的在听」的时长，攒够 8 秒报一次心跳（在线状态/本房累计时长）。
+        heartbeat(code)
         room.currentSong ?: return
         // 房间的歌/队列下标变了 → 开一段快轮询窗口，让「切歌」这一下尽快传导到全房
         if (room.syncKey != lastSyncKey) {
@@ -280,5 +309,7 @@ class ListenSyncEngine(
         /** 同一次切歌失败后的重试间隔。 */
         const val ADOPT_RETRY_MS = 3_000L
         const val AUTO_ADVANCE_GAP_MS = 12_000L
+        /** 收听心跳上报间隔（攒够这么久报一次）。 */
+        const val HEARTBEAT_MS = 8_000L
     }
 }
