@@ -77,9 +77,13 @@ fun MessagesScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
-    var invites by remember { mutableStateOf<List<RoomInvitation>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val aliases = rememberAliases(container)
+    // 首帧快照：上次拿到的会话/邀请直接铺上，网络回来再覆盖（不再先白屏转圈）。
+    val snapshot = remember { container.accountManager.cachedConversations() }
+    val inviteSnapshot = remember { container.accountManager.cachedRoomInvitations() }
+    var conversations by remember { mutableStateOf(snapshot.orEmpty()) }
+    var invites by remember { mutableStateOf(inviteSnapshot.orEmpty().filter { it.pending }) }
+    var loading by remember { mutableStateOf(snapshot == null) }
     var message by remember { mutableStateOf<String?>(null) }
     // 错误条收起时留住最后一句，不会先空一行再缩回去
     var lastMessage by remember { mutableStateOf("") }
@@ -153,18 +157,29 @@ fun MessagesScreen(
                             fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         invite = invite,
+                        displayName = aliases.nameOf(invite.fromUid, invite.fromNickname, invite.fromUsername),
                         onAccept = {
+                            // 先把这行撤掉再打接口：加入/忽略是本地决定，等网络回来才消失会显得卡。
+                            val removed = invite
+                            invites = invites.filterNot { it.id == removed.id }
                             scope.launch {
-                                container.accountManager.acceptRoomInvite(invite)
+                                container.accountManager.acceptRoomInvite(removed)
                                     .onSuccess { onJoinRoom(it.code) }
-                                    .onFailure { message = "进房失败，房间可能已结束" }
-                                reload()
+                                    .onFailure {
+                                        invites = invites + removed
+                                        message = "进房失败，房间可能已结束"
+                                    }
                             }
                         },
                         onDismiss = {
+                            val removed = invite
+                            invites = invites.filterNot { it.id == removed.id }
                             scope.launch {
-                                container.accountManager.handleRoomInvite(invite.id, accept = false)
-                                reload()
+                                container.accountManager.handleRoomInvite(removed.id, accept = false)
+                                    .onFailure {
+                                        invites = invites + removed
+                                        message = "忽略失败，稍后再试"
+                                    }
                             }
                         },
                         onOpenProfile = { onOpenProfile(invite.fromUsername) },
@@ -197,6 +212,7 @@ fun MessagesScreen(
                             fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                         ),
                         conv = conv,
+                        displayName = aliases.nameOf(conv.peerUid, conv.displayName, conv.peerUsername),
                         onClick = { onOpenChat(conv.peerUsername) },
                         onLongClickAvatar = { onOpenProfile(conv.peerUsername) },
                     )
@@ -220,6 +236,7 @@ private fun SectionLabel(text: String) {
 private fun InviteRow(
     modifier: Modifier = Modifier,
     invite: RoomInvitation,
+    displayName: String,
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -230,11 +247,11 @@ private fun InviteRow(
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(invite.fromAvatar, invite.fromNickname, 44.dp, onClick = onOpenProfile)
+        Avatar(invite.fromAvatar, displayName, 44.dp, onClick = onOpenProfile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = "${invite.fromNickname} 邀请你一起听",
+                text = "$displayName 邀请你一起听",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -256,6 +273,7 @@ private fun InviteRow(
 private fun ConversationRow(
     modifier: Modifier = Modifier,
     conv: ChatConversation,
+    displayName: String,
     onClick: () -> Unit,
     onLongClickAvatar: () -> Unit,
 ) {
@@ -267,7 +285,7 @@ private fun ConversationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(conv.peerAvatar, conv.displayName, 48.dp, onClick = onLongClickAvatar)
+            Avatar(conv.peerAvatar, displayName, 48.dp, onClick = onLongClickAvatar)
             if (conv.online) {
                 Box(
                     Modifier
@@ -282,7 +300,7 @@ private fun ConversationRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = conv.displayName,
+                    text = displayName,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = if (conv.unread > 0) FontWeight.Medium else FontWeight.Normal,

@@ -93,6 +93,7 @@ fun UserProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val aliases = rememberAliases(container)
     // 秒开：先用本地快照铺满首帧；自己的主页还能拿登录资料兜底（第一次进也不等接口）。
     val initialProfile = remember(username) {
         val self = container.accountManager.session.value
@@ -204,6 +205,8 @@ fun UserProfileScreen(
         }
 
         val p = profile
+        // 备注优先（和好友页同一份本地备注），头像首字母也跟着用
+        val shownName = aliases.nameOf(p?.id.orEmpty(), p?.displayName.orEmpty(), username)
         if (p == null) {
             Text(
                 text = if (loading) "正在加载主页…" else (message ?: "找不到这个用户"),
@@ -233,11 +236,11 @@ fun UserProfileScreen(
                 },
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Avatar(container.avatarCache.localFile(p.id) ?: p.avatar, p.displayName, 72.dp)
+                Avatar(container.avatarCache.localFile(p.id) ?: p.avatar, shownName, 72.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = p.displayName,
+                        text = shownName,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -323,12 +326,16 @@ fun UserProfileScreen(
                     Button(
                         onClick = {
                             if (!loggedIn) { message = "登录后才能加好友"; return@Button }
+                            // 先亮成「已申请」再打接口：请求成功才变状态会让人觉得没点上
+                            val previous = friendStatus
+                            friendStatus = "pending_out"
                             scope.launch {
-                                busy = true
                                 container.accountManager.requestFriend(p.username)
                                     .onSuccess { friendStatus = it; message = if (it == "friends") "已互为好友" else "好友申请已发送" }
-                                    .onFailure { message = (it as? AccountException)?.message ?: "操作失败" }
-                                busy = false
+                                    .onFailure {
+                                        friendStatus = previous
+                                        message = (it as? AccountException)?.message ?: "操作失败"
+                                    }
                             }
                         },
                         enabled = !busy,
@@ -337,10 +344,19 @@ fun UserProfileScreen(
                 FilledTonalButton(
                     onClick = {
                         if (!loggedIn) { message = "登录后才能点赞"; return@FilledTonalButton }
+                        // 点赞同样先翻面：图标和数字立刻动，失败再退回去
+                        val previousLiked = liked
+                        val previousCount = likeCount
+                        liked = !previousLiked
+                        likeCount = (previousCount + if (previousLiked) -1 else 1).coerceAtLeast(0)
                         scope.launch {
                             container.accountManager.likeProfile(p.username)
                                 .onSuccess { (nowLiked, total) -> liked = nowLiked; likeCount = total }
-                                .onFailure { message = (it as? AccountException)?.message ?: "操作失败" }
+                                .onFailure {
+                                    liked = previousLiked
+                                    likeCount = previousCount
+                                    message = (it as? AccountException)?.message ?: "操作失败"
+                                }
                         }
                     },
                 ) {

@@ -65,7 +65,8 @@ class AccountManager(
         }.format(Date())
     }
 
-    private val api = AccountApi()
+    private val responseCache = ResponseCache(context)
+    private val api = AccountApi(responseCache)
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val syncMutex = Mutex()
 
@@ -81,6 +82,26 @@ class AccountManager(
 
     private val _session = MutableStateFlow<AccountUser?>(readUser())
     val session: StateFlow<AccountUser?> = _session.asStateFlow()
+
+    init {
+        // 首帧快照按账号分目录：冷启动就定位到当前用户，之后切换会话时再跟着换。
+        responseCache.setScope(_session.value?.id.orEmpty())
+        appScope.launch(Dispatchers.IO) { api.warmSnapshots() }
+    }
+
+    // ── 首帧快照（页面进来先有内容，再等网络覆盖） ──────────
+
+    fun cachedConversations(): List<ChatConversation>? = api.cachedConversations()
+
+    fun cachedChatHistory(username: String): ChatHistoryPage? =
+        username.takeIf { it.isNotBlank() }?.let { api.cachedChatHistory(it) }
+
+    fun cachedPublicProfile(username: String): PublicProfile? =
+        username.takeIf { it.isNotBlank() }?.let { api.cachedPublicProfile(it) }
+
+    fun cachedListenRooms(): List<ListenRoomBrief>? = api.cachedListenRooms()
+
+    fun cachedRoomInvitations(): List<RoomInvitation>? = api.cachedRoomInvitations()
 
     private val _syncState = MutableStateFlow(SyncState(lastSyncAt = prefs.getLong(KEY_LAST_SYNC, 0L)))
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
@@ -103,6 +124,7 @@ class AccountManager(
     private fun saveSession(token: String, user: AccountUser) {
         prefs.edit().putString(KEY_TOKEN, token).putString(KEY_USER, user.toJson()).apply()
         _session.value = user
+        responseCache.setScope(user.id)
     }
 
     private fun saveUser(user: AccountUser) {
@@ -116,6 +138,9 @@ class AccountManager(
         // 0.7.33：登出把一起听的进程级房间缓存一并清掉——
         // 否则未登录状态下还能看到旧房间页，房内一切操作都在静默失败（表现为「无法播放」）。
         _listenRoom.value = null
+        // 0.7.75：首帧快照也一起清——登出后不该再把上一个人的会话/聊天铺到屏幕上。
+        responseCache.clear()
+        responseCache.setScope("")
     }
 
     // ── 认证 ────────────────────────────────────────────────
@@ -275,6 +300,61 @@ class AccountManager(
     }
 
     suspend fun listenRooms(): Result<List<ListenRoomBrief>> = guarded { api.listenList(it) }
+
+    // ── 一起听的乐观更新（先让本机看到自己的操作，接口回来再对齐） ──
+
+    /**
+     * 本机按意图改一份房间状态。
+     *
+     * 房间对象是 `_listenRoom` 这一条流，改成什么样子，界面就立刻是什么样子；
+     * 之后接口返回 / 5 秒轮询拿到真值，会把这份临时状态覆盖掉。失败时调用方
+     * 可以再改回来（或者直接 `listenState` 拉一次真值）。
+     */
+    fun patchListenRoom(code: String, transform: (ListenRoom) -> ListenRoom) {
+        val current = _listenRoom.value ?: return
+        if (code.isNotEmpty() && current.code != code) return
+        _listenRoom.value = transform(current)
+    }
+
+    /** 房主点「上一首/下一首」：标题、进度、播放态先切过去，不等 listen-skip 往返。 */
+    fun optimisticSkip(code: String, index: Int) {
+        patchListenRoom(code) { room ->
+            if (index !in room.queue.indices) return@patchListenRoom room
+            room.copy(
+                song = null,
+                queueIndex = index,
+                positionMs = 0L,
+                playing = true,
+                pushedAtMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    /** 加歌：先挂到队尾，队列长度和「加的第一首直接开播」都立刻成立。 */
+    fun optimisticQueueAppend(code: String, songs: List<Song>) {
+        if (songs.isEmpty()) return
+        patchListenRoom(code) { room ->
+            val existed = room.queue.map { it.key }.toSet()
+            val added = songs.filterNot { it.key in existed }
+            if (added.isEmpty()) {
+                room
+            } else {
+                room.copy(
+                    queue = room.queue + added,
+                    // 空房的第一首加上来就是「正在播这首」，和上面服务端口径保持一致
+                    song = room.song ?: added.first(),
+                    queueIndex = if (room.song == null && room.queue.isEmpty()) room.queue.size else room.queueIndex,
+                    playing = room.playing || (room.song == null && room.queue.isEmpty()),
+                    pushedAtMs = if (room.song == null && room.queue.isEmpty()) System.currentTimeMillis() else room.pushedAtMs,
+                )
+            }
+        }
+    }
+
+    /** 强制跟听开关：房主的开关先动，接口在后台跑。 */
+    fun optimisticForceFollow(code: String, force: Boolean) {
+        patchListenRoom(code) { it.copy(forceFollow = force) }
+    }
 
     // ── 社交 / 成就（0.7.35） ──────────────────────────────
 
@@ -478,6 +558,27 @@ class AccountManager(
         return withContext(Dispatchers.IO) {
             runCatching { api.updateProfile(current, fields) }
         }.onSuccess { saveUser(it) }
+    }
+
+    /**
+     * 资料改动的乐观更新：先把本地会话改成目标值（昵称/简介/头像处处立刻变），
+     * 接口在后台跑，成功会再 saveUser 一次真值；失败调用方负责回滚或提示。
+     */
+    fun patchProfile(nickname: String? = null, bio: String? = null, avatar: String? = null) {
+        val current = _session.value ?: return
+        val next = current.copy(
+            nickname = nickname ?: current.nickname,
+            bio = bio ?: current.bio,
+            avatar = avatar ?: current.avatar,
+        )
+        if (next != current) saveUser(next)
+    }
+
+    /** 拉一次服务端真值（乐观更新失败后回滚用）。 */
+    suspend fun reloadProfile(): Result<AccountUser> {
+        val current = token() ?: return Result.failure(AccountException("未登录"))
+        return withContext(Dispatchers.IO) { runCatching { api.me(current) } }
+            .onSuccess { saveUser(it) }
     }
 
     // ── 云端歌单映射与墓碑 ──────────────────────────────────

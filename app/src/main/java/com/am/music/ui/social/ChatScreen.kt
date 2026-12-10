@@ -90,10 +90,14 @@ fun ChatScreen(
 ) {
     val scope = rememberCoroutineScope()
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    val aliases = rememberAliases(container)
 
-    var messages by remember(username) { mutableStateOf<List<PrivateChatMessage>>(emptyList()) }
-    var peerName by remember(username) { mutableStateOf(username) }
-    var peerAvatar by remember(username) { mutableStateOf("") }
+    // 首帧快照：这个会话上次的最新一页直接铺上，网络回来再合并。
+    val snapshot = remember(username) { container.accountManager.cachedChatHistory(username) }
+    var messages by remember(username) { mutableStateOf(snapshot?.items.orEmpty()) }
+    var peerName by remember(username) { mutableStateOf(snapshot?.peer?.displayName ?: username) }
+    var peerAvatar by remember(username) { mutableStateOf(snapshot?.peer?.avatar.orEmpty()) }
+    var peerId by remember(username) { mutableStateOf(snapshot?.peer?.id.orEmpty()) }
     var input by remember(username) { mutableStateOf("") }
     var loadingOlder by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
@@ -107,6 +111,9 @@ fun ChatScreen(
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val bottomInset = with(density) { (navBottomPx - imeBottomPx).coerceAtLeast(0).toDp() }
+
+    // 备注优先：标题、空态、气泡里的对方名字都用这一份
+    val shownName = aliases.nameOf(peerId, peerName, username)
 
     // 这一页自己接管键盘：不让系统再去平移/压缩窗口，只由 imePadding 决定内容抬多高，
     // 否则「窗口已经被系统顶上去」再加一次内边距，输入框就会飞到屏幕顶部。
@@ -126,6 +133,7 @@ fun ChatScreen(
         container.accountManager.chatHistory(username, before = 0L, limit = 30)
             .onSuccess { page ->
                 peerName = page.peer?.displayName ?: username
+                peerId = page.peer?.id ?: peerId
                 peerAvatar = page.peer?.avatar.orEmpty()
                 val merged = mergeMessages(messages, page.items)
                 messages = if (dropLocal != 0L) merged.filterNot { it.localTag == dropLocal } else merged
@@ -141,7 +149,7 @@ fun ChatScreen(
     }
 
     LaunchedEffect(username) {
-        messages = emptyList()
+        // 不再清空列表：先把本地快照留在屏幕上，网络回来只做合并，进会话零白屏。
         reloadLatest()
         container.accountManager.markChatRead(username)
     }
@@ -152,6 +160,7 @@ fun ChatScreen(
             delay(4_000)
             container.accountManager.chatHistory(username, before = 0L, limit = 30).onSuccess { page ->
                 peerName = page.peer?.displayName ?: peerName
+                peerId = page.peer?.id ?: peerId
                 peerAvatar = page.peer?.avatar.orEmpty()
                 val merged = mergeMessages(messages, page.items)
                 if (merged != messages) {
@@ -258,11 +267,11 @@ fun ChatScreen(
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(peerAvatar, peerName, 36.dp)
+                Avatar(peerAvatar, shownName, 36.dp)
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = peerName,
+                        text = shownName,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -281,7 +290,7 @@ fun ChatScreen(
         Box(Modifier.weight(1f)) {
             if (messages.isEmpty()) {
                 Text(
-                    text = error ?: "和 ${peerName} 打个招呼吧",
+                    text = error ?: "和 ${shownName} 打个招呼吧",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -317,7 +326,7 @@ fun ChatScreen(
                         message = msg,
                         mine = mine,
                         peerAvatar = peerAvatar,
-                        peerName = peerName,
+                        peerName = shownName,
                         onRecall = if (canRecall) ({ recallTarget = msg }) else null,
                         onResend = if (msg.failed) {
                             ({ doSend(msg.text, msg.song, resendOf = msg) })
@@ -383,19 +392,18 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         recallTarget = null
+                        // 先就地标成「已撤回」，失败再把内容放回来
+                        val previous = messages
+                        messages = messages.map {
+                            if (it.key == target.key) it.copy(recalled = true, text = "", song = null) else it
+                        }
                         scope.launch {
                             container.accountManager.recallChat(username, target.id)
-                                .onSuccess {
-                                    messages = messages.map {
-                                        if (it.key == target.key) {
-                                            it.copy(recalled = true, text = "", song = null)
-                                        } else {
-                                            it
-                                        }
-                                    }
-                                    reloadLatest()
+                                .onSuccess { reloadLatest() }
+                                .onFailure {
+                                    messages = previous
+                                    error = it.message ?: "撤回失败"
                                 }
-                                .onFailure { error = it.message ?: "撤回失败" }
                         }
                     },
                 ) {

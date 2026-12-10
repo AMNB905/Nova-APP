@@ -251,16 +251,27 @@ fun FriendsScreen(
                             TextButton(
                                 enabled = user.friendStatus != "friends",
                                 onClick = {
+                                    // 先把自己这一行改成「已申请」，接口回来看结果再纠正
+                                    val previous = results
+                                    results = results.map {
+                                        if (it.id == user.id) it.copy(friendStatus = "pending_out") else it
+                                    }
                                     scope.launch {
                                         container.accountManager.requestFriend(user.username)
                                             .onSuccess { status ->
+                                                results = results.map {
+                                                    if (it.id == user.id) it.copy(friendStatus = status) else it
+                                                }
                                                 message = if (status == "friends") "已成为好友" else "已发送申请"
                                                 reload()
                                             }
-                                            .onFailure { message = (it as? AccountException)?.message ?: "发送失败" }
+                                            .onFailure {
+                                                results = previous
+                                                message = (it as? AccountException)?.message ?: "发送失败"
+                                            }
                                     }
                                 },
-                            ) { Text(if (user.friendStatus == "friends") "已是好友" else "加好友") }
+                            ) { Text(if (user.friendStatus == "friends") "已是好友" else if (user.friendStatus == "pending_out") "已申请" else "加好友") }
                         },
                     )
                 }
@@ -292,15 +303,28 @@ fun FriendsScreen(
                             )
                         }
                         FilledTonalButton(onClick = {
+                            // 先把这条申请撤掉（列表动画立刻反应），失败再放回来
+                            val previous = requests
+                            requests = requests.filterNot { it.fromUid == request.fromUid }
                             scope.launch {
                                 container.accountManager.handleFriend(request.username, accept = true)
+                                    .onFailure {
+                                        requests = previous
+                                        message = (it as? AccountException)?.message ?: "操作失败"
+                                    }
                                 reload()
                             }
                         }) { Text("接受") }
                         Spacer(Modifier.width(4.dp))
                         TextButton(onClick = {
+                            val previous = requests
+                            requests = requests.filterNot { it.fromUid == request.fromUid }
                             scope.launch {
                                 container.accountManager.handleFriend(request.username, accept = false)
+                                    .onFailure {
+                                        requests = previous
+                                        message = (it as? AccountException)?.message ?: "操作失败"
+                                    }
                                 reload()
                             }
                         }) { Text("忽略", color = MaterialTheme.colorScheme.onSurfaceVariant) }

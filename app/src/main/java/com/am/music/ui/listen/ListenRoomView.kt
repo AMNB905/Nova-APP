@@ -64,12 +64,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.am.music.AppContainer
+import com.am.music.data.account.AccountException
 import com.am.music.data.account.ListenRoom
 import com.am.music.data.account.UserSummary
 import com.am.music.ui.components.EmptyState
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.keyedRows
+import com.am.music.ui.social.nameOf
+import com.am.music.ui.social.rememberAliases
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
 import kotlinx.coroutines.launch
@@ -95,6 +98,7 @@ internal fun RoomView(
     val playback by container.playbackManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val aliases = rememberAliases(container)
     // 房主判定：本地登录账号就是房主时，亮出上一首/下一首切歌按钮
     val isHost = container.accountManager.session.value?.id == room.hostUid
     Column(
@@ -293,6 +297,8 @@ internal fun RoomView(
                         MotionIconButton(
                             onClick = {
                                 prevIndex?.let { idx ->
+                                    // 先切标题/进度再打接口：点下去立刻有反应
+                                    container.accountManager.optimisticSkip(room.code, idx)
                                     scope.launch {
                                         runCatching { container.accountManager.listenSkip(room.code, idx) }
                                         container.listenSync.pokeNow()
@@ -364,6 +370,7 @@ internal fun RoomView(
                         MotionIconButton(
                             onClick = {
                                 nextIndex?.let { idx ->
+                                    container.accountManager.optimisticSkip(room.code, idx)
                                     scope.launch {
                                         runCatching { container.accountManager.listenSkip(room.code, idx) }
                                         container.listenSync.pokeNow()
@@ -421,9 +428,14 @@ internal fun RoomView(
                     Switch(
                         checked = forced,
                         onCheckedChange = { force ->
+                            // 开关先动，接口在后台跑；失败再拨回来
+                            container.accountManager.optimisticForceFollow(room.code, force)
                             scope.launch {
                                 runCatching { container.accountManager.listenForceFollow(room.code, force) }
-                                    .onFailure { onMessage("切换失败，稍后再试") }
+                                    .onFailure {
+                                        container.accountManager.optimisticForceFollow(room.code, !force)
+                                        onMessage("切换失败，稍后再试")
+                                    }
                             }
                         },
                     )
@@ -444,6 +456,7 @@ internal fun RoomView(
                 MemberChip(
                     member = member,
                     isHost = member.id == room.hostUid,
+                    displayName = aliases.nameOf(member.id, member.displayName, member.username),
                     onClick = { if (member.username.isNotBlank()) onOpenProfile(member.username) },
                 )
             }
@@ -517,7 +530,12 @@ internal fun PlayingBars(color: Color) {
 }
 
 @Composable
-internal fun MemberChip(member: UserSummary, isHost: Boolean, onClick: () -> Unit = {}) {
+internal fun MemberChip(
+    member: UserSummary,
+    isHost: Boolean,
+    displayName: String,
+    onClick: () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
@@ -541,12 +559,12 @@ internal fun MemberChip(member: UserSummary, isHost: Boolean, onClick: () -> Uni
                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                 )
             } else {
-                Text(member.displayName.firstOrNull()?.toString() ?: "?", style = MaterialTheme.typography.labelSmall)
+                Text(displayName.firstOrNull()?.toString() ?: "?", style = MaterialTheme.typography.labelSmall)
             }
         }
         Spacer(Modifier.width(6.dp))
         Text(
-            text = member.displayName + if (isHost) "·房主" else "",
+            text = displayName + if (isHost) "·房主" else "",
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
         )
@@ -669,6 +687,7 @@ internal fun QueueSection(
                             } else {
                                 val target = room.queue.indexOfFirst { it.key == song.key }
                                     .takeIf { it >= 0 } ?: index
+                                container.accountManager.optimisticSkip(room.code, target)
                                 scope.launch {
                                     runCatching { container.accountManager.listenSkip(room.code, target) }
                                     container.listenSync.pokeNow()
@@ -726,8 +745,15 @@ internal fun QueueSection(
                             } else if (isCurrent && !isHost) {
                                 onMessage("正在放的这首只有房主能移除")
                             } else {
+                                // 先从本地队列镜像里撤掉这一行（动画立刻反应），失败再放回
+                                val previous = localQueue
+                                localQueue = localQueue.filterNot { it.key == song.key }
                                 scope.launch {
-                                    runCatching { container.accountManager.listenRemoveSong(room.code, serverIndex) }
+                                    container.accountManager.listenRemoveSong(room.code, serverIndex)
+                                        .onFailure {
+                                            localQueue = previous
+                                            onMessage((it as? AccountException)?.message ?: "移除失败")
+                                        }
                                     container.listenSync.pokeNow()
                                 }
                             }

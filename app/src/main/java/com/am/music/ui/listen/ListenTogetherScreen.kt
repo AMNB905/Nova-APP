@@ -67,7 +67,7 @@ fun ListenTogetherScreen(
     val scope = rememberCoroutineScope()
     // 进页即读进程级缓存：在房里就直接显示房间，不等网络
     var room by remember { mutableStateOf(container.accountManager.listenRoom.value) }
-    var rooms by remember { mutableStateOf<List<ListenRoomBrief>>(emptyList()) }
+    var rooms by remember { mutableStateOf(container.accountManager.cachedListenRooms().orEmpty()) }
     var invites by remember { mutableStateOf<List<ListenInvite>>(emptyList()) }
     var joinCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

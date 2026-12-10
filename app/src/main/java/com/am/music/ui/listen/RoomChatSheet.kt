@@ -51,6 +51,8 @@ import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.account.ListenRoom
 import com.am.music.data.account.RoomChatMessage
+import com.am.music.ui.social.nameOf
+import com.am.music.ui.social.rememberAliases
 import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.launch
 
@@ -70,12 +72,18 @@ fun RoomChatSheet(
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val aliases = rememberAliases(container)
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // 自己刚发、还没被服务端那份 room.chat 带回来的消息：先挂在这儿，界面上立刻可见
+    var pending by remember { mutableStateOf<List<RoomChatMessage>>(emptyList()) }
     val listState = rememberLazyListState()
     val myId = container.accountManager.session.value?.id.orEmpty()
-    val messages: List<RoomChatMessage> = room.chat
+    val messages: List<RoomChatMessage> = remember(room.chat, pending) {
+        val landed = room.chat.map { it.uid to it.text }.toSet()
+        room.chat + pending.filterNot { (it.uid to it.text) in landed }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
@@ -132,6 +140,7 @@ fun RoomChatSheet(
                                 fadeOutSpec = tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel),
                             ),
                             msg = msg,
+                            displayName = aliases.nameOf(msg.uid, msg.name),
                             mine = msg.uid == myId,
                         )
                     }
@@ -167,11 +176,31 @@ fun RoomChatSheet(
                     onClick = {
                         val text = input.trim()
                         if (text.isEmpty() || sending) return@IconButton
+                        // 乐观发送：自己的话先上屏、输入框先清空，接口在后台跑
+                        val me = container.accountManager.session.value
+                        val echo = RoomChatMessage(
+                            id = "local-" + System.nanoTime(),
+                            uid = me?.id.orEmpty(),
+                            name = me?.nickname.orEmpty(),
+                            avatar = me?.avatar.orEmpty(),
+                            text = text,
+                            ts = System.currentTimeMillis() / 1000,
+                        )
+                        pending = pending + echo
+                        input = ""
+                        error = null
+                        sending = true
                         scope.launch {
-                            sending = true
                             container.accountManager.sendRoomChat(room.code, text)
-                                .onSuccess { input = ""; error = null }
-                                .onFailure { error = it.message ?: "发送失败" }
+                                .onSuccess { server ->
+                                    // 换成服务端那条（id/时间更准），等轮询把它带回来时按内容去重
+                                    pending = pending.map { if (it.id == echo.id) server else it }
+                                }
+                                .onFailure {
+                                    pending = pending.filterNot { it.id == echo.id }
+                                    input = text
+                                    error = it.message ?: "发送失败"
+                                }
                             sending = false
                         }
                     },
@@ -190,7 +219,12 @@ fun RoomChatSheet(
 }
 
 @Composable
-private fun RoomChatRow(msg: RoomChatMessage, mine: Boolean, modifier: Modifier = Modifier) {
+private fun RoomChatRow(
+    msg: RoomChatMessage,
+    displayName: String,
+    mine: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -215,7 +249,7 @@ private fun RoomChatRow(msg: RoomChatMessage, mine: Boolean, modifier: Modifier 
                     )
                 } else {
                     Text(
-                        text = msg.name.take(1).ifBlank { "?" },
+                        text = displayName.take(1).ifBlank { "?" },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -242,7 +276,7 @@ private fun RoomChatRow(msg: RoomChatMessage, mine: Boolean, modifier: Modifier 
         ) {
             if (!mine) {
                 Text(
-                    text = msg.name,
+                    text = displayName,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,

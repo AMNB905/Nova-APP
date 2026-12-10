@@ -500,9 +500,16 @@ private fun ProfileSection(
             draft = editDraft,
             onDraftChange = { editDraft = it },
             onSave = {
+                val next = editDraft.trim()
+                onEditingNicknameChange(false)
+                // 先改本地会话（页头、侧边栏、各处名字立刻变），接口在后台跑
+                container.accountManager.patchProfile(nickname = next)
                 scope.launch {
-                    container.accountManager.updateProfile(ProfileFields(nickname = editDraft.trim()))
-                    onEditingNicknameChange(false)
+                    container.accountManager.updateProfile(ProfileFields(nickname = next))
+                        .onFailure {
+                            container.accountManager.reloadProfile()
+                            onMessage((it as? AccountException)?.message ?: "保存失败")
+                        }
                 }
             },
         )
@@ -515,9 +522,15 @@ private fun ProfileSection(
             draft = editDraft,
             onDraftChange = { editDraft = it },
             onSave = {
+                val next = editDraft.trim()
+                onEditingBioChange(false)
+                container.accountManager.patchProfile(bio = next)
                 scope.launch {
-                    container.accountManager.updateProfile(ProfileFields(bio = editDraft.trim()))
-                    onEditingBioChange(false)
+                    container.accountManager.updateProfile(ProfileFields(bio = next))
+                        .onFailure {
+                            container.accountManager.reloadProfile()
+                            onMessage((it as? AccountException)?.message ?: "保存失败")
+                        }
                 }
             },
         )

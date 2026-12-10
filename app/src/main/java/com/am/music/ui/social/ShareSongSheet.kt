@@ -66,6 +66,8 @@ fun ShareSongSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var friends by remember { mutableStateOf(container.friendsCache.cached()) }
+    // 备注优先：列表、头像首字母、「已发送」判定都走同一份名字
+    val aliases = rememberAliases(container)
     var sendingTo by remember { mutableStateOf<String?>(null) }
     var sentTo by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -187,7 +189,7 @@ fun ShareSongSheet(
                                         sendingTo = friend.id
                                         container.accountManager.sendChat(friend.username, "", song)
                                             .onSuccess {
-                                                sentTo = friend.displayName
+                                                sentTo = aliases.nameOf(friend.id, friend.displayName, friend.username)
                                                 error = null
                                             }
                                             .onFailure { error = it.message ?: "分享失败" }
@@ -197,11 +199,11 @@ fun ShareSongSheet(
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Avatar(friend.avatar, friend.displayName, 40.dp)
+                            Avatar(friend.avatar, aliases.nameOf(friend.id, friend.displayName, friend.username), 40.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = friend.displayName,
+                                    text = aliases.nameOf(friend.id, friend.displayName, friend.username),
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -215,7 +217,7 @@ fun ShareSongSheet(
                             Text(
                                 text = when {
                                     sendingTo == friend.id -> "发送中"
-                                    sentTo == friend.displayName -> "已发送"
+                                    sentTo == aliases.nameOf(friend.id, friend.displayName, friend.username) -> "已发送"
                                     else -> "发送"
                                 },
                                 style = MaterialTheme.typography.labelMedium,

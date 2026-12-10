@@ -17,7 +17,10 @@ import java.net.URLEncoder
  * 这个服务是公开的账户服务，不含任何需要隐藏的密钥，地址直接写常量即可
  * （区别于音乐后端那套 Secrets 混淆——那边藏的是带配额的签名密钥）。
  */
-class AccountApi {
+class AccountApi(
+    /** 首帧快照缓存；null 表示不缓存（测试/无 Context 场景）。 */
+    private val cache: ResponseCache? = null,
+) {
 
     companion object {
         private const val ENDPOINT = "https://accounts.xiaorou.top/api.php"
@@ -357,8 +360,14 @@ class AccountApi {
         return json.optJSONObject("room")?.let { ListenRoom.fromJson(it) }
     }
 
-    suspend fun listenList(token: String): List<ListenRoomBrief> {
-        val json = getJson("$ENDPOINT?action=listen-list", token)
+    suspend fun listenList(token: String): List<ListenRoomBrief> =
+        parseListenList(getJson(urlListenList(), token))
+
+    /** 上一次拿到的房间大厅快照（给首帧用，可能为空）。 */
+    fun cachedListenRooms(): List<ListenRoomBrief>? =
+        cachedJson(urlListenList())?.let { parseListenList(it) }
+
+    private fun parseListenList(json: JSONObject): List<ListenRoomBrief> {
         val arr = json.optJSONArray("items") ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
@@ -379,8 +388,14 @@ class AccountApi {
     // ── 私聊（PHP 版 chat-* 契约，Node 版本轮补齐） ─────────
 
     /** 我的会话列表（按最后消息时间倒序，含未读数）。 */
-    suspend fun chatConversations(token: String): List<ChatConversation> {
-        val json = getJson("$ENDPOINT?action=chat-conversations", token)
+    suspend fun chatConversations(token: String): List<ChatConversation> =
+        parseConversations(getJson(urlConversations(), token))
+
+    /** 上一次拿到的会话列表快照（给首帧用，可能为空）。 */
+    fun cachedConversations(): List<ChatConversation>? =
+        cachedJson(urlConversations())?.let { parseConversations(it) }
+
+    private fun parseConversations(json: JSONObject): List<ChatConversation> {
         val arr = json.optJSONArray("items") ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
@@ -395,7 +410,16 @@ class AccountApi {
             .put("toUsername", toUsername.trim().lowercase())
             .put("before", before)
             .put("limit", limit)
-        val json = postJson("$ENDPOINT?action=chat-history", body, token)
+        // 只缓存「最新一页」：翻更早的历史不进首帧，免得下次进会话看到的是半截老消息。
+        val cacheKey = if (before == 0L) urlChatHistory(toUsername) else null
+        return parseChatHistory(postJson("$ENDPOINT?action=chat-history", body, token, cacheKey = cacheKey))
+    }
+
+    /** 某个会话最新一页的本地快照（进会话先铺屏，再等网络对齐）。 */
+    fun cachedChatHistory(toUsername: String): ChatHistoryPage? =
+        cachedJson(urlChatHistory(toUsername))?.let { parseChatHistory(it) }
+
+    private fun parseChatHistory(json: JSONObject): ChatHistoryPage {
         val peer = json.optJSONObject("peer")?.let { UserSummary.fromJson(it) }
         val arr = json.optJSONArray("items") ?: JSONArray()
         val items = buildList {
@@ -441,8 +465,14 @@ class AccountApi {
 
     // ── 一起听房间邀请（持久化，跨设备可见） ────────────────
 
-    suspend fun roomInvitations(token: String): List<RoomInvitation> {
-        val json = getJson("$ENDPOINT?action=room-invitations", token)
+    suspend fun roomInvitations(token: String): List<RoomInvitation> =
+        parseInvitations(getJson(urlInvitations(), token))
+
+    /** 上一次拿到的邀请列表快照（给首帧用）。 */
+    fun cachedRoomInvitations(): List<RoomInvitation>? =
+        cachedJson(urlInvitations())?.let { parseInvitations(it) }
+
+    private fun parseInvitations(json: JSONObject): List<RoomInvitation> {
         val arr = json.optJSONArray("items") ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
@@ -471,10 +501,15 @@ class AccountApi {
     // ── 公开主页 / 听歌成就 ────────────────────────────────
 
     /** 他人公开主页（banner/统计/公开歌单/访客/最近在听开关）。token 可空（游客也能看）。 */
-    suspend fun publicProfile(username: String, token: String?): PublicProfile {
-        val json = getJson("$ENDPOINT?action=public-profile&username=${encode(username)}", token)
-        return PublicProfile.fromJson(json.optJSONObject("user") ?: JSONObject())
-    }
+    suspend fun publicProfile(username: String, token: String?): PublicProfile =
+        parseProfile(getJson(urlPublicProfile(username), token))
+
+    /** 他人主页的本地快照：点进去先把昵称/头像/统计铺上，再等网络刷新。 */
+    fun cachedPublicProfile(username: String): PublicProfile? =
+        cachedJson(urlPublicProfile(username))?.let { parseProfile(it) }
+
+    private fun parseProfile(json: JSONObject): PublicProfile =
+        PublicProfile.fromJson(json.optJSONObject("user") ?: JSONObject())
 
     /** 记一次主页访问（未登录算游客）；返回对方累计访客数。 */
     suspend fun visitProfile(username: String, token: String?): Int {
@@ -554,8 +589,19 @@ class AccountApi {
     private fun getJson(url: String, token: String?): JSONObject =
         request(url, method = "GET", body = null, token = token)
 
-    private fun postJson(url: String, body: JSONObject, token: String?): JSONObject =
-        request(url, method = "POST", body = body.toString().toByteArray(Charsets.UTF_8), token = token)
+    private fun postJson(
+        url: String,
+        body: JSONObject,
+        token: String?,
+        cacheKey: String? = null,
+    ): JSONObject =
+        request(
+            url,
+            method = "POST",
+            body = body.toString().toByteArray(Charsets.UTF_8),
+            token = token,
+            cacheKey = cacheKey,
+        )
 
     private fun request(
         url: String,
@@ -563,6 +609,7 @@ class AccountApi {
         body: ByteArray?,
         token: String?,
         contentType: String = "application/json; charset=utf-8",
+        cacheKey: String? = null,
     ): JSONObject {
         var conn: HttpURLConnection? = null
         return try {
@@ -585,6 +632,10 @@ class AccountApi {
             if (code !in 200..299) {
                 throw AccountException(jsonMessageOrNull(text) ?: "服务异常（$code）")
             }
+            // GET（或显式给了键的只读 POST）成功即落一份原文：下次进页面先把这份铺上，
+            // 网络回来再覆盖。只读接口才缓存，写操作永远以服务端真值为准。
+            val snapshotKey = cacheKey ?: url.takeIf { method == "GET" }
+            if (snapshotKey != null) cache?.put(snapshotKey, text)
             JSONObject(text)
         } catch (e: AccountException) {
             throw e
@@ -598,6 +649,38 @@ class AccountApi {
     private fun jsonMessageOrNull(text: String): String? = runCatching {
         JSONObject(text).messageOrNull
     }.getOrNull()
+
+    // ── 首帧快照的键 ───────────────────────────────────────
+
+    private fun urlConversations(): String = "$ENDPOINT?action=chat-conversations"
+
+    private fun urlChatHistory(toUsername: String): String =
+        "$ENDPOINT?action=chat-history&peer=${toUsername.trim().lowercase()}"
+
+    private fun urlListenList(): String = "$ENDPOINT?action=listen-list"
+
+    private fun urlInvitations(): String = "$ENDPOINT?action=room-invitations"
+
+    private fun urlPublicProfile(username: String): String =
+        "$ENDPOINT?action=public-profile&username=${encode(username.trim())}"
+
+    /** 读本地快照；解析失败当作没有（坏文件不该拖住首帧）。 */
+    private fun cachedJson(key: String): JSONObject? =
+        cache?.get(key)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+
+    /**
+     * 启动预热：把最常用的几个页面快照读进内存。
+     * 放在 IO 线程跑，进页那一帧就只是查 Map。
+     */
+    fun warmSnapshots(usernames: Collection<String> = emptyList()) {
+        val keys = buildList {
+            add(urlConversations())
+            add(urlListenList())
+            add(urlInvitations())
+            usernames.forEach { add(urlChatHistory(it)) }
+        }
+        cache?.warm(keys)
+    }
 
     // ── 编解码小件 ─────────────────────────────────────────
 

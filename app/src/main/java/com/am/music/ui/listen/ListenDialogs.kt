@@ -46,6 +46,8 @@ import com.am.music.data.db.PlaylistEntity
 import com.am.music.data.db.toSong
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.ui.social.nameOf
+import com.am.music.ui.social.rememberAliases
 import com.am.music.ui.theme.pressFeedback
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -62,6 +64,7 @@ internal fun InviteFriendsDialog(
     onMessage: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val aliases = rememberAliases(container)
     // 秒开：先铺好友快照，网络回来再覆盖
     var friends by remember { mutableStateOf<List<UserSummary>?>(container.friendsCache.cached().ifEmpty { null }) }
     var invited by remember { mutableStateOf(setOf<String>()) }
@@ -87,7 +90,10 @@ internal fun InviteFriendsDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(friend.displayName, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    aliases.nameOf(friend.id, friend.displayName, friend.username),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                                 Text(
                                     text = "@${friend.username}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -96,13 +102,18 @@ internal fun InviteFriendsDialog(
                             }
                             val done = friend.username in invited
                             TextButton(enabled = !done, onClick = {
+                                // 先亮成「已邀请」，失败再退回可点
+                                val previous = invited
+                                invited = invited + friend.username
                                 scope.launch {
                                     runCatching { container.accountManager.listenInvite(code, friend.username, roomName) }
                                         .onSuccess {
-                                            invited = invited + friend.username
-                                            onMessage("已邀请 ${friend.displayName}")
+                                            onMessage("已邀请 ${aliases.nameOf(friend.id, friend.displayName, friend.username)}")
                                         }
-                                        .onFailure { onMessage("邀请失败") }
+                                        .onFailure {
+                                            invited = previous
+                                            onMessage("邀请失败")
+                                        }
                                 }
                             }) { Text(if (done) "已邀请" else "邀请") }
                         }
@@ -200,16 +211,20 @@ internal fun AddSongDialog(
 
     fun commit() {
         if (picked.isEmpty() || adding) return
+        val songs = picked.values.toList()
+        // 乐观加歌：队列先长出来（空房的第一首当场变成「正在播放」），接口在后台跑
+        container.accountManager.optimisticQueueAppend(code, songs)
+        picked = LinkedHashMap()
         scope.launch {
             adding = true
-            val songs = picked.values.toList()
             var ok = 0
             for (song in songs) {
                 val done = runCatching { container.accountManager.listenAddSong(code, song) }.isSuccess
                 if (done) ok++
             }
             adding = false
-            picked = LinkedHashMap()
+            // 有失败的就按服务端真值重新对齐一次，别让乐观的队列留在那儿骗人
+            if (ok != songs.size) runCatching { container.accountManager.listenState(code) }
             // 加完立刻同步一轮：空房间的第一首要当场开播，别等 5 秒轮询
             container.listenSync.pokeNow()
             onMessage(if (ok == songs.size) "已加入 $ok 首到队列" else "已加入 $ok/${songs.size} 首（其余失败）")
