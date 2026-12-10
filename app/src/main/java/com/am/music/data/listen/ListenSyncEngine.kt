@@ -53,6 +53,10 @@ class ListenSyncEngine(
 
     private var fastUntil = 0L
     private var lastSyncKey: String? = null
+    /** 房间状态最近一次变化 / 本地曲目最近一次变化，用来判断「谁更新」。 */
+    private var lastRoomChangeAt = 0L
+    private var lastLocalChangeAt = 0L
+    private var lastLocalKey: String? = null
     private var lastPushAt = 0L
     private var lastPushedKey: String? = null
     private var lastPushedPlaying: Boolean? = null
@@ -144,6 +148,9 @@ class ListenSyncEngine(
         job = null
         runningCode = null
         lastSyncKey = null
+        lastLocalKey = null
+        lastRoomChangeAt = 0L
+        lastLocalChangeAt = 0L
     }
 
     private suspend fun tick(code: String) {
@@ -154,12 +161,28 @@ class ListenSyncEngine(
         // 房间的歌/队列下标变了 → 开一段快轮询窗口，让「切歌」这一下尽快传导到全房
         if (room.syncKey != lastSyncKey) {
             lastSyncKey = room.syncKey
+            lastRoomChangeAt = System.currentTimeMillis()
             fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
+        }
+        val localKeyNow = playback.state.value.currentSong?.key
+        if (localKeyNow != lastLocalKey) {
+            lastLocalKey = localKeyNow
+            lastLocalChangeAt = System.currentTimeMillis()
         }
         if (isHost(room)) {
             // 房主冷启动（本地播放器空着，比如刚重启 App）先对齐一次，之后房主就是权威
             if (playback.state.value.currentSong == null) {
                 adopt(room, force = true)
+                return
+            }
+            // 房间和本地不是同一首：谁更新听谁的。
+            //   房间更新 → 是「别处」把歌换走了（界面点下一首、通知栏、另一台设备），跟上；
+            //   本地更新 → 自己播完接的下一首，交给 push 上报这次换歌。
+            // 0.7.77 以前房主这里什么都不做，于是下一轮 push 又把全房推回上一首。
+            val localNow = playback.state.value.currentSong
+            if (localNow != null && localNow.key != room.currentSong?.key) {
+                if (lastRoomChangeAt > lastLocalChangeAt) adopt(room, force = true)
+                else push(code, room)
                 return
             }
             // 房主的本地队列真的放完了（歌是后来加的，本地窗口里没有）→ 替房间往下走一步
@@ -270,6 +293,16 @@ class ListenSyncEngine(
         if (controller.isNotBlank() && me != controller) return
         val state = playback.state.value
         val local = state.currentSong ?: return
+        val target = room.currentSong
+        val songToPush = if (target != null && local.key != target.key) {
+            // 只有「本地比房间新」才允许替全房换歌（房主自己播完接下一首）。
+            // 房间比本地新时说明刚对齐过，再推就是把全房拽回上一首。
+            if (lastLocalChangeAt <= lastRoomChangeAt) return
+            if (room.queue.none { it.key == local.key }) return
+            local
+        } else {
+            null
+        }
         val playing = state.playWhenReady && !atQueueEnd(state)
         val now = System.currentTimeMillis()
         // 播放态/曲目变了就别干等 2.5 秒（用户刚按了播放，房间该马上亮起来）；
@@ -279,7 +312,7 @@ class ListenSyncEngine(
         lastPushAt = now
         lastPushedKey = local.key
         lastPushedPlaying = playing
-        runCatching { accounts.listenPush(code, local, state.positionMs, playing) }
+        runCatching { accounts.listenPush(code, songToPush, state.positionMs, playing) }
     }
 
     private fun isHost(room: ListenRoom): Boolean {

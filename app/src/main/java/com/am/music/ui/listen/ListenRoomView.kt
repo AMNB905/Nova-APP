@@ -300,6 +300,9 @@ internal fun RoomView(
                                 prevIndex?.let { idx ->
                                     // 先切标题/进度再打接口：点下去立刻有反应
                                     container.accountManager.optimisticSkip(room.code, idx)
+                                    // 本机播放器一起换：房主的界面就是权威，
+                                    // 只改房间不动播放器会让下一轮 push 把全房推回上一首
+                                    container.playbackManager.playContext(room.queue, idx)
                                     scope.launch {
                                         runCatching { container.accountManager.listenSkip(room.code, idx) }
                                         container.listenSync.pokeNow()
@@ -381,6 +384,9 @@ internal fun RoomView(
                             onClick = {
                                 nextIndex?.let { idx ->
                                     container.accountManager.optimisticSkip(room.code, idx)
+                                    // 本机播放器一起换：房主的界面就是权威，
+                                    // 只改房间不动播放器会让下一轮 push 把全房推回上一首
+                                    container.playbackManager.playContext(room.queue, idx)
                                     scope.launch {
                                         runCatching { container.accountManager.listenSkip(room.code, idx) }
                                         container.listenSync.pokeNow()
@@ -722,6 +728,7 @@ internal fun QueueSection(
                                 val target = room.queue.indexOfFirst { it.key == song.key }
                                     .takeIf { it >= 0 } ?: index
                                 container.accountManager.optimisticSkip(room.code, target)
+                                container.playbackManager.playContext(room.queue, target)
                                 scope.launch {
                                     runCatching { container.accountManager.listenSkip(room.code, target) }
                                     container.listenSync.pokeNow()
