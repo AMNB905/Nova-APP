@@ -10,9 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,54 +19,46 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
- * 一起听同步内核（0.7.72）。
+ * 一起听同步内核（0.7.76 重写）。
  *
- * 之前同步逻辑写在 `ListenTogetherScreen` 里：只有那个页面在屏幕上才轮询、才有上行推送。
- * 这带来三个连锁问题：
- * 1. 进页时读到的房间是「上一次离开页面时的旧快照」，第一帧和第一轮网络回来之间必然跳一下；
- * 2. `follow` 是 `remember`，每次进页都重置成 true，上一次关掉的跟听白关了；
- * 3. 同一轮里先 adopt 再 push，adopt 刚切歌、播放器还没把状态改完，push 把旧歌/旧播放态又顶回
- *    服务端，另一端下一轮再改正 —— 两端互相顶，表现就是歌在乱跳、播放状态来回切。
+ * 口径（比之前简单得多，也只有一个口径）：
+ * - **房主是唯一的曲目与播放态来源**：房主播什么、停在哪、是不是暂停，全房就是什么；
+ * - **成员无条件跟随**：没有「跟听」开关，也没有「强制跟听」；本地对不齐就直接对齐，
+ *   进度差 10 秒以内视为同步（不 seek），超过就 seek 到房主进度；
+ * - **成员不上行**：进度只由房主推，成员推上去服务端也不会采信，只会把 listen.json 写爆；
+ * - 房主除了「本地队列真的放完了」之外不 adopt，避免和房间状态互相拽。
  *
- * 现在的口径（房主是唯一「曲目来源」和「播放态权威」，成员只跟）：
- * - 引擎跟着进程活，只要有房间就一直轮询，进页时缓存本来就是新的，不会闪；
- * - 房主可以换歌（房主本地自动播到下一首，也会同步给全房）；
- * - 成员**永远不改房间的歌**（上行只带进度和播放态，song 传 null），只管跟；
- * - 一轮里 adopt 改过东西就不 push，避免「刚对齐又推旧值」；
- * - 房间这首已经唱完时不做回拽，等房主切下一首，避免「唱完→拽回→再唱完」的来回跳。
+ * 0.7.75 之前「房主切歌后房员不切」的根因：成员在房间页点过一次暂停，就会把
+ * `follow_<房间码>` 写成 false 并持久化，`tick()` 里 `_follow || forceFollow` 直接为 false，
+ * `adopt()` 整段被跳过——之后房主怎么切，这个成员都不再跟。0.7.76 彻底删掉这个开关。
  *
- * 0.7.74 补的两条（「总是莫名其妙暂停」的根因）：
- * 1. 播放态一律按 playWhenReady（意图）比，不按 isPlaying：缓冲/换源的几秒里 isPlaying 是 false，
- *    照它比就会把「正在缓冲」当成「用户按了暂停」，房主一侧还会把这个 false 推给全房；
- * 2. 房主的播放键只由房主自己动：adopt 只负责「对齐到房间这首」，绝不再替房主暂停/播放。
- *    之前房间的 playing 初值是 false，房主一进房就被自己暂停，再按播放 5 秒后又被按回去。
+ * 另外两处 0.7.76 的硬伤修复：
+ * 1. 进度外推不再用「本机墙上时钟 - 服务端时间戳」，改用服务端给的 serverNowMs + 本机
+ *    elapsedRealtime，两台手机时钟差几十秒也不会再互相拽进度；
+ * 2. 看到房间状态变了之后的 8 秒内改成 1.2 秒一次快轮询，房主切歌基本 1~2 秒内传导完，
+ *    不用干等一个 5 秒周期。
  */
 class ListenSyncEngine(
-    context: Context,
+    @Suppress("UNUSED_PARAMETER") context: Context,
     private val playback: PlaybackManager,
     private val accounts: AccountManager,
     private val scope: CoroutineScope,
 ) {
-    private val prefs = context.applicationContext.getSharedPreferences("listen_sync", Context.MODE_PRIVATE)
-
-    private val _follow = MutableStateFlow(true)
-
-    /** 当前房间的「跟听」开关（按房间码本地持久化，进页不再被重置成开）。 */
-    val follow: StateFlow<Boolean> = _follow.asStateFlow()
-
     private var job: Job? = null
     private var runningCode: String? = null
 
-    /** 触发一次立即同步（自己按了上一首/下一首/加歌之后，不用干等 5 秒）。 */
+    /** 触发一次立即同步（自己按了上一首/下一首/加歌、或者回到房间页之后，不用干等一个周期）。 */
     private val poke = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
-    /** 同一个目标连续 adopt 失败（签不出地址）时退避，别每轮都打一次接口。 */
-    private var lastAdoptKey: String? = null
-    private var lastAdoptAt = 0L
+    private var fastUntil = 0L
+    private var lastSyncKey: String? = null
     private var lastPushAt = 0L
-    private var lastPushedSame: Boolean? = null
+    private var lastPushedKey: String? = null
     private var lastPushedPlaying: Boolean? = null
     private var lastAutoAdvanceAt = 0L
+    private var lastAdoptKey: String? = null
+    private var lastAdoptAt = 0L
+    private var lastSeekAt = 0L
 
     init {
         scope.launch {
@@ -78,8 +67,8 @@ class ListenSyncEngine(
                 .distinctUntilChanged()
                 .collect { code -> if (code.isBlank()) stop() else start(code) }
         }
-        // 用户按了播放/暂停、或者播放器从「想放」变成「不放了」：立刻同步一轮，
-        // 别干等 5 秒——那 5 秒里房间还挂着旧状态，另一端就会被拽回去。
+        // 房主按了播放/暂停：立刻同步一轮，别干等周期。成员这个值会被 adopt 改来改去，
+        // 也会触发一轮（正好用来确认对齐结果，代价只是一次 poke）。
         scope.launch {
             playback.state
                 .map { it.playWhenReady }
@@ -88,13 +77,7 @@ class ListenSyncEngine(
         }
     }
 
-    fun setFollow(roomCode: String, enabled: Boolean) {
-        _follow.value = enabled
-        prefs.edit().putBoolean(key(roomCode), enabled).apply()
-        if (enabled) pokeNow()
-    }
-
-    /** 「加入当前歌」：本地直接播房间正在放的这首（不推服务端，别把全房进度清零）。 */
+    /** 「加入当前歌」：本地直接对齐到房间正在放的地方（不推服务端，别把全房进度清零）。 */
     fun joinCurrent() {
         val room = accounts.listenRoom.value ?: return
         // 播放器（MediaController）有线程断言：必须在主线程调，网络自己会切到 IO
@@ -103,24 +86,28 @@ class ListenSyncEngine(
 
     fun pokeNow() {
         poke.tryEmit(Unit)
+        fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
     }
-
-    private fun key(code: String) = "follow_$code"
 
     private fun start(code: String) {
         if (job?.isActive == true && runningCode == code) return
         job?.cancel()
         runningCode = code
-        _follow.value = prefs.getBoolean(key(code), true)
-        lastAdoptKey = null
+        lastSyncKey = null
         lastPushAt = 0L
-        lastPushedSame = null
+        lastPushedKey = null
         lastPushedPlaying = null
         lastAutoAdvanceAt = 0L
+        lastAdoptKey = null
+        lastAdoptAt = 0L
+        lastSeekAt = 0L
+        fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
         job = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 runCatching { tick(code) }
-                withTimeoutOrNull(POLL_MS) { poke.first() }
+                val now = System.currentTimeMillis()
+                val wait = if (now < fastUntil) FAST_POLL_MS else POLL_MS
+                withTimeoutOrNull(wait) { poke.first() }
             }
         }
     }
@@ -129,25 +116,37 @@ class ListenSyncEngine(
         job?.cancel()
         job = null
         runningCode = null
-        lastAdoptKey = null
+        lastSyncKey = null
     }
 
     private suspend fun tick(code: String) {
         val room = accounts.listenState(code).getOrNull()?.room ?: return
-        val target = room.currentSong ?: return
-        // 房主的本地队列真的放完了（歌是后来加的，本地窗口里没有）→ 往下走一步
-        if (isHost(room) && room.playing && advanceIfLocalRanOut(room)) return
-        // 房主开了强制跟听，成员的本地开关视为开
-        val effectiveFollow = _follow.value || room.forceFollow
-        val changed = if (effectiveFollow) adopt(room) else false
-        if (!changed) push(code, room)
+        room.currentSong ?: return
+        // 房间的歌/队列下标变了 → 开一段快轮询窗口，让「切歌」这一下尽快传导到全房
+        if (room.syncKey != lastSyncKey) {
+            lastSyncKey = room.syncKey
+            fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
+        }
+        if (isHost(room)) {
+            // 房主冷启动（本地播放器空着，比如刚重启 App）先对齐一次，之后房主就是权威
+            if (playback.state.value.currentSong == null) {
+                adopt(room, force = true)
+                return
+            }
+            // 房主的本地队列真的放完了（歌是后来加的，本地窗口里没有）→ 替房间往下走一步
+            if (room.playing && advanceIfLocalRanOut(room)) return
+            push(code, room)
+            return
+        }
+        // 成员：无条件跟随房主，对齐过东西的这一轮不再上行
+        if (!adopt(room)) push(code, room)
     }
 
     /**
      * 房主：本地播放器已经停在队列末尾，而房间里还有下一首 —— 这时才替房间往下走一步。
      *
-     * 这里刻意只认「播放器真的放完了」（STATE_ENDED / 位置到真实时长），
-     * 不拿服务端外推的进度去猜：元数据时长常常比真实音频短，一猜就会「歌还没唱完就跳/停」。
+     * 这里刻意只认「播放器真的放完了」（位置到真实时长），不拿服务端外推的进度去猜：
+     * 元数据时长常常比真实音频短，一猜就会「歌还没唱完就跳/停」。
      */
     private suspend fun advanceIfLocalRanOut(room: ListenRoom): Boolean {
         val state = playback.state.value
@@ -159,52 +158,60 @@ class ListenSyncEngine(
         if (now - lastAutoAdvanceAt < AUTO_ADVANCE_GAP_MS) return true
         lastAutoAdvanceAt = now
         runCatching { accounts.listenSkip(room.code, next) }
+        fastUntil = now + FAST_WINDOW_MS
         return true
     }
 
     /**
-     * 把本地播放器对齐到房间：歌不同就整条切过去，歌相同只纠偏（>10 秒才 seek，避免细碎跳动）。
-     * 返回 true 表示这一轮真的动过播放器 —— 那这一轮就别再上行，等下一轮拿新状态再说。
+     * 把本地播放器对齐到房间：歌不同就整条切过去，歌相同只纠偏（>10 秒才 seek）。
+     * 返回 true 表示这一轮真的动过播放器。
      */
     private suspend fun adopt(room: ListenRoom, force: Boolean = false): Boolean {
         val target = room.currentSong ?: return false
-        val index = room.currentIndex
         val state = playback.state.value
         val local = state.currentSong
-        val duration = target.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val projected = room.projectedPositionMs().coerceIn(0L, duration)
+        val sameSong = local != null && local.key == target.key
+        val duration = target.durationMs.takeIf { it > 0L }
+        val projected = duration
+            ?.let { room.projectedPositionMs().coerceIn(0L, it) }
+            ?: room.projectedPositionMs().coerceAtLeast(0L)
         val host = isHost(room)
 
-        // 房间这首按外推已经放完了：等房主切下一首，别把本地拽回「已经唱完的那首」，
-        // 否则本地唱完→被拽回→又唱完，来回就是歌在乱跳。
-        if (room.playing && target.durationMs > 0 && local?.key == target.key &&
-            projected >= target.durationMs - END_EPSILON_MS
-        ) {
-            return false
-        }
-
-        if (local?.key != target.key) {
+        if (!sameSong) {
+            // 房间这首已经唱到尾了：本地多半已经自然接到下一首，别把它拽回来又跳一次，
+            // 等房主往前一步（最多一个周期）就对齐了。
+            if (room.playing && duration != null && projected >= duration - TAIL_MS &&
+                local != null && room.queue.any { it.key == local.key }
+            ) {
+                return false
+            }
             val now = System.currentTimeMillis()
-            if (!force && lastAdoptKey == target.key && now - lastAdoptAt < RETRY_BACKOFF_MS) return false
+            // 同一个目标刚切过又没成（比如地址还没签出来）：短暂退避，别每轮都重启播放器
+            if (!force && lastAdoptKey == target.key && now - lastAdoptAt < ADOPT_RETRY_MS) return false
             lastAdoptKey = target.key
             lastAdoptAt = now
+            lastSeekAt = now
             // 整条房间队列都交给播放器：唱完自然接下一首，房主那份会同步给全房
-            playback.playContext(room.queue.ifEmpty { listOf(target) }, index)
+            playback.playContext(room.queue.ifEmpty { listOf(target) }, room.currentIndex.coerceAtLeast(0))
             delay(SEEK_SETTLE_MS)
             runCatching { playback.seekTo(projected) }
+            // playContext 一定会 play()：房间是暂停态就按回去，别让成员自己先放起来
+            if (!room.playing) runCatching { playback.togglePlayPause() }
             return true
         }
 
-        // 同一首已经放到末尾（成员单曲队列会停在这），别再用「播放态不一致」把它从 0 重开
+        // 同一首已经放到末尾（成员跟着队列自然会停在这），等房主切歌，别从 0 重开
         if (room.playing && atQueueEnd(state)) return false
 
         var changed = false
-        if (abs(state.positionMs - projected) > DRIFT_MS) {
+        val now = System.currentTimeMillis()
+        if (!host && abs(state.positionMs - projected) > DRIFT_MS && now - lastSeekAt > SEEK_GAP_MS) {
+            lastSeekAt = now
             runCatching { playback.seekTo(projected) }
             changed = true
         }
-        // 播放态：房主是权威，引擎绝不替他按暂停/播放（他按什么就推什么）；
-        // 成员才跟房间。比较用 playWhenReady 而不是 isPlaying —— 缓冲不等于暂停。
+        // 播放态：房主是权威，引擎绝不替他按暂停/播放；成员才跟房间。
+        // 比较用 playWhenReady 而不是 isPlaying —— 缓冲不等于暂停。
         if (!host && room.playing != state.playWhenReady) {
             playback.togglePlayPause()
             changed = true
@@ -221,37 +228,29 @@ class ListenSyncEngine(
             state.positionMs >= state.durationMs - END_EPSILON_MS
 
     /**
-     * 上行：只有房主能改房间的歌；成员只在「本地正在放的就是房间这首」时上报进度和播放态。
+     * 上行：只有房主（或老房间里的控制者）能改房间状态。
+     *
+     * 带的永远是「本地正在放的这首」：服务端同一首只更新进度，换歌才折算成切歌，
+     * 所以房主自然播到下一首、手动点下一首，走的是同一条路。
      * 播放态一律按**意图**报（playWhenReady）：缓冲、切歌的瞬间 isPlaying 会短暂变 false，
      * 照它报就会让全房跟着「莫名暂停」。
      */
     private suspend fun push(code: String, room: ListenRoom) {
+        val me = accounts.session.value?.id ?: return
+        val controller = room.controllerUid.ifBlank { room.hostUid }
+        if (controller.isNotBlank() && me != controller) return
         val state = playback.state.value
         val local = state.currentSong ?: return
-        val roomSong = room.currentSong
-        val same = roomSong != null && roomSong.key == local.key
-        if (!same) {
-            val host = isHost(room)
-            if (!host || room.queue.none { it.key == local.key }) return
-        }
         val playing = state.playWhenReady && !atQueueEnd(state)
         val now = System.currentTimeMillis()
         // 播放态/曲目变了就别干等 2.5 秒（用户刚按了播放，房间该马上亮起来）；
         // 但也不能无限刷，留 600ms 地板。
-        val changed = lastPushedSame != same || lastPushedPlaying != playing
+        val changed = lastPushedKey != local.key || lastPushedPlaying != playing
         if (now - lastPushAt < (if (changed) PUSH_MIN_GAP_MS else PUSH_GAP_MS)) return
         lastPushAt = now
-        lastPushedSame = same
+        lastPushedKey = local.key
         lastPushedPlaying = playing
-        runCatching {
-            accounts.listenPush(
-                code = code,
-                // 同一首只同步进度/播放态；换歌只有房主会走到这里
-                song = if (same) null else local,
-                positionMs = state.positionMs,
-                playing = playing,
-            )
-        }
+        runCatching { accounts.listenPush(code, local, state.positionMs, playing) }
     }
 
     private fun isHost(room: ListenRoom): Boolean {
@@ -262,13 +261,24 @@ class ListenSyncEngine(
     }
 
     private companion object {
-        const val POLL_MS = 5_000L
+        /** 常态轮询间隔。 */
+        const val POLL_MS = 4_000L
+        /** 刚看到状态变化 / 自己刚操作完时的快轮询间隔。 */
+        const val FAST_POLL_MS = 1_200L
+        /** 快轮询持续多久。 */
+        const val FAST_WINDOW_MS = 8_000L
+        /** 进度差在这个范围内算同步，不 seek。 */
         const val DRIFT_MS = 10_000L
+        /** 房间这首离结尾不到这个距离时不做「往回拽」。 */
+        const val TAIL_MS = 5_000L
         const val END_EPSILON_MS = 700L
-        const val SEEK_SETTLE_MS = 220L
+        const val SEEK_SETTLE_MS = 200L
+        /** 连续纠偏的最短间隔，避免 seek 打摆子。 */
+        const val SEEK_GAP_MS = 3_000L
         const val PUSH_GAP_MS = 2_500L
         const val PUSH_MIN_GAP_MS = 600L
-        const val RETRY_BACKOFF_MS = 20_000L
+        /** 同一次切歌失败后的重试间隔。 */
+        const val ADOPT_RETRY_MS = 3_000L
         const val AUTO_ADVANCE_GAP_MS = 12_000L
     }
 }

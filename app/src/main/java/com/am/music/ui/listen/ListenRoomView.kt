@@ -40,9 +40,9 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,8 +85,6 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 internal fun RoomView(
     container: AppContainer,
     room: ListenRoom,
-    follow: Boolean,
-    onFollowChange: (Boolean) -> Unit,
     message: String?,
     onMessage: (String?) -> Unit,
     onLeave: () -> Unit,
@@ -339,30 +337,39 @@ internal fun RoomView(
                                     } else {
                                         container.listenSync.joinCurrent()
                                     }
-                                } else if (playingRoomSong && playback.isPlaying) {
-                                    // 成员的暂停 = 我先不跟了：本地停住，跟听自动关掉。
-                                    // 否则下一轮跟听纠正会把它拉回「播放中」，看起来就是状态在乱切。
-                                    container.listenSync.setFollow(room.code, false)
-                                    container.playbackManager.togglePlayPause()
-                                    onMessage("已暂停，跟听已关闭；再点播放重新跟上")
                                 } else {
-                                    // 成员「加入当前歌」只动本地：以前推 listen-skip 会把全房进度清零
-                                    container.listenSync.setFollow(room.code, true)
+                                    // 成员：播放权在房主，这个键只做「立刻对齐到房主进度」，
+                                    // 不提供暂停——暂停会让本地脱离房间，正是「切歌不跟」的老毛病
                                     container.listenSync.joinCurrent()
+                                    onMessage("已对齐房主进度")
                                 }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (playingRoomSong && playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (playingRoomSong && playback.isPlaying) "暂停" else "播放",
-                            tint = if (playingRoomSong) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(26.dp),
-                        )
+                        if (isHost) {
+                            Icon(
+                                imageVector = if (playingRoomSong && playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (playingRoomSong && playback.isPlaying) "暂停" else "播放",
+                                tint = if (playingRoomSong) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(26.dp),
+                            )
+                        } else {
+                            // 成员看到的是「对齐」而不是「播放/暂停」：按钮不会骗人
+                            Icon(
+                                imageVector = Icons.Default.Sync,
+                                contentDescription = "对齐房主进度",
+                                tint = if (playingRoomSong) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                     if (isHost) {
                         Spacer(Modifier.width(24.dp))
@@ -409,43 +416,27 @@ internal fun RoomView(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            // 0.7.33 强制跟听：房主多一个「强制」开关；成员的跟听被锁死在开
-            val forced = room.forceFollow
-            val followShown = follow || forced
+            // 0.7.76：跟听不再是开关——所有人都跟房主（进度差 10 秒内算同步），
+            // 这里只留一个状态标，不再有「强制/不强制」两套口径。
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (forced) "强制跟听" else "跟听",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (followShown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    imageVector = Icons.Default.Sync,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
                 )
-                if (isHost) {
-                    Switch(
-                        checked = forced,
-                        onCheckedChange = { force ->
-                            // 开关先动，接口在后台跑；失败再拨回来
-                            container.accountManager.optimisticForceFollow(room.code, force)
-                            scope.launch {
-                                runCatching { container.accountManager.listenForceFollow(room.code, force) }
-                                    .onFailure {
-                                        container.accountManager.optimisticForceFollow(room.code, !force)
-                                        onMessage("切换失败，稍后再试")
-                                    }
-                            }
-                        },
-                    )
-                } else {
-                    Switch(
-                        checked = followShown,
-                        onCheckedChange = { if (forced) onMessage("房主已开启强制跟听") else onFollowChange(it) },
-                        enabled = !forced,
-                    )
-                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (isHost) "全场跟你" else "跟随房主",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
         LazyRow(

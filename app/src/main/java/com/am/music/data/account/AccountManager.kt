@@ -271,10 +271,10 @@ class AccountManager(
         api.listenSkip(it, code, index).also { room -> _listenRoom.value = room }
     }
 
-    /** 0.7.33：房主切换「强制跟听」。 */
-    suspend fun listenForceFollow(code: String, force: Boolean): Result<ListenRoom> = guarded {
-        api.listenForceFollow(it, code, force).also { room -> _listenRoom.value = room }
-    }
+    /**
+     * 0.7.76：跟听不再有开关，全房统一跟房主。旧客户端仍会调 listen-forcefollow，
+     * 服务端接受但不再改任何状态；新客户端不再调用它。
+     */
 
     /**
      * 邀请好友进房。
@@ -349,11 +349,6 @@ class AccountManager(
                 )
             }
         }
-    }
-
-    /** 强制跟听开关：房主的开关先动，接口在后台跑。 */
-    fun optimisticForceFollow(code: String, force: Boolean) {
-        patchListenRoom(code) { it.copy(forceFollow = force) }
     }
 
     // ── 社交 / 成就（0.7.35） ──────────────────────────────

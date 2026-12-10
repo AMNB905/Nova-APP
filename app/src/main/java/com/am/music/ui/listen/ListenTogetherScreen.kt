@@ -72,8 +72,7 @@ fun ListenTogetherScreen(
     var joinCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    // 跟听开关放在进程级同步内核里（按房间码持久化），进页不再被重置成开
-    val follow by container.listenSync.follow.collectAsState()
+    // 跟听在 0.7.76 起不是开关：房内所有人无条件跟随房主，进度 10 秒内算同步
     var showInvite by remember { mutableStateOf(false) }
     var showAddSong by remember { mutableStateOf(false) }
     var showChat by remember { mutableStateOf(false) }
@@ -162,8 +161,6 @@ fun ListenTogetherScreen(
         RoomView(
             container = container,
             room = current,
-            follow = follow,
-            onFollowChange = { container.listenSync.setFollow(current.code, it) },
             message = message,
             onMessage = { message = it },
             onLeave = {

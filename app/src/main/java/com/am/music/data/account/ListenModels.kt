@@ -1,5 +1,6 @@
 package com.am.music.data.account
 
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,8 +18,12 @@ data class ListenRoom(
     val playing: Boolean,
     val pushedAtMs: Long,
     val revision: Int,
-    /** 0.7.33：房主开启的强制跟听；成员本地 follow 被锁定为 true。 */
-    val forceFollow: Boolean = false,
+    /** 0.7.76：服务端响应时刻（服务端时钟）。有了它就不用拿本机时钟去减服务端时间戳。 */
+    val serverNowMs: Long = 0L,
+    /** 0.7.76：这份快照在本机拿到的时刻，用 elapsedRealtime（不受改系统时间、时区影响）。 */
+    val fetchedElapsedMs: Long = SystemClock.elapsedRealtime(),
+    /** 0.7.76：当前给房间报进度的账号（服务端只认它；空 = 房主）。 */
+    val controllerUid: String = "",
     /** 0.7.35：房内聊天（最近 60 条，时间升序）。 */
     val chat: List<RoomChatMessage> = emptyList(),
     val chatSeq: Int = 0,
@@ -45,11 +50,29 @@ data class ListenRoom(
         val song = queue.getOrNull(index) ?: return ""
         return song.id + "|" + (song.platform?.key ?: "local")
     }
-    /** 按服务端锚点外推当前播放位置：pushedAtMs 之后每过 1 秒，进度 +1 秒。 */
-    fun projectedPositionMs(): Long {
+    /**
+     * 按服务端锚点外推当前播放位置。
+     *
+     * 0.7.76 之前是 `positionMs + (本机 now - 服务端 pushedAtMs)`——两台手机的时钟差几十秒，
+     * 外推出来的进度就整体偏几十秒，跟听立刻开始「跳进度 / 反复 seek」。
+     * 现在只用两段本机相对时间：快照时刻已经过去多久（服务端时间算差）+ 拿到快照后又过了多久
+     * （本机 elapsedRealtime 算差），跟两端的墙上时钟都没有关系。
+     */
+    fun projectedPositionMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
         if (!playing || pushedAtMs <= 0L) return positionMs
-        return positionMs + (System.currentTimeMillis() - pushedAtMs).coerceAtLeast(0L)
+        val ageAtFetch = if (serverNowMs > 0L) {
+            (serverNowMs - pushedAtMs).coerceAtLeast(0L)
+        } else {
+            // 老服务端没给 serverNowMs：退回墙上时钟差（有时钟偏差，但不会崩）
+            (System.currentTimeMillis() - pushedAtMs).coerceAtLeast(0L)
+        }
+        val sinceFetch = (nowElapsedMs - fetchedElapsedMs).coerceAtLeast(0L)
+        return positionMs + ageAtFetch + sinceFetch
     }
+
+    /** 一次「换歌」的唯一标识：同一首歌在队列里出现两次也要能分辨。 */
+    val syncKey: String
+        get() = "$code#${currentIndex}#${currentSong?.key.orEmpty()}"
 
     companion object {
         fun fromJson(o: JSONObject): ListenRoom {
@@ -80,7 +103,8 @@ data class ListenRoom(
                 playing = o.optBoolean("playing"),
                 pushedAtMs = o.optLong("pushedAtMs"),
                 revision = o.optInt("revision"),
-                forceFollow = o.optBoolean("forceFollow"),
+                serverNowMs = o.optLong("serverNowMs"),
+                controllerUid = o.optString("controllerUid"),
                 chat = buildList {
                     o.optJSONArray("chat")?.let { arr ->
                         for (i in 0 until arr.length()) {
