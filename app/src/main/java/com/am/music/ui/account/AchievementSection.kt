@@ -44,25 +44,35 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * 账户页「听歌成就」区（0.7.35）。
+ * 「听歌成就」区：自己的主页和别人的主页共用一套版式（0.7.79 合并）。
  *
- * 数据来自账户服务的 profile-stats（读 history v2 的 totals/index 分片，老账户直接生效）：
- * 总览三数字 → 徽章墙 → 常听歌手 → 最近常听（可点播）→ 公开开关。
- * 视觉沿用账户页口径：无卡片、0.5dp 分隔线、不加阴影。
+ * 自己的：数据来自 profile-stats（本地快照先上屏，云端回来替换），带公开开关；
+ * 别人的：数据由主页把 profile-stats-public 的结果传进来（external），只读不带开关。
+ * 版式：总览三数字 → 徽章墙 → 常听歌手 → 最近常听（可点播）。
  */
 @Composable
 fun AchievementSection(
     container: AppContainer,
     modifier: Modifier = Modifier,
     refreshKey: Int = 0,
+    external: UserStats? = null,
+    showVisibilitySwitch: Boolean = true,
+    showOverview: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
-    var stats by remember { mutableStateOf<UserStats?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var visible by remember { mutableStateOf(true) }
+    var stats by remember { mutableStateOf<UserStats?>(external) }
+    var loading by remember { mutableStateOf(external == null) }
+    var visible by remember { mutableStateOf(external?.historyPublic ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(refreshKey) {
+    // 他人主页：数据由外面统一拉，这里不再重复请求
+    LaunchedEffect(refreshKey, external) {
+        if (external != null) {
+            stats = external
+            visible = external.historyPublic
+            loading = false
+            return@LaunchedEffect
+        }
         // 0.7.45：本地快照先上屏（收藏/歌单数取本地库，秒开），云端回来再整块替换。
         // 以前这里无条件 loading=true 等网络，弱网下整块「正在统计…」，用户以为坏了。
         if (stats == null) {
@@ -114,14 +124,15 @@ fun AchievementSection(
             return@Column
         }
 
-        // 总览：播放次数 / 累计时长 / 听过歌曲
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            BigStat("播放", current.listen?.playCount?.toString() ?: "—", "次")
-            BigStat("累计", formatDuration(current.listen?.listenSec ?: 0L), "")
-            BigStat("听过", current.listen?.totalSongs?.toString() ?: "—", "首")
+        // 总览：播放次数 / 累计时长 / 听过歌曲（主页统计行已有这些数字时不再重复）
+        if (showOverview) {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                BigStat("播放", current.listen?.playCount?.toString() ?: "—", "次")
+                BigStat("累计", formatDuration(current.listen?.listenSec ?: 0L), "")
+                BigStat("听过", current.listen?.totalSongs?.toString() ?: "—", "首")
+            }
+            Spacer(Modifier.height(14.dp))
         }
-
-        Spacer(Modifier.height(14.dp))
 
         // 徽章墙：4 列，未解锁半透明
         val rows = current.badges.chunked(4)
@@ -246,6 +257,8 @@ fun AchievementSection(
                 }
             }
         }
+
+        if (!showVisibilitySwitch) return@Column
 
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))

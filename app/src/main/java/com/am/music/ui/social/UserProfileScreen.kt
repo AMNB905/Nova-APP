@@ -67,6 +67,7 @@ import com.am.music.data.account.withAccountIdentity
 import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
 import com.am.music.ui.account.AccountSection
+import com.am.music.ui.account.AchievementSection
 import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
@@ -391,66 +392,29 @@ fun UserProfileScreen(
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             Spacer(Modifier.height(12.dp))
 
-            // 徽章
+            // 听歌成就：自己的走完整版（本地快照 + 公开开关），别人的用公开数据只读
             val st = stats
-            if (st == null || !st.historyPublic || st.listen == null) {
+            if (isSelf) {
+                AchievementSection(container = container, showOverview = false)
+            } else if (st == null) {
+                Text(
+                    text = "正在加载听歌成就…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (!st.historyPublic || st.listen == null) {
                 Text(
                     text = "对方未公开听歌成就",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Text(
-                    text = "听歌成就  ·  已解锁 ${st.unlockedCount}/${st.badges.size}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                AchievementSection(
+                    container = container,
+                    external = st,
+                    showVisibilitySwitch = false,
+                    showOverview = false,
                 )
-                Spacer(Modifier.height(8.dp))
-                for (row in st.badges.chunked(4)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (badge in row) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(Radius.Card))
-                                    .background(
-                                        if (badge.unlocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
-                                    )
-                                    .padding(vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(text = badge.emoji, fontSize = 20.sp)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = badge.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (badge.unlocked) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                )
-                            }
-                        }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (st.topArtists.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "常听歌手",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = st.topArtists.take(3).joinToString(" · ") { it.artist },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
             }
 
             // 公开歌单

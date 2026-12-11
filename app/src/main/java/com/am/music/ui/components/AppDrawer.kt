@@ -116,12 +116,10 @@ fun AppDrawerContent(
 
             Spacer(Modifier.height(6.dp))
 
+            // 0.7.79：账户入口就是对外展示的个人主页，已登录也不再另开一份 profile 页
             AccountDrawerRow(
                 user = user,
-                onClick = {
-                    val name = user?.username
-                    if (name != null) onOpenProfile(name) else onNavigate(Screen.Account)
-                },
+                onClick = { onNavigate(Screen.Account) },
             )
 
             DividerLine()

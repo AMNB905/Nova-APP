@@ -12,7 +12,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -128,13 +130,30 @@ fun AppNavGraph(
                 onOpenLyricsCache = { navController.navigate(Screen.LyricsCache.route) },
             )
         }
+        // 账户入口＝对外展示的那个主页：已登录直接进自己的主页，
+        // 未登录才落在这层登录/注册表单，登录成功后原地换成主页（不再有第二套「账户页」）。
         composable(Screen.Account.route) {
-            AccountScreen(
-                container = container,
-                onBack = { navController.popBackStack() },
-                onOpenProfile = { username -> navController.navigate(Screen.UserProfile.routeFor(username)) },
-                onOpenMessages = { navController.navigate(Screen.Messages.route) },
-            )
+            val self by container.accountManager.session.collectAsStateWithLifecycle()
+            val me = self
+            if (me != null) {
+                UserProfileScreen(
+                    container = container,
+                    username = me.username,
+                    onBack = { navController.popBackStack() },
+                    onOpenChat = { navController.navigate(Screen.Chat.routeFor(it)) },
+                )
+            } else {
+                AccountScreen(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onLoggedIn = { username ->
+                        navController.navigate(Screen.UserProfile.routeFor(username)) {
+                            popUpTo(Screen.Account.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
         }
         composable(Screen.Friends.route) {
             FriendsScreen(
