@@ -1,5 +1,4 @@
 package com.am.music.ui.social
-import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,14 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.PublicHistoryItem
@@ -72,16 +68,22 @@ import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Layout
 import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * 他人主页（0.7.35）。
+ * 个人主页（0.7.80 版式重做）。
  *
- * 数据全部来自账户服务的老数据：public-profile（banner / 统计 / 公开歌单 / 访客）+
+ * 同一个页面既是「我的账户」，也是别人看到的「对外主页」，所以版式只有一套：
+ * 封面 → 头像与名字（压在封面上）→ 简介 → 正在听 → 统计条 → 社交按钮 →
+ * 听歌成就 → 公开歌单 → 最近在听 → 最近访客 → 加入时间；自己看时底部接账户设置。
+ *
+ * 数据全部来自账户服务：public-profile（封面 / 统计 / 公开歌单 / 访客）+
  * profile-stats-public（徽章 / 常听）+ history-public（最近在听，受对方开关约束）。
  * 进页即记一次访客（visit），已登录可点赞 / 加好友 / 发私聊。
  */
@@ -151,75 +153,28 @@ fun UserProfileScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        // 顶部条：悬浮在 banner 上（有 banner 时白字）
-        val hasBanner = (profile?.banner ?: "").isNotBlank()
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (hasBanner) {
-                FadingImage(
-                    model = profile!!.banner,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp),
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.15f),
-                                0.55f to Color.Black.copy(alpha = 0.25f),
-                                1f to MaterialTheme.colorScheme.background,
-                            ),
-                        ),
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                    MaterialTheme.colorScheme.background,
-                                ),
-                            ),
-                        ),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, end = 16.dp, top = statusBarTopPadding() + 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MotionIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        tint = if (hasBanner) Color.White else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            }
-        }
-
         val p = profile
         // 备注优先（和好友页同一份本地备注），头像首字母也跟着用
         val shownName = aliases.nameOf(p?.id.orEmpty(), p?.displayName.orEmpty(), username)
+
+        ProfileHeader(
+            profile = p,
+            shownName = shownName,
+            avatar = p?.let { container.avatarCache.localFile(it.id) ?: it.avatar },
+            onBack = onBack,
+        )
+
         if (p == null) {
             Text(
                 text = if (loading) "正在加载主页…" else (message ?: "找不到这个用户"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = Layout.Gutter, vertical = 20.dp),
             )
             return@Column
         }
 
         // 主页浮现：数据落位后整块从下方 40px 轻推上来并淡入，与导航转场同一手感。
-        // remember(p.username)：切到另一个人的主页时重新播一次。
         // 本地快照直接铺满时不播「浮现」，首帧就是最终样式（秒开）。
         val appear = remember(p.username) { Animatable(if (initialProfile != null) 1f else 0f) }
         LaunchedEffect(appear) {
@@ -230,64 +185,51 @@ fun UserProfileScreen(
 
         Column(
             Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = Layout.Gutter)
                 .graphicsLayer {
                     alpha = appear.value
                     translationY = (1f - appear.value) * 40.dp.toPx()
                 },
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Avatar(container.avatarCache.localFile(p.id) ?: p.avatar, shownName, 72.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = shownName,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "@${p.username}" + if (p.online) "  ·  在线" else "  ·  " + formatLastSeen(p.lastActiveAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
+            // 简介
             if (p.bio.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
                 Text(
                     text = p.bio,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 )
             }
 
             // 正在听
             val nowPlaying = p.statusSong
             if (nowPlaying != null) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(Radius.Card))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f))
-                        .padding(10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (nowPlaying.coverUrl != null) {
                         FadingImage(
                             model = nowPlaying.coverUrl,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(Radius.Thumb)),
                         )
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "正在听  ${nowPlaying.title}",
+                            text = "正在听",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = nowPlaying.title,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -298,77 +240,94 @@ fun UserProfileScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-
-            // 统计：播放 / 时长 / 歌曲 / 好友 / 访客 / 赞
+            // 统计条
+            Spacer(Modifier.height(18.dp))
             val listen = stats?.listen
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                MiniStat("播放", listen?.playCount?.toString() ?: p.listenPlayCount.toString())
-                MiniStat("时长", formatHours(listen?.listenSec ?: p.listenSec))
-                MiniStat("歌曲", listen?.totalSongs?.toString() ?: p.listenSongs.toString())
-                MiniStat("好友", (stats?.counts?.friendsCount ?: p.friendsCount).toString())
-                MiniStat("访客", (stats?.counts?.visits ?: p.visitsCount).toString())
-                MiniStat("赞", likeCount.toString())
-            }
+            ProfileStatStrip(
+                items = listOf(
+                    "播放" to (listen?.playCount?.toString() ?: p.listenPlayCount.toString()),
+                    "时长" to formatHours(listen?.listenSec ?: p.listenSec),
+                    "歌曲" to (listen?.totalSongs?.toString() ?: p.listenSongs.toString()),
+                    "好友" to (stats?.counts?.friendsCount ?: p.friendsCount).toString(),
+                    "访客" to (stats?.counts?.visits ?: p.visitsCount).toString(),
+                    "赞" to likeCount.toString(),
+                ),
+            )
 
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 自己的主页没有「加好友」这回事，社交按钮一律不铺
-                if (!isSelf && friendStatus == "friends") {
-                    FilledTonalButton(onClick = { onOpenChat(p.username) }) { Text("发消息") }
-                } else if (!isSelf && friendStatus == "pending_out") {
-                    FilledTonalButton(onClick = {}, enabled = false) { Text("已申请") }
-                } else if (!isSelf) {
-                    Button(
+            // 社交按钮：自己的主页没有「加好友」这回事
+            if (!isSelf) {
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (friendStatus) {
+                        "friends" -> FilledTonalButton(
+                            onClick = { onOpenChat(p.username) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("发消息") }
+
+                        "pending_out" -> FilledTonalButton(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("已申请") }
+
+                        else -> Button(
+                            onClick = {
+                                if (!loggedIn) { message = "登录后才能加好友"; return@Button }
+                                // 先亮成「已申请」再打接口：请求成功才变状态会让人觉得没点上
+                                val previous = friendStatus
+                                friendStatus = "pending_out"
+                                scope.launch {
+                                    container.accountManager.requestFriend(p.username)
+                                        .onSuccess { friendStatus = it; message = if (it == "friends") "已互为好友" else "好友申请已发送" }
+                                        .onFailure {
+                                            friendStatus = previous
+                                            message = (it as? AccountException)?.message ?: "操作失败"
+                                        }
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(if (busy) "处理中…" else "加好友") }
+                    }
+
+                    FilledTonalButton(
                         onClick = {
-                            if (!loggedIn) { message = "登录后才能加好友"; return@Button }
-                            // 先亮成「已申请」再打接口：请求成功才变状态会让人觉得没点上
-                            val previous = friendStatus
-                            friendStatus = "pending_out"
+                            if (!loggedIn) { message = "登录后才能点赞"; return@FilledTonalButton }
+                            // 点赞先翻面：图标和数字立刻动，失败再退回去
+                            val previousLiked = liked
+                            val previousCount = likeCount
+                            liked = !previousLiked
+                            likeCount = (previousCount + if (previousLiked) -1 else 1).coerceAtLeast(0)
                             scope.launch {
-                                container.accountManager.requestFriend(p.username)
-                                    .onSuccess { friendStatus = it; message = if (it == "friends") "已互为好友" else "好友申请已发送" }
+                                container.accountManager.likeProfile(p.username)
+                                    .onSuccess { (nowLiked, total) -> liked = nowLiked; likeCount = total }
                                     .onFailure {
-                                        friendStatus = previous
+                                        liked = previousLiked
+                                        likeCount = previousCount
                                         message = (it as? AccountException)?.message ?: "操作失败"
                                     }
                             }
                         },
-                        enabled = !busy,
-                    ) { Text(if (busy) "处理中…" else "加好友") }
-                }
-                FilledTonalButton(
-                    onClick = {
-                        if (!loggedIn) { message = "登录后才能点赞"; return@FilledTonalButton }
-                        // 点赞同样先翻面：图标和数字立刻动，失败再退回去
-                        val previousLiked = liked
-                        val previousCount = likeCount
-                        liked = !previousLiked
-                        likeCount = (previousCount + if (previousLiked) -1 else 1).coerceAtLeast(0)
-                        scope.launch {
-                            container.accountManager.likeProfile(p.username)
-                                .onSuccess { (nowLiked, total) -> liked = nowLiked; likeCount = total }
-                                .onFailure {
-                                    liked = previousLiked
-                                    likeCount = previousCount
-                                    message = (it as? AccountException)?.message ?: "操作失败"
-                                }
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (liked) "已赞" else "点赞")
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (liked) "已赞 $likeCount" else "点赞 $likeCount")
+                    }
                 }
             }
 
@@ -380,7 +339,7 @@ fun UserProfileScreen(
                 exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Top) +
                     fadeOut(tween(Motion.FAST)),
             ) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = message.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
@@ -388,26 +347,27 @@ fun UserProfileScreen(
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-            Spacer(Modifier.height(12.dp))
-
             // 听歌成就：自己的走完整版（本地快照 + 公开开关），别人的用公开数据只读
+            Spacer(Modifier.height(ProfileSpace.Section))
             val st = stats
             if (isSelf) {
                 AchievementSection(container = container, showOverview = false)
             } else if (st == null) {
-                Text(
-                    text = "正在加载听歌成就…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ProfileSection(title = "听歌成就") {
+                    Text(
+                        text = "正在加载…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else if (!st.historyPublic || st.listen == null) {
-                Text(
-                    text = "对方未公开听歌成就",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ProfileSection(title = "听歌成就") {
+                    Text(
+                        text = "对方没有公开听歌成就",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 AchievementSection(
                     container = container,
@@ -419,199 +379,211 @@ fun UserProfileScreen(
 
             // 公开歌单
             if (p.publicPlaylists.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "公开歌单",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(6.dp))
-                p.publicPlaylists.take(6).forEach { list ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (list.cover.isNotBlank()) {
-                            FadingImage(
-                                model = list.cover,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(Radius.Card)),
+                Spacer(Modifier.height(ProfileSpace.Section))
+                ProfileSection(title = "公开歌单", trailing = "${p.publicPlaylists.size} 个") {
+                    ProfileCard {
+                        p.publicPlaylists.take(6).forEachIndexed { index, list ->
+                            if (index > 0) ProfileDivider()
+                            ProfileRow(
+                                title = list.name,
+                                cover = list.cover.takeIf { it.isNotBlank() },
+                                fallback = list.name,
+                                trailing = "${list.songCount} 首",
                             )
-                            Spacer(Modifier.width(10.dp))
                         }
-                        Text(
-                            text = list.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${list.songCount} 首",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
 
             // 最近在听（受对方开关约束）
             if (history.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "最近在听",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                val songs = history.mapNotNull { it.toPlayableSong() }
-                history.take(5).forEach { item ->
-                    val index = songs.indexOfFirst { it.id == item.id && it.platform?.key == item.source }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Radius.Card))
-                            .clickable(enabled = index >= 0) {
-                                if (index >= 0) container.playbackManager.playContext(songs, index)
-                            }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (item.cover.isNotBlank()) {
-                            FadingImage(
-                                model = item.cover,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(Radius.Thumb)),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = item.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                Spacer(Modifier.height(ProfileSpace.Section))
+                ProfileSection(title = "最近在听", trailing = "近 ${history.size} 首") {
+                    val songs = history.mapNotNull { it.toPlayableSong() }
+                    ProfileCard {
+                        history.take(5).forEachIndexed { index, item ->
+                            if (index > 0) ProfileDivider()
+                            val playIndex = songs.indexOfFirst { it.id == item.id && it.platform?.key == item.source }
+                            ProfileRow(
+                                title = item.name,
+                                subtitle = item.artist,
+                                cover = item.cover.takeIf { it.isNotBlank() },
+                                fallback = item.name,
+                                onClick = if (playIndex >= 0) ({ container.playbackManager.playContext(songs, playIndex) }) else null,
                             )
                         }
                     }
                 }
             }
 
-            // 访客墙
+            // 访客墙：叠起来的头像 + 总人数，比一排名字更省地方也不散
             if (p.visitors.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "最近访客",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    p.visitors.take(6).forEach { v ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(v.visitorAvatar, v.visitorName, 40.dp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = v.visitorName.take(4),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                Spacer(Modifier.height(ProfileSpace.Section))
+                ProfileSection(title = "最近访客", trailing = "${p.visitsCount} 次访问") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        p.visitors.take(6).forEachIndexed { index, v ->
+                            ProfileAvatar(
+                                model = v.visitorAvatar,
+                                name = v.visitorName,
+                                size = 36.dp,
+                                modifier = Modifier.padding(start = if (index == 0) 0.dp else (-9).dp),
                             )
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = p.visitors.take(3).joinToString("、") { it.visitorName } +
+                                if (p.visitors.size > 3) " 等" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(ProfileSpace.Section))
             Text(
                 text = "加入于 " + formatJoinDate(p.createdAt),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             )
         }
-        // 自己的主页＝账户页：底部直接给账户设置（云同步 / 资料编辑），不再有独立入口
+
+        // 自己的主页＝账户页：底部直接给账户设置（资料 / 云同步 / 退出），不再有独立入口
         if (isSelf) {
+            Spacer(Modifier.height(ProfileSpace.Section))
             HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = Layout.Gutter),
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outline,
             )
-            AccountSection(container = container)
+            Spacer(Modifier.height(ProfileSpace.Section))
+            AccountSection(container = container, modifier = Modifier.padding(horizontal = Layout.Gutter))
         }
 
         Spacer(Modifier.height(bottomBarInset() + 24.dp))
     }
 }
 
+/**
+ * 页头：封面 + 压在封面下沿的头像与名字。
+ *
+ * 头像下沿比封面低 36dp，名字与用户名贴在头像右侧、底对齐，
+ * 这样封面不是「贴一张图就完」，而是和身份块连成一体。
+ */
 @Composable
-private fun MiniStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+private fun ProfileHeader(
+    profile: PublicProfile?,
+    shownName: String,
+    avatar: Any?,
+    onBack: () -> Unit,
+) {
+    val bannerHeight = 186.dp
+    val avatarSize = 76.dp
+    val overlap = 36.dp
+    val hasBanner = (profile?.banner ?: "").isNotBlank()
 
-@Composable
-private fun Avatar(model: Any?, name: String, size: androidx.compose.ui.unit.Dp) {
-    val hasImage = when (model) {
-        is String -> model.isNotBlank()
-        is java.io.File -> model.exists()
-        null -> false
-        else -> true
-    }
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .height(bannerHeight + avatarSize - overlap),
     ) {
-        if (hasImage) {
-            AsyncImage(
-                // 本地头像文件直接上屏，不做淡入（等下载的观感就来自这里）
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(model)
-                    .crossfade(false)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+        // 封面：有图用图，没图用主题色渐隐，两种都收在同一个高度里
+        if (hasBanner) {
+            FadingImage(
+                model = profile!!.banner,
                 modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape),
+                    .fillMaxWidth()
+                    .height(bannerHeight),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(bannerHeight)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.10f),
+                            0.6f to Color.Black.copy(alpha = 0.18f),
+                            1f to MaterialTheme.colorScheme.background,
+                        ),
+                    ),
             )
         } else {
-            Text(
-                text = name.take(1).ifBlank { "?" },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(bannerHeight)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                MaterialTheme.colorScheme.background,
+                            ),
+                        ),
+                    ),
             )
+        }
+
+        // 返回：悬浮在封面上，有图时白字
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = statusBarTopPadding() + 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MotionIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = if (hasBanner) Color.White else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        // 身份块：头像带一圈和背景同色的描边，压在封面上不糊
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = Layout.Gutter, end = Layout.Gutter),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            // 头像压住封面：外圈留一道背景色的环，图片边界不会和封面糊在一起
+            Box(
+                modifier = Modifier
+                    .size(avatarSize)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(3.dp),
+            ) {
+                ProfileAvatar(
+                    model = avatar,
+                    name = shownName,
+                    size = avatarSize - 6.dp,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.padding(bottom = 4.dp)) {
+                Text(
+                    text = shownName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "@${profile?.username.orEmpty()}" +
+                        if (profile?.online == true) " · 在线" else " · " + formatLastSeen(profile?.lastActiveAt ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

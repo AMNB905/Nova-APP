@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,7 +48,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -60,6 +61,11 @@ import com.am.music.data.account.ProfileFields
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.social.ProfileCard
+import com.am.music.ui.social.ProfileDivider
+import com.am.music.ui.social.ProfileSection
+import com.am.music.ui.theme.Layout
+import com.am.music.ui.theme.Radius
 import kotlinx.coroutines.launch
 
 /**
@@ -117,7 +123,7 @@ fun AccountScreen(
                 modifier = Modifier.weight(1f),
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(24.dp))
 
         if (user == null) {
             AuthForm(
@@ -181,19 +187,19 @@ private fun AuthForm(
     message: String?,
     onSubmit: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 24.dp)) {
+    Column(Modifier.padding(horizontal = Layout.Gutter)) {
         Text(
             text = if (registerMode) "注册新账户" else "登录",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = if (registerMode) "注册成功后自动登录，歌单与收藏会同步到云端。" else "登录后歌单与收藏同步到云端，换设备不丢。",
-            style = MaterialTheme.typography.bodySmall,
+            text = if (registerMode) "注册后自动登录，歌单与收藏同步到云端。" else "登录后歌单与收藏同步到云端，换设备不丢。",
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
@@ -214,21 +220,27 @@ private fun AuthForm(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onSubmit,
+            enabled = !busy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
         ) {
-            TextButton(onClick = onToggleMode, enabled = !busy) {
-                Text(
-                    text = if (registerMode) "已有账户？去登录" else "没有账户？注册一个",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(onClick = onSubmit, enabled = !busy) {
-                Text(if (busy) "请稍候…" else if (registerMode) "注册" else "登录")
-            }
+            Text(if (busy) "请稍候…" else if (registerMode) "注册" else "登录")
+        }
+        Spacer(Modifier.height(4.dp))
+        TextButton(
+            onClick = onToggleMode,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = if (registerMode) "已有账户？去登录" else "没有账户？注册一个",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         // 回执条：成功与失败同一位置淡换，不跳版
         AnimatedContent(
@@ -240,8 +252,11 @@ private fun AuthForm(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
                 )
             }
         }
@@ -251,10 +266,10 @@ private fun AuthForm(
 // ── 我的主页底部：账户设置 ─────────────────────────────────
 
 /**
- * 「我的主页」底部的账户区。
+ * 「我的主页」底部的账户设置。
  *
  * 主页自己负责头像展示、统计、听歌成就；这里只放主页不该有的东西：
- * 换头像、改昵称/简介、云歌单同步、退出登录。
+ * 换头像、改昵称/简介、云歌单同步、退出登录。版式与主页同一条竖线、同一种卡片。
  */
 @Composable
 fun AccountSection(container: AppContainer, modifier: Modifier = Modifier) {
@@ -299,182 +314,194 @@ fun AccountSection(container: AppContainer, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.padding(horizontal = 24.dp)) {
-        // 头像：页头已经显示大图，这里只留一条可点的设置项
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clickable(enabled = !uploadingAvatar) {
-                        pickAvatar.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-            ) {
-                AvatarImage(
-                    model = container.avatarCache.localFile(user.id) ?: user.avatar,
-                    name = user.displayName,
-                    size = 44.dp,
-                )
-                Box(
+    Column(modifier) {
+        ProfileSection(title = "账户设置") {
+            // 头像
+            ProfileCard(contentPadding = 12.dp) {
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(Radius.Thumb))
+                        .clickable(enabled = !uploadingAvatar) {
+                            pickAvatar.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(46.dp)) {
+                        AvatarImage(
+                            model = container.avatarCache.localFile(user.id) ?: user.avatar,
+                            name = user.displayName,
+                            size = 46.dp,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (uploadingAvatar) "…" else "＋",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "头像",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (uploadingAvatar) "正在上传…" else "相册选一张，自动裁成方形",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "更换",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 资料
+            ProfileCard(contentPadding = 12.dp) {
+                EditableRow(
+                    label = "昵称",
+                    value = user.displayName,
+                    editing = editingNickname,
+                    onEditStart = { editingNickname = true; editDraft = user.displayName },
+                    onCancel = { editingNickname = false },
+                    draft = editDraft,
+                    onDraftChange = { editDraft = it },
+                    onSave = {
+                        val next = editDraft.trim()
+                        editingNickname = false
+                        // 先改本地会话（页头、侧边栏、各处名字立刻变），接口在后台跑
+                        container.accountManager.patchProfile(nickname = next)
+                        scope.launch {
+                            container.accountManager.updateProfile(ProfileFields(nickname = next))
+                                .onFailure {
+                                    container.accountManager.reloadProfile()
+                                    message = (it as? AccountException)?.message ?: "保存失败"
+                                }
+                        }
+                    },
+                )
+                ProfileDivider()
+                EditableRow(
+                    label = "简介",
+                    value = user.bio.ifBlank { "还没有简介" },
+                    editing = editingBio,
+                    onEditStart = { editingBio = true; editDraft = user.bio },
+                    onCancel = { editingBio = false },
+                    draft = editDraft,
+                    onDraftChange = { editDraft = it },
+                    onSave = {
+                        val next = editDraft.trim()
+                        editingBio = false
+                        container.accountManager.patchProfile(bio = next)
+                        scope.launch {
+                            container.accountManager.updateProfile(ProfileFields(bio = next))
+                                .onFailure {
+                                    container.accountManager.reloadProfile()
+                                    message = (it as? AccountException)?.message ?: "保存失败"
+                                }
+                        }
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 云同步
+            ProfileCard(contentPadding = 14.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "云歌单同步",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                syncState.syncing || syncingNow -> "正在同步…"
+                                syncState.lastError != null -> "上次同步失败：${syncState.lastError}"
+                                syncState.lastSyncAt == 0L -> "还没有同步过"
+                                else -> "上次同步：" + java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(syncState.lastSyncAt))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                syncingNow = true
+                                val result = container.accountManager.syncNow()
+                                syncingNow = false
+                                message = result.fold(
+                                    onSuccess = { "同步完成" },
+                                    onFailure = { (it as? AccountException)?.message ?: "同步失败，稍后重试" },
+                                )
+                            }
+                        },
+                        enabled = !syncingNow && !syncState.syncing,
+                    ) {
+                        Text(
+                            text = if (syncingNow || syncState.syncing) "同步中…" else "立即同步",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = message,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "profileMessage",
+            ) { text ->
+                if (text != null) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 退出
+            ProfileCard(contentPadding = 0.dp) {
+                TextButton(
+                    onClick = {
+                        scope.launch { container.accountManager.logout() }
+                        message = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                 ) {
                     Text(
-                        text = if (uploadingAvatar) "…" else "＋",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        text = "退出登录",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "头像",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = if (uploadingAvatar) "正在上传…" else "点头像更换",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 12.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
-
-        // 资料编辑行
-        Text(
-            text = "资料",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-
-        EditableRow(
-            label = "昵称",
-            value = user.displayName,
-            editing = editingNickname,
-            onEditStart = { editingNickname = true; editDraft = user.displayName },
-            onCancel = { editingNickname = false },
-            draft = editDraft,
-            onDraftChange = { editDraft = it },
-            onSave = {
-                val next = editDraft.trim()
-                editingNickname = false
-                // 先改本地会话（页头、侧边栏、各处名字立刻变），接口在后台跑
-                container.accountManager.patchProfile(nickname = next)
-                scope.launch {
-                    container.accountManager.updateProfile(ProfileFields(nickname = next))
-                        .onFailure {
-                            container.accountManager.reloadProfile()
-                            message = (it as? AccountException)?.message ?: "保存失败"
-                        }
-                }
-            },
-        )
-        EditableRow(
-            label = "简介",
-            value = user.bio.ifBlank { "还没有简介" },
-            editing = editingBio,
-            onEditStart = { editingBio = true; editDraft = user.bio },
-            onCancel = { editingBio = false },
-            draft = editDraft,
-            onDraftChange = { editDraft = it },
-            onSave = {
-                val next = editDraft.trim()
-                editingBio = false
-                container.accountManager.patchProfile(bio = next)
-                scope.launch {
-                    container.accountManager.updateProfile(ProfileFields(bio = next))
-                        .onFailure {
-                            container.accountManager.reloadProfile()
-                            message = (it as? AccountException)?.message ?: "保存失败"
-                        }
-                }
-            },
-        )
-
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 12.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
-
-        // 云同步状态 + 手动同步
-        Text(
-            text = "云歌单同步",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = when {
-                syncState.syncing || syncingNow -> "正在同步…"
-                syncState.lastError != null -> "上次同步失败：${syncState.lastError}"
-                syncState.lastSyncAt == 0L -> "还没有同步过"
-                else -> "上次同步：" + java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.getDefault())
-                    .format(java.util.Date(syncState.lastSyncAt))
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = {
-                scope.launch {
-                    syncingNow = true
-                    val result = container.accountManager.syncNow()
-                    syncingNow = false
-                    message = result.fold(
-                        onSuccess = { "同步完成" },
-                        onFailure = { (it as? AccountException)?.message ?: "同步失败，稍后重试" },
-                    )
-                }
-            },
-            enabled = !syncingNow && !syncState.syncing,
-        ) {
-            Text(if (syncingNow || syncState.syncing) "同步中…" else "立即同步")
-        }
-
-        AnimatedContent(
-            targetState = message,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "profileMessage",
-        ) { text ->
-            if (text != null) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
-        }
-
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 12.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
-
-        TextButton(
-            onClick = {
-                scope.launch { container.accountManager.logout() }
-                message = null
-            },
-            modifier = Modifier.padding(bottom = 8.dp),
-        ) {
-            Text("退出登录", color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -531,30 +558,37 @@ private fun EditableRow(
     onDraftChange: (String) -> Unit,
     onSave: () -> Unit,
 ) {
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.padding(vertical = 2.dp)) {
         if (!editing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(48.dp),
+                    modifier = Modifier.width(40.dp),
                 )
                 Text(
                     text = value,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onEditStart) { Text("编辑") }
+                TextButton(onClick = onEditStart) {
+                    Text(
+                        text = "编辑",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(48.dp),
+                    modifier = Modifier.width(40.dp),
                 )
                 OutlinedTextField(
                     value = draft,
@@ -562,8 +596,19 @@ private fun EditableRow(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onCancel) { Text("取消") }
-                TextButton(onClick = onSave, enabled = draft.isNotBlank()) { Text("保存") }
+                TextButton(onClick = onCancel) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onSave, enabled = draft.isNotBlank()) {
+                    Text(
+                        text = "保存",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }
