@@ -9,8 +9,6 @@ import com.am.music.data.online.DiscoverFeed
 import com.am.music.data.online.OnlinePlaylist
 import com.am.music.ui.components.PlaybackPending
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,11 +16,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** 搜索结果按音源分组：一次搜索两个平台都返回，界面分区展示并标出来源。 */
-data class SearchGroup(
+/** 一列搜索结果的三种状态：Idle = 还没搜，Loading = 这一路还在路上。 */
+enum class SearchColumnStatus { Idle, Loading, Done, Failed }
+
+/**
+ * 一个音源的一列：**四列各走各的请求**。
+ *
+ * 以前是「四个源一起 awaitAll 再一次性铺开」，最慢的那个源决定整页什么时候出现；
+ * 现在谁先回来谁先占位、先渲染，慢的列自己转自己的等待动画。
+ */
+data class SearchColumn(
     val platform: OnlinePlatform,
-    val songs: List<Song>,
+    val songs: List<Song> = emptyList(),
+    val status: SearchColumnStatus = SearchColumnStatus.Idle,
 )
 
 data class OnlineUiState(
@@ -33,12 +41,11 @@ data class OnlineUiState(
     val playlists: List<OnlinePlaylist> = emptyList(),
     val dailySongs: List<Song> = emptyList(),
     val openedPlaylist: OnlinePlaylist? = null,
-    /** 搜索结果按音源分组；[songs] 是它们的顺序展开，播放下标都以它为准。 */
-    val searchGroups: List<SearchGroup> = emptyList(),
-    /** 0.7.33 搜索结果音源筛选：null = 全部音源合并展示，非空 = 只看这一个源。 */
-    val resultSource: OnlinePlatform? = null,
-    /** 各音源结果条数（未筛选全量），筛选 chips 的「全部/各源」计数用它。 */
-    val sourceCounts: List<Pair<OnlinePlatform, Int>> = emptyList(),
+    /**
+     * 搜索四列（QQ / 网易 / 汽水 / 波点），顺序固定：列不随切音源跳动。
+     * [songs] 是四列里已回源的那些按列顺序展开，播放下标都以它为准。
+     */
+    val searchColumns: List<SearchColumn> = OnlinePlatform.entries.map { SearchColumn(it) },
     val songs: List<Song> = emptyList(),
     val isSearching: Boolean = false,
     /** 已经有内容在显示、后台还在刷新（此时不该盖骨架屏）。 */
@@ -55,14 +62,11 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     /** 每个音源各自一份发现页数据：切回上一个音源时不重新等接口。 */
     private val discoverByPlatform = mutableMapOf<OnlinePlatform, DiscoverFeed>()
 
-    /** 关键词 → 两个平台的结果。同一个词再搜、或切音源重看结果，都不必重新请求。 */
-    private val searchByKeyword = mutableMapOf<String, List<SearchGroup>>()
+    /** 关键词 → 四列结果快照。同一个词再搜、或来回看结果，都不必重新请求。 */
+    private val searchByKeyword = mutableMapOf<String, List<SearchColumn>>()
 
     /** 正在跑的那次搜索；新搜索先取消它，避免旧结果回写。 */
     private var searchJob: Job? = null
-
-    /** 最近一次搜索的全量分组（未按音源筛选），筛选切换在它上面做，不重新请求。 */
-    private var fullSearchGroups: List<SearchGroup> = emptyList()
 
     private val _uiState = MutableStateFlow(
         OnlineUiState(searchHistory = container.searchHistoryRepository.recent())
@@ -110,11 +114,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 reachable = cached?.reachable,
                 isRefreshing = true,
                 message = null,
-                // 搜索结果按新音源重排，不发新请求；音源筛选切回「全部」
-                searchGroups = reorder(fullSearchGroups, platform),
-                songs = flatten(reorder(fullSearchGroups, platform)),
-                resultSource = null,
-                sourceCounts = fullSearchGroups.map { it.platform to it.songs.size },
+                // 搜索四列是并排看四个源，列序固定、不随音源重排，也不重发请求
             )
         }
         // 内存里没有这份，就先读盘（只读磁盘，不碰网络）
@@ -132,7 +132,6 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     fun search() {
         val keyword = _uiState.value.query.trim()
         if (keyword.isEmpty()) return
-        val platform = _uiState.value.platform
         val memo = searchByKeyword[keyword]
         // 新搜索立刻顶掉上一次：旧请求即使已经发出也不许再回写状态，
         // 否则「改词之后搜不动」「isSearching 卡在 true」都会在这里发生。
@@ -140,53 +139,59 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         if (memo != null) {
             // 搜过的词直接出结果（含全部音源），不再等一次网络
             val history = container.searchHistoryRepository.push(keyword)
-            fullSearchGroups = reorder(memo, platform)
             _uiState.update {
                 it.copy(
                     isSearching = false,
                     message = null,
                     openedPlaylist = null,
                     searchHistory = history,
-                    searchGroups = fullSearchGroups,
-                    songs = flatten(fullSearchGroups),
-                    resultSource = null,
-                    sourceCounts = fullSearchGroups.map { it.platform to it.songs.size },
+                    searchColumns = memo,
+                    songs = flattenDone(memo),
                 )
             }
             return
         }
-        fullSearchGroups = emptyList()
+        val loading = OnlinePlatform.entries.map { SearchColumn(it, status = SearchColumnStatus.Loading) }
         _uiState.update {
             it.copy(
                 isSearching = true,
                 message = null,
                 openedPlaylist = null,
-                resultSource = null,
-                searchGroups = emptyList(),
+                searchColumns = loading,
                 songs = emptyList(),
             )
         }
         searchJob = viewModelScope.launch {
-            val outcome = searchBothPlatforms(keyword)
+            val anySuccess = AtomicBoolean(false)
+            // 四列各发各的：谁先回来谁先渲染，不去等最慢的那一路。
+            coroutineScope {
+                OnlinePlatform.entries.forEach { platform ->
+                    launch {
+                        val result = runCatching { repository.search(keyword, platform) }
+                        if (result.isSuccess) anySuccess.set(true)
+                        if (_uiState.value.query.trim() != keyword) return@launch
+                        applyColumn(
+                            platform = platform,
+                            songs = result.getOrNull().orEmpty(),
+                            status = if (result.isSuccess) SearchColumnStatus.Done else SearchColumnStatus.Failed,
+                        )
+                    }
+                }
+            }
             if (_uiState.value.query.trim() != keyword) return@launch
-            val ordered = reorder(outcome.groups, _uiState.value.platform)
-            val total = ordered.sumOf { it.songs.size }
-            // 请求失败和「真的没有这首歌」是两件事：失败的词不写缓存，
+            val columns = _uiState.value.searchColumns
+            val total = columns.sumOf { it.songs.size }
+            // 请求失败和「真的没有这首歌」是两件事：全失败的词不写缓存，
             // 不然弱网抖一次，这个词在这次进程里就永远「查无此歌」了。
-            if (outcome.anySuccess) searchByKeyword[keyword] = outcome.groups
-            fullSearchGroups = ordered
+            if (anySuccess.get()) searchByKeyword[keyword] = columns
             val history = if (total > 0) container.searchHistoryRepository.push(keyword) else _uiState.value.searchHistory
             _uiState.update {
                 it.copy(
                     isSearching = false,
-                    searchGroups = ordered,
-                    songs = flatten(ordered),
-                    resultSource = null,
-                    sourceCounts = ordered.map { group -> group.platform to group.songs.size },
                     searchHistory = history,
                     message = when {
                         total > 0 -> null
-                        !outcome.anySuccess -> "网络不稳，点重试"
+                        !anySuccess.get() -> "网络不稳，点重试"
                         else -> "没找到「$keyword」，换个词"
                     },
                 )
@@ -194,61 +199,62 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * 单列重试：只重跑这一列的请求，另外三列的结果原地不动。
+     * 某一家接口抽风时，不用整页重搜。
+     */
+    fun retryColumn(platform: OnlinePlatform) {
+        val keyword = _uiState.value.query.trim()
+        if (keyword.isEmpty()) return
+        applyColumn(platform, emptyList(), SearchColumnStatus.Loading)
+        viewModelScope.launch {
+            val result = runCatching { repository.search(keyword, platform) }
+            if (_uiState.value.query.trim() != keyword) return@launch
+            applyColumn(
+                platform = platform,
+                songs = result.getOrNull().orEmpty(),
+                status = if (result.isSuccess) SearchColumnStatus.Done else SearchColumnStatus.Failed,
+            )
+            if (result.isSuccess) searchByKeyword[keyword] = _uiState.value.searchColumns
+            val total = _uiState.value.searchColumns.sumOf { it.songs.size }
+            if (total > 0 && _uiState.value.message != null) {
+                _uiState.update { it.copy(message = null) }
+            }
+        }
+    }
+
+    /** 落一列的结果：列状态 + 已回源歌曲的顺序展开一起更新。 */
+    private fun applyColumn(platform: OnlinePlatform, songs: List<Song>, status: SearchColumnStatus) {
+        val columns = _uiState.value.searchColumns.map { column ->
+            if (column.platform != platform) column
+            else column.copy(songs = songs, status = status)
+        }
+        _uiState.update {
+            it.copy(
+                searchColumns = columns,
+                songs = flattenDone(columns),
+                isSearching = columns.any { column -> column.status == SearchColumnStatus.Loading },
+            )
+        }
+    }
+
     /** 清空搜索框：结果、提示、请求一起收掉，不要留着上一次的搜索结果和骨架。 */
     fun resetSearch() {
         searchJob?.cancel()
-        fullSearchGroups = emptyList()
         _uiState.update {
             it.copy(
                 query = "",
                 isSearching = false,
-                searchGroups = emptyList(),
+                searchColumns = OnlinePlatform.entries.map { SearchColumn(it) },
                 songs = emptyList(),
-                resultSource = null,
-                sourceCounts = emptyList(),
                 message = null,
             )
         }
     }
 
-    /**
-     * 0.7.33 搜索结果音源筛选：null = 全部音源；非空 = 只看这个源。
-     * 在全量分组上切，不发新请求；播放下标跟着筛后的 [OnlineUiState.songs] 重排。
-     */
-    fun selectResultSource(source: OnlinePlatform?) {
-        val groups = fullSearchGroups
-            .filter { source == null || it.platform == source }
-            .let { reorder(it, _uiState.value.platform) }
-        _uiState.update {
-            it.copy(
-                resultSource = source,
-                searchGroups = groups,
-                songs = flatten(groups),
-                sourceCounts = fullSearchGroups.map { group -> group.platform to group.songs.size },
-            )
-        }
-    }
-
-    /** 两个音源并行搜，谁都慢都不拖累另一个；一个为空也照常显示另一个的结果。 */
-    private data class SearchOutcome(val groups: List<SearchGroup>, val anySuccess: Boolean)
-
-    private suspend fun searchBothPlatforms(keyword: String): SearchOutcome = coroutineScope {
-        val results = OnlinePlatform.entries.map { platform ->
-            async { platform to runCatching { repository.search(keyword, platform) } }
-        }.awaitAll()
-        val groups = results.mapNotNull { (platform, result) ->
-            result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { SearchGroup(platform, it) }
-        }
-        // 只要有一个源真的回了（哪怕是空列表），这次搜索就算「成功」；
-        // 两个源都抛异常才是网络/接口失败。
-        SearchOutcome(groups, results.any { it.second.isSuccess })
-    }
-
-    /** 选中的音源排前面，另一源跟在后面；两个都没内容时保持空。 */
-    private fun reorder(groups: List<SearchGroup>, platform: OnlinePlatform): List<SearchGroup> =
-        groups.sortedBy { if (it.platform == platform) 0 else 1 }
-
-    private fun flatten(groups: List<SearchGroup>): List<Song> = groups.flatMap { it.songs }
+    /** 已回源的四列按列顺序展开；播放下标以它为准，未回源的列不占位。 */
+    private fun flattenDone(columns: List<SearchColumn>): List<Song> =
+        columns.filter { it.status == SearchColumnStatus.Done }.flatMap { it.songs }
 
     fun clearSearchHistory() {
         _uiState.update { it.copy(searchHistory = container.searchHistoryRepository.clear()) }
@@ -442,3 +448,4 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
 
     }
 }
+

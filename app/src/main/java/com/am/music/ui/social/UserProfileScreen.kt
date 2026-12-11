@@ -448,13 +448,17 @@ fun UserProfileScreen(
             if (p.visitors.isNotEmpty()) {
                 Spacer(Modifier.height(ProfileSpace.Section))
                 ProfileSection(title = "最近访客", trailing = "${p.visitsCount} 次访问") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        p.visitors.take(6).forEachIndexed { index, v ->
+                    // 叠头像用负的间距（Arrangement 允许负值），不能给单个头像加负 padding：
+                    // PaddingElement 会直接抛 IllegalArgumentException("Padding must be non-negative")。
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-9).dp),
+                    ) {
+                        p.visitors.take(6).forEach { v ->
                             ProfileAvatar(
                                 model = v.visitorAvatar,
                                 name = v.visitorName,
                                 size = 36.dp,
-                                modifier = Modifier.padding(start = if (index == 0) 0.dp else (-9).dp),
                             )
                         }
                         Spacer(Modifier.width(12.dp))
