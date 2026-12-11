@@ -35,14 +35,14 @@ class PlaylistRepository(
      * 曲目按传入顺序落 position；同一首歌重复出现时只留第一条（`playlist_songs` 的主键是
      * 「歌单 + songId」，上游歌单里重复收同一首是常事，重复插会被 REPLACE 顶掉并打乱顺序）。
      */
-    suspend fun createWithSongs(name: String, songs: List<Song>): Long {
+    suspend fun createWithSongs(name: String, songs: List<Song>, isPublic: Boolean = false): Long {
         val now = System.currentTimeMillis()
         val unique = songs.distinctBy { it.key }
         val rows = unique.mapIndexed { index, song ->
             song.toPlaylistSongEntity(playlistId = 0, position = index).copy(addedAt = now)
         }
         return dao.createWithSongs(
-            PlaylistEntity(name = name, createdAt = now),
+            PlaylistEntity(name = name, createdAt = now, isPublic = isPublic),
             rows,
         )
     }
@@ -65,6 +65,9 @@ class PlaylistRepository(
 
     /** 自定义封面：传 null = 恢复默认（海报墙退回第一首歌的封面）。文件生命周期由调用方管。 */
     suspend fun setCover(playlistId: Long, path: String?) = dao.updateCoverPath(playlistId, path)
+
+    /** 主页公开开关（本地标记；云端由 AccountManager 同步）。 */
+    suspend fun setPublic(playlistId: Long, public: Boolean) = dao.setPublic(playlistId, public)
 
     suspend fun delete(playlistId: Long) {
         // 先清子表再删主表，顺序反了 FK 还没机会级联

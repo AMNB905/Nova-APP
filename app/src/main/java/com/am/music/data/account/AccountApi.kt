@@ -121,6 +121,28 @@ class AccountApi(
         return CloudLibrary.fromJson(json.optJSONObject("library") ?: JSONObject())
     }
 
+    /** 主页隐私开关（0.7.81）：三个布尔一起交，服务端按字段覆盖。 */
+    suspend fun updatePrivacy(
+        token: String,
+        showOnline: Boolean,
+        showNowPlaying: Boolean,
+        showVisitors: Boolean,
+    ): ProfilePrivacy {
+        val body = JSONObject()
+            .put("showOnline", showOnline)
+            .put("showNowPlaying", showNowPlaying)
+            .put("showVisitors", showVisitors)
+        val json = postJson("$ENDPOINT?action=profile-privacy", body, token)
+        return ProfilePrivacy.fromJson(json.optJSONObject("privacy"))
+    }
+
+    /** 歌单公开 / 私有：playlistId 传云端 id（am_&lt;localId&gt;）。 */
+    suspend fun setPlaylistVisibility(token: String, playlistId: String, public: Boolean): Boolean {
+        val body = JSONObject().put("playlistId", playlistId).put("public", public)
+        val json = postJson("$ENDPOINT?action=playlist-visibility", body, token)
+        return json.optBoolean("public", public)
+    }
+
     /** 公开歌单完整曲目（拉自己的私有歌单也走这条，服务端对本人放行）。 */
     fun playlistSongsUrl(username: String, playlistId: String): String =
         "$ENDPOINT?action=public-playlist-songs&username=${encode(username)}&playlistId=${encode(playlistId)}"

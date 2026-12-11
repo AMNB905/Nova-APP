@@ -1,0 +1,496 @@
+package com.am.music.ui.account
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.am.music.AppContainer
+import com.am.music.data.account.AccountException
+import com.am.music.data.account.ProfileFields
+import com.am.music.data.account.ProfilePrivacy
+import com.am.music.ui.components.MotionIconButton
+import com.am.music.ui.components.bottomBarInset
+import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.social.ProfileAvatar
+import com.am.music.ui.social.ProfileCard
+import com.am.music.ui.social.ProfileDivider
+import com.am.music.ui.social.ProfileSection
+import com.am.music.ui.social.ProfileSpace
+import com.am.music.ui.theme.Layout
+import com.am.music.ui.theme.Radius
+import kotlinx.coroutines.launch
+
+/**
+ * 主页设置（0.7.81）。
+ *
+ * 主页本身只管「展示」，所有编辑都收进这一页：资料、隐私、云同步、退出登录。
+ * 入口在「我的主页」底部，一个入口进到底，主页不再被一堆开关拉长。
+ */
+@Composable
+fun ProfileSettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
+    val syncState by container.accountManager.syncState.collectAsStateWithLifecycle()
+    val user = session ?: return
+
+    var editingNickname by rememberSaveable { mutableStateOf(false) }
+    var editingBio by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var uploadingAvatar by remember { mutableStateOf(false) }
+    var syncingNow by remember { mutableStateOf(false) }
+
+    // 隐私三开关：先按「全开」铺首帧，拉到真值再对齐；拉失败也保持全开，和默认行为一致
+    var showOnline by remember { mutableStateOf(true) }
+    var showNowPlaying by remember { mutableStateOf(true) }
+    var showVisitors by remember { mutableStateOf(true) }
+    var privacyBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(user.id) {
+        container.accountManager.profilePrivacy().onSuccess {
+            showOnline = it.showOnline
+            showNowPlaying = it.showNowPlaying
+            showVisitors = it.showVisitors
+        }
+    }
+
+    fun pushPrivacy(
+        online: Boolean = showOnline,
+        nowPlaying: Boolean = showNowPlaying,
+        visitors: Boolean = showVisitors,
+    ) {
+        val previous = ProfilePrivacy(showOnline, showNowPlaying, showVisitors)
+        showOnline = online
+        showNowPlaying = nowPlaying
+        showVisitors = visitors
+        privacyBusy = true
+        scope.launch {
+            container.accountManager.updatePrivacy(online, nowPlaying, visitors)
+                .onSuccess { message = "隐私设置已更新" }
+                .onFailure {
+                    // 失败就翻回原来的位置，别让界面显示一个没生效的状态
+                    showOnline = previous.showOnline
+                    showNowPlaying = previous.showNowPlaying
+                    showVisitors = previous.showVisitors
+                    message = (it as? AccountException)?.message ?: "保存失败，稍后重试"
+                }
+            privacyBusy = false
+        }
+    }
+
+    val context = LocalContext.current
+    val pickAvatar = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploadingAvatar = true
+            val bytes: ByteArray? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val bitmap = com.am.music.data.playlist.PlaylistCovers.decode(context, uri, maxPx = 512)
+                        ?: return@runCatching null
+                    val out = java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                    bitmap.recycle()
+                    out.toByteArray()
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                uploadingAvatar = false
+                message = "这张图读不出来，换一张试试"
+                return@launch
+            }
+            container.accountManager.uploadAvatar(bytes, "avatar.jpg")
+                .onSuccess { message = "头像已更新" }
+                .onFailure { message = (it as? AccountException)?.message ?: "头像上传失败，稍后重试" }
+            uploadingAvatar = false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(statusBarTopPadding()))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MotionIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                text = "主页设置",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Column(Modifier.padding(horizontal = Layout.Gutter)) {
+            Spacer(Modifier.height(24.dp))
+
+            // 资料
+            ProfileSection(title = "资料") {
+                ProfileCard(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius.Thumb))
+                            .clickable(enabled = !uploadingAvatar) {
+                                pickAvatar.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(46.dp)) {
+                            ProfileAvatar(
+                                model = container.avatarCache.localFile(user.id) ?: user.avatar,
+                                name = user.displayName,
+                                size = 46.dp,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (uploadingAvatar) "…" else "＋",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "头像",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (uploadingAvatar) "正在上传…" else "相册选一张，自动裁成方形",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "更换",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                ProfileCard(contentPadding = 12.dp) {
+                    EditableRow(
+                        label = "昵称",
+                        value = user.displayName,
+                        editing = editingNickname,
+                        onEditStart = { editingNickname = true; draft = user.displayName },
+                        onCancel = { editingNickname = false },
+                        draft = draft,
+                        onDraftChange = { draft = it },
+                        onSave = {
+                            val next = draft.trim()
+                            editingNickname = false
+                            container.accountManager.patchProfile(nickname = next)
+                            scope.launch {
+                                container.accountManager.updateProfile(ProfileFields(nickname = next))
+                                    .onFailure {
+                                        container.accountManager.reloadProfile()
+                                        message = (it as? AccountException)?.message ?: "保存失败"
+                                    }
+                            }
+                        },
+                    )
+                    ProfileDivider()
+                    EditableRow(
+                        label = "简介",
+                        value = user.bio.ifBlank { "还没有简介" },
+                        editing = editingBio,
+                        onEditStart = { editingBio = true; draft = user.bio },
+                        onCancel = { editingBio = false },
+                        draft = draft,
+                        onDraftChange = { draft = it },
+                        onSave = {
+                            val next = draft.trim()
+                            editingBio = false
+                            container.accountManager.patchProfile(bio = next)
+                            scope.launch {
+                                container.accountManager.updateProfile(ProfileFields(bio = next))
+                                    .onFailure {
+                                        container.accountManager.reloadProfile()
+                                        message = (it as? AccountException)?.message ?: "保存失败"
+                                    }
+                            }
+                        },
+                    )
+                }
+            }
+
+            // 隐私管理：三个开关都只影响「别人看到的样子」，自己看自己永远是真实值
+            Spacer(Modifier.height(ProfileSpace.Section))
+            ProfileSection(title = "隐私管理") {
+                ProfileCard(contentPadding = 4.dp) {
+                    PrivacyRow(
+                        title = "展示在线状态",
+                        subtitle = "关闭后别人看不到你的在线与最近活跃",
+                        checked = showOnline,
+                        enabled = !privacyBusy,
+                        onChange = { pushPrivacy(online = it) },
+                    )
+                    ProfileDivider()
+                    PrivacyRow(
+                        title = "展示正在听",
+                        subtitle = "关闭后主页不再显示你正在听的歌",
+                        checked = showNowPlaying,
+                        enabled = !privacyBusy,
+                        onChange = { pushPrivacy(nowPlaying = it) },
+                    )
+                    ProfileDivider()
+                    PrivacyRow(
+                        title = "展示访客记录",
+                        subtitle = "关闭后访问别人主页不留记录，也看不到谁来过你这里",
+                        checked = showVisitors,
+                        enabled = !privacyBusy,
+                        onChange = { pushPrivacy(visitors = it) },
+                    )
+                }
+            }
+
+            // 云同步
+            Spacer(Modifier.height(ProfileSpace.Section))
+            ProfileSection(title = "云同步") {
+                ProfileCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "云歌单同步",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = when {
+                                    syncState.syncing || syncingNow -> "正在同步…"
+                                    syncState.lastError != null -> "上次同步失败：${syncState.lastError}"
+                                    syncState.lastSyncAt == 0L -> "还没有同步过"
+                                    else -> "上次同步：" + java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(syncState.lastSyncAt))
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    syncingNow = true
+                                    val result = container.accountManager.syncNow()
+                                    syncingNow = false
+                                    message = result.fold(
+                                        onSuccess = { "同步完成" },
+                                        onFailure = { (it as? AccountException)?.message ?: "同步失败，稍后重试" },
+                                    )
+                                }
+                            },
+                            enabled = !syncingNow && !syncState.syncing,
+                        ) {
+                            Text(
+                                text = if (syncingNow || syncState.syncing) "同步中…" else "立即同步",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = message,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "settingsMessage",
+            ) { text ->
+                if (text != null) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(ProfileSpace.Section))
+
+            ProfileCard(contentPadding = 0.dp) {
+                TextButton(
+                    onClick = { scope.launch { container.accountManager.logout() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                ) {
+                    Text(
+                        text = "退出登录",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(bottomBarInset() + 24.dp))
+    }
+}
+
+/** 隐私开关的一行：标题 + 说明 + 右侧开关，整行可点。 */
+@Composable
+private fun PrivacyRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.Thumb))
+            .clickable(enabled = enabled) { onChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = if (enabled) onChange else null)
+    }
+}
+
+/** 资料里的一行「标签 + 内容 + 编辑」；点编辑就地变成输入框。 */
+@Composable
+private fun EditableRow(
+    label: String,
+    value: String,
+    editing: Boolean,
+    onEditStart: () -> Unit,
+    onCancel: () -> Unit,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(40.dp),
+            )
+            if (!editing) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onEditStart) {
+                    Text(
+                        text = "编辑",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onCancel) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onSave, enabled = draft.isNotBlank()) {
+                    Text(text = "保存", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}

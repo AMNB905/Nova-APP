@@ -16,6 +16,10 @@ data class PlaylistDetailUiState(
     val isLoading: Boolean = true,
     /** true = 最新加入的排在最上面；false = 普通顺序（早加入在前）。 */
     val newestFirst: Boolean = false,
+    /** 是否公开到主页（0.7.81）。 */
+    val isPublic: Boolean = false,
+    /** 公开开关的一次性回执（失败提示），展示后由 UI 清掉。 */
+    val message: String? = null,
 )
 
 class PlaylistDetailViewModel(
@@ -31,7 +35,7 @@ class PlaylistDetailViewModel(
             val library = container.localMusicRepository.loadSongs().associateBy { it.key }
             launch {
                 container.playlistRepository.observePlaylist(playlistId).collect { entity ->
-                    _uiState.update { it.copy(name = entity?.name ?: "") }
+                    _uiState.update { it.copy(name = entity?.name ?: "", isPublic = entity?.isPublic ?: false) }
                 }
             }
             container.playlistRepository.observeSongs(playlistId, library).collect { songs ->
@@ -56,6 +60,28 @@ class PlaylistDetailViewModel(
             val sorted = if (newest) rows.sortedByDescending { it.addedAt } else rows.sortedBy { it.addedAt }
             container.playlistRepository.reorder(playlistId, sorted.map { it.songId })
         }
+    }
+
+    /** 公开 / 取消公开到主页：UI 先翻面，接口失败再翻回来。 */
+    fun togglePublic() {
+        val target = !_uiState.value.isPublic
+        _uiState.update { it.copy(isPublic = target, message = null) }
+        viewModelScope.launch {
+            container.accountManager.setPlaylistPublic(playlistId, target)
+                .onSuccess { _uiState.update { it.copy(message = if (target) "已公开到主页" else "已取消公开") } }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isPublic = !target,
+                            message = error.message ?: "操作失败，稍后重试",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearMessage() {
+        _uiState.update { it.copy(message = null) }
     }
 
     fun removeSong(songId: String) {

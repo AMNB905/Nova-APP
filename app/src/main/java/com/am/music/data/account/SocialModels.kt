@@ -88,6 +88,24 @@ data class ProfileVisitor(
     val time: String,
 )
 
+/** 主页隐私开关（0.7.81）：都由本人决定别人能看到什么。 */
+data class ProfilePrivacy(
+    val showOnline: Boolean = true,
+    val showNowPlaying: Boolean = true,
+    val showVisitors: Boolean = true,
+) {
+    companion object {
+        fun fromJson(o: org.json.JSONObject?): ProfilePrivacy {
+            if (o == null) return ProfilePrivacy()
+            return ProfilePrivacy(
+                showOnline = o.optBoolean("showOnline", true),
+                showNowPlaying = o.optBoolean("showNowPlaying", true),
+                showVisitors = o.optBoolean("showVisitors", true),
+            )
+        }
+    }
+}
+
 data class PublicPlaylistBrief(
     val id: String,
     val name: String,
@@ -125,6 +143,8 @@ data class PublicProfile(
     val lastActiveAt: String,
     val historyPublic: Boolean,
     val isLiked: Boolean,
+    /** 对方的三个隐私开关；自己看自己时恒为真实值。 */
+    val privacy: ProfilePrivacy = ProfilePrivacy(),
 ) {
     val displayName: String get() = nickname.ifBlank { username }
 
@@ -199,6 +219,7 @@ data class PublicProfile(
                 lastActiveAt = o.optString("lastActiveAt"),
                 historyPublic = o.optBoolean("historyPublic", true),
                 isLiked = o.optBoolean("isLiked"),
+                privacy = ProfilePrivacy.fromJson(o.optJSONObject("privacy")),
             )
         }
     }

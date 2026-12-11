@@ -9,6 +9,8 @@ sealed class Screen(val route: String) {
     data object Queue : Screen("queue")
     data object Settings : Screen("settings")
     data object Account : Screen("account")
+    /** 主页设置：资料 / 隐私 / 云同步 / 退出，统一收在这一页（0.7.81）。 */
+    data object ProfileSettings : Screen("profile-settings")
     data object Friends : Screen("friends")
     data object ListenTogether : Screen("listen-together")
     data object Recognize : Screen("recognize")

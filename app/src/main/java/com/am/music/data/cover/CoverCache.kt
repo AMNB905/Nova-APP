@@ -46,7 +46,7 @@ class CoverCache(context: Context) {
 
     /** 同步查本地（组合阶段只允许调这个，不能做 IO）。 */
     fun peek(url: String?): File? {
-        val key = url?.takeIf { it.startsWith("http") } ?: return null
+        val key = url?.takeIf { it.startsWith("http") }?.let { canonical(it) } ?: return null
         memo[key]?.takeIf { it.length() > 0 && it.exists() }?.let { return it }
         val file = fileFor(key)
         return if (file.exists() && file.length() > 0) {
@@ -62,7 +62,7 @@ class CoverCache(context: Context) {
      * 已经落盘的直接返回，不再碰网络。
      */
     suspend fun ensure(url: String?): File? {
-        val key = url?.takeIf { it.startsWith("http") } ?: return null
+        val key = url?.takeIf { it.startsWith("http") }?.let { canonical(it) } ?: return null
         peek(key)?.let { return it }
         // 省流模式：不在播放时机拉封面。已落盘的（peek 命中）照常返回，只是不再新下。
         if (dataSaverEnabled()) return null
@@ -158,6 +158,16 @@ class CoverCache(context: Context) {
         val digest = MessageDigest.getInstance("SHA-1").digest(normalized.toByteArray(Charsets.UTF_8))
         return buildString { digest.forEach { append(String.format("%02x", it.toInt() and 0xFF)) } }
     }
+
+    /**
+     * 同一张图只认一个地址（0.7.81）。
+     *
+     * 网易云的历史接口里，同一张封面有时是 `http://p3.music.126.net/...`、有时是
+     * `https://p3.music.126.net/...`；按原样取哈希会落成两个文件，切列表/进播放页
+     * 各下一遍。这里统一抬成 https 再算键，http 那张也能命中同一份。
+     */
+    private fun canonical(url: String): String =
+        if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
 
     private fun normalize(url: String): String {
         val cleaned = url.substringBefore('#')

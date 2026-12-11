@@ -19,7 +19,7 @@ interface PlaylistDao {
      */
     @Query(
         "SELECT p.id AS id, p.name AS name, p.createdAt AS createdAt, " +
-            "COUNT(ps.songId) AS songCount, p.coverPath AS coverPath, " +
+            "COUNT(ps.songId) AS songCount, p.coverPath AS coverPath, p.isPublic AS isPublic, " +
             "(SELECT x.coverUrl FROM playlist_songs x WHERE x.playlistId = p.id " +
             " ORDER BY x.position LIMIT 1) AS coverUrl, " +
             "(SELECT y.uri FROM playlist_songs y WHERE y.playlistId = p.id " +
@@ -45,6 +45,10 @@ interface PlaylistDao {
     /** 传 null 就是「恢复默认」——海报墙会退回第一首歌的封面。 */
     @Query("UPDATE playlists SET coverPath = :path WHERE id = :playlistId")
     suspend fun updateCoverPath(playlistId: Long, path: String?)
+
+    /** 主页公开开关（0.7.81）：只改本地标记，云端状态由 AccountManager 推。 */
+    @Query("UPDATE playlists SET isPublic = :public WHERE id = :playlistId")
+    suspend fun setPublic(playlistId: Long, public: Boolean)
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun delete(playlistId: Long)

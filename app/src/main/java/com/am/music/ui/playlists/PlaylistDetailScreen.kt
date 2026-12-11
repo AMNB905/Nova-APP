@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -113,6 +115,7 @@ fun PlaylistDetailScreen(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(uiState.songs) }
+    var menuOpen by remember { mutableStateOf(false) }
     var computing by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -189,11 +192,51 @@ fun PlaylistDetailScreen(
                     )
                 }
             }
+            // 更多：公开到主页（0.7.81）——公开后别人主页能看到并克隆这份歌单
+            Box {
+                MotionIconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (uiState.isPublic) "取消公开到主页" else "公开到主页") },
+                        onClick = {
+                            menuOpen = false
+                            viewModel.togglePublic()
+                        },
+                    )
+                }
+            }
             TextButton(onClick = onAddSongs) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("添加歌曲")
             }
+        }
+
+        // 公开开关的回执：2 秒后自己收起来，不占位置
+        val notice = uiState.message
+        LaunchedEffect(notice) {
+            if (notice != null) {
+                delay(2000)
+                viewModel.clearMessage()
+            }
+        }
+        AnimatedVisibility(
+            visible = notice != null,
+            enter = fadeIn(tween(Motion.FAST)),
+            exit = fadeOut(tween(Motion.FAST)),
+        ) {
+            Text(
+                text = notice.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (uiState.isPublic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Layout.Gutter, vertical = 2.dp),
+            )
         }
 
         // 读库 / 空 / 有歌 三态走同一套置换：骨架换列表时是「塌下去、长上来」

@@ -22,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.am.music.AppContainer
 import com.am.music.ui.account.AccountScreen
+import com.am.music.ui.account.ProfileSettingsScreen
 import com.am.music.ui.favorites.FavoritesScreen
 import com.am.music.ui.friends.FriendsScreen
 import com.am.music.ui.listen.ListenTogetherScreen
@@ -141,6 +142,7 @@ fun AppNavGraph(
                     username = me.username,
                     onBack = { navController.popBackStack() },
                     onOpenChat = { navController.navigate(Screen.Chat.routeFor(it)) },
+                    onOpenSettings = { navController.navigate(Screen.ProfileSettings.route) },
                 )
             } else {
                 AccountScreen(
@@ -154,6 +156,12 @@ fun AppNavGraph(
                     },
                 )
             }
+        }
+        composable(Screen.ProfileSettings.route) {
+            ProfileSettingsScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Screen.Friends.route) {
             FriendsScreen(
@@ -233,6 +241,7 @@ fun AppNavGraph(
                 username = username,
                 onBack = { navController.popBackStack() },
                 onOpenChat = { navController.navigate(Screen.Chat.routeFor(it)) },
+                onOpenSettings = { navController.navigate(Screen.ProfileSettings.route) },
             )
         }
         composable(

@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,10 +35,13 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,13 +62,14 @@ import androidx.compose.ui.unit.sp
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.PublicHistoryItem
+import com.am.music.data.account.PublicPlaylistBrief
 import com.am.music.data.account.PublicProfile
 import com.am.music.data.account.UserStats
 import com.am.music.data.account.accountUserProfile
 import com.am.music.data.account.withAccountIdentity
 import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
-import com.am.music.ui.account.AccountSection
+import com.am.music.data.model.Song
 import com.am.music.ui.account.AchievementSection
 import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
@@ -87,12 +94,14 @@ import java.util.Locale
  * profile-stats-public（徽章 / 常听）+ history-public（最近在听，受对方开关约束）。
  * 进页即记一次访客（visit），已登录可点赞 / 加好友 / 发私聊。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProfileScreen(
     container: AppContainer,
     username: String,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -118,6 +127,13 @@ fun UserProfileScreen(
     var likeCount by remember(username) { mutableStateOf(initialProfile?.likesCount ?: 0) }
     var friendStatus by remember(username) { mutableStateOf(initialProfile?.friendStatus ?: "none") }
     var busy by remember(username) { mutableStateOf(false) }
+
+    // 公开歌单：点开看曲目，也能整份克隆到本地（0.7.81）
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var openedPlaylist by remember(username) { mutableStateOf<PublicPlaylistBrief?>(null) }
+    var openedSongs by remember(username) { mutableStateOf<List<Song>?>(null) }
+    var opening by remember(username) { mutableStateOf(false) }
+    var clonedNotice by remember(username) { mutableStateOf<String?>(null) }
 
     val loggedIn = container.accountManager.isLoggedIn
     val isSelf = remember(username) {
@@ -388,7 +404,19 @@ fun UserProfileScreen(
                                 title = list.name,
                                 cover = list.cover.takeIf { it.isNotBlank() },
                                 fallback = list.name,
-                                trailing = "${list.songCount} 首",
+                                trailing = "${list.songCount} 首 ›",
+                                onClick = {
+                                    openedPlaylist = list
+                                    openedSongs = null
+                                    clonedNotice = null
+                                    opening = true
+                                    scope.launch {
+                                        openedSongs = container.accountManager
+                                            .publicPlaylistSongs(profile?.username ?: username, list.id)
+                                            .getOrDefault(emptyList())
+                                        opening = false
+                                    }
+                                },
                             )
                         }
                     }
@@ -451,7 +479,7 @@ fun UserProfileScreen(
             )
         }
 
-        // 自己的主页＝账户页：底部直接给账户设置（资料 / 云同步 / 退出），不再有独立入口
+        // 自己的主页＝账户页：编辑、隐私、云同步全收在「主页设置」里，主页只负责展示
         if (isSelf) {
             Spacer(Modifier.height(ProfileSpace.Section))
             HorizontalDivider(
@@ -460,10 +488,123 @@ fun UserProfileScreen(
                 color = MaterialTheme.colorScheme.outline,
             )
             Spacer(Modifier.height(ProfileSpace.Section))
-            AccountSection(container = container, modifier = Modifier.padding(horizontal = Layout.Gutter))
+            ProfileSection(
+                title = "主页设置",
+                modifier = Modifier.padding(horizontal = Layout.Gutter),
+            ) {
+                ProfileCard(contentPadding = 2.dp) {
+                    ProfileRow(
+                        title = "编辑资料与隐私",
+                        subtitle = "头像、昵称、简介、隐私管理、云同步",
+                        trailing = "›",
+                        onClick = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(bottomBarInset() + 24.dp))
+    }
+
+    // 公开歌单：先看曲目，再决定要不要整份克隆
+    openedPlaylist?.let { list ->
+        ModalBottomSheet(
+            onDismissRequest = { openedPlaylist = null },
+            sheetState = sheetState,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Layout.Gutter)
+                    .padding(bottom = bottomBarInset() + 16.dp),
+            ) {
+                Text(
+                    text = list.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${list.songCount} 首 · 来自 @$username",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+
+                val songs = openedSongs
+                when {
+                    opening || songs == null -> Text(
+                        text = "正在加载曲目…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    songs.isEmpty() -> Text(
+                        text = "这个歌单暂时没有可查看的曲目",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(songs, key = { it.key }) { song ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = song.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                clonedNotice?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Button(
+                    onClick = {
+                        if (!loggedIn) { clonedNotice = "登录后才能克隆歌单"; return@Button }
+                        scope.launch {
+                            container.accountManager.clonePublicPlaylist(profile?.username ?: username, list.id, list.name)
+                                .onSuccess { clonedNotice = "已克隆到我的歌单" }
+                                .onFailure {
+                                    clonedNotice = (it as? AccountException)?.message ?: "克隆失败"
+                                }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                ) {
+                    Text("克隆到我的歌单")
+                }
+            }
+        }
     }
 }
 

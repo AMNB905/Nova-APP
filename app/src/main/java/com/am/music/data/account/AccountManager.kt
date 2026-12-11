@@ -459,6 +459,78 @@ class AccountManager(
 
     suspend fun setHistoryVisibility(on: Boolean): Result<Unit> = guarded { api.setHistoryVisibility(it, on) }
 
+    // ── 主页隐私 / 歌单公开（0.7.81）───────────────────────
+
+    /** 自己的三个隐私开关（读自己主页的 privacy 块，不额外开接口）。 */
+    suspend fun profilePrivacy(): Result<ProfilePrivacy> = withContext(Dispatchers.IO) {
+        runCatching {
+            val me = _session.value?.username ?: throw AccountException("未登录")
+            api.publicProfile(me, token()).privacy
+        }
+    }
+
+    suspend fun updatePrivacy(
+        showOnline: Boolean,
+        showNowPlaying: Boolean,
+        showVisitors: Boolean,
+    ): Result<ProfilePrivacy> = guarded {
+        api.updatePrivacy(it, showOnline, showNowPlaying, showVisitors)
+    }
+
+    /**
+     * 公开 / 私有某个歌单。
+     *
+     * 本地标记先落库（列表与设置页立刻反映），云端接着推；这个歌单还没上云时
+     * 服务端会回「歌单不存在」，这时先同步一次把歌单建出来再推第二次。
+     */
+    suspend fun setPlaylistPublic(localId: Long, public: Boolean): Result<Unit> {
+        val current = token() ?: return Result.failure(AccountException("未登录"))
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                playlistRepository.setPublic(localId, public)
+                val cloudId = cloudIdFor(localId) ?: CloudLibraryCodec.playlistKey(localId)
+                try {
+                    api.setPlaylistVisibility(current, cloudId, public)
+                } catch (first: Exception) {
+                    val missing = (first as? AccountException)?.message?.contains("歌单不存在") == true
+                    if (!missing) throw first
+                    doSync(current)
+                    api.setPlaylistVisibility(current, cloudId, public)
+                }
+                Unit
+            }
+        }
+    }
+
+    /** 别人公开歌单的曲目（游客也能看；服务端按 is_public 放行）。 */
+    suspend fun publicPlaylistSongs(username: String, playlistId: String): Result<List<Song>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val json = api.getPublic(api.playlistSongsUrl(username, playlistId), token().orEmpty())
+                val arr = json.optJSONObject("playlist")?.optJSONArray("songs") ?: org.json.JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        CloudLibraryCodec.songFromJson(o)?.let { add(it) }
+                    }
+                }
+            }
+        }
+
+    /**
+     * 克隆别人公开的歌单（0.7.81）：拉公开曲目 → 本地建一份。
+     * 重名自动加「 (2)」，和导入走同一套命名规则。
+     */
+    suspend fun clonePublicPlaylist(username: String, playlistId: String, name: String): Result<Long> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val songs = publicPlaylistSongs(username, playlistId).getOrThrow()
+                if (songs.isEmpty()) throw AccountException("这个歌单里没有能导入的歌曲")
+                val names = playlistRepository.playlistsOnce().map { it.name }.toMutableSet()
+                playlistRepository.createWithSongs(uniqueName(name.ifBlank { "克隆歌单" }, names), songs)
+            }
+        }
+
     // ── 在听状态 / 心跳 / 听歌时长（0.7.37） ────────────────
 
     /**
@@ -662,9 +734,26 @@ class AccountManager(
         // 先读云端全量（含每个歌单的曲目与 public 标记），再推本地——推送时能把
         // 云端的公开状态/封面/创建时间原样带回去，避免「本地覆盖把公开歌单改成私有」。
         val cloud = api.library(token)
+        seedPublicFlags(cloud)
         val merged = api.sync(token, buildLocalLibraryPayload(cloud))
         val imported = importFromCloud(merged)
         _syncState.value = _syncState.value.copy(syncing = false, lastImported = imported)
+    }
+
+    /**
+     * 0.7.81 升级补种：这一版之前「公开」只存在云端，本地歌单没有这个字段。
+     * 每个账号第一次同步时把云端的公开标记灌进本地一次，之后就完全以本地为准
+     * （否则用户刚关掉的公开会被云端的旧 true 又顶回来）。
+     */
+    private suspend fun seedPublicFlags(cloud: CloudLibrary) {
+        val key = "public_seeded_" + (_session.value?.id.orEmpty())
+        if (prefs.getBoolean(key, false)) return
+        val cloudById = cloud.playlists.associateBy { it.id }
+        for ((cloudId, localId) in knownMap()) {
+            val flag = cloudById[cloudId]?.isPublic ?: continue
+            runCatching { playlistRepository.setPublic(localId, flag) }
+        }
+        prefs.edit().putBoolean(key, true).apply()
     }
 
     /**
@@ -693,7 +782,8 @@ class AccountManager(
                     put("updatedAt", now)
                     // 云端已有的公开歌单：保留公开状态与封面，别让本地这一推把它们变私有
                     put("cover", existing?.cover.orEmpty())
-                    put("public", existing?.isPublic ?: false)
+                    // 公开状态以本地为准（设置页随时能改）；升级后第一次同步会先从云端播一次种
+                    put("public", playlist.isPublic)
                     put("songs", songArray)
                 },
             )
@@ -746,7 +836,7 @@ class AccountManager(
             val songs = playlist.songs.mapNotNull { CloudLibraryCodec.songFromJson(it) }
             if (songs.isEmpty() && playlist.name.isBlank()) continue
             val name = uniqueName(playlist.name, localNames)
-            val localId = playlistRepository.createWithSongs(name, songs)
+            val localId = playlistRepository.createWithSongs(name, songs, isPublic = playlist.isPublic)
             localNames.add(name)
             known[playlist.id] = localId
             imported++
