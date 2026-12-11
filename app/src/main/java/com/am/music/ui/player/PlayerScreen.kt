@@ -507,7 +507,8 @@ fun PlayerScreen(
             }
         }
 
-        // 歌词 MV：整页盖在播放页之上，进出的淡入淡出和其它浮层同一套手感
+        // 歌词 MV：整页盖在播放页之上，进出的淡入淡出和其它浮层同一套手感。
+        // 影厅本身是服务端下发的网页（/mv/），这里只负责把歌、歌词和进度推过去。
         AnimatedVisibility(
             visible = mvMode && song != null,
             enter = fadeIn(tween(Motion.SWAP)),
@@ -515,13 +516,13 @@ fun PlayerScreen(
         ) {
             val mvSong = song
             if (mvSong != null) {
-                LyricMvStage(
+                LyricMvWeb(
                     song = mvSong,
+                    customCover = customCover,
                     lyricsState = lyricsState,
                     positionMs = state.positionMs,
-                    durationMs = state.durationMs,
                     isPlaying = state.isPlaying,
-                    onSeek = viewModel::seekTo,
+                    accent = MaterialTheme.colorScheme.primary,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onPrevious = viewModel::previous,
                     onNext = viewModel::next,
