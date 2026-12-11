@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +113,8 @@ fun PlayerScreen(
 
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var clearScreen by rememberSaveable { mutableStateOf(false) }
+    // 歌词 MV：整个播放页变成一间影厅，歌词投在银幕上（移植自 folia-major 的 cinema 场景）
+    var mvMode by rememberSaveable { mutableStateOf(false) }
     // 顶栏「更多」：收藏 / 清屏 / 倍速 / 定时关闭都从这里进（队列交给播放条右侧那个图标）
     var showMenu by remember { mutableStateOf(false) }
     // 分享给好友：菜单里点开后弹出好友列表（选人即发歌卡）
@@ -157,7 +160,9 @@ fun PlayerScreen(
         }
     }
     // 系统返回键也走同一条退出曲线（清屏模式那条 BackHandler 优先）
-    BackHandler(enabled = !clearScreen) { leave() }
+    BackHandler(enabled = !clearScreen && !mvMode) { leave() }
+    // 歌词 MV 在最上层：返回先退出影厅，不要直接把人踢出播放页
+    BackHandler(enabled = mvMode) { mvMode = false }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -324,6 +329,7 @@ fun PlayerScreen(
                 onBack = leave,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onEnterClearScreen = { clearScreen = true },
+                onEnterLyricMv = { mvMode = true },
                 speed = state.speed,
                 sleepRemainingSeconds = sleepRemaining,
                 onOpenSpeedPicker = { showSpeedDialog = true },
@@ -500,6 +506,29 @@ fun PlayerScreen(
                 )
             }
         }
+
+        // 歌词 MV：整页盖在播放页之上，进出的淡入淡出和其它浮层同一套手感
+        AnimatedVisibility(
+            visible = mvMode && song != null,
+            enter = fadeIn(tween(Motion.SWAP)),
+            exit = fadeOut(tween(Motion.SWAP)),
+        ) {
+            val mvSong = song
+            if (mvSong != null) {
+                LyricMvStage(
+                    song = mvSong,
+                    lyricsState = lyricsState,
+                    positionMs = state.positionMs,
+                    durationMs = state.durationMs,
+                    isPlaying = state.isPlaying,
+                    onSeek = viewModel::seekTo,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onPrevious = viewModel::previous,
+                    onNext = viewModel::next,
+                    onExit = { mvMode = false },
+                )
+            }
+        }
     }
 }
 
@@ -511,6 +540,7 @@ private fun PlayerTopBar(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEnterClearScreen: () -> Unit,
+    onEnterLyricMv: () -> Unit,
     speed: Float,
     sleepRemainingSeconds: Long,
     onOpenSpeedPicker: () -> Unit,
@@ -585,6 +615,14 @@ private fun PlayerTopBar(
                         leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null) },
                         onClick = {
                             onEnterClearScreen()
+                            onMenuExpandedChange(false)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("歌词 MV") },
+                        leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null) },
+                        onClick = {
+                            onEnterLyricMv()
                             onMenuExpandedChange(false)
                         },
                     )

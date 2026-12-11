@@ -44,6 +44,17 @@ object AudioOutputMonitor : BaseAudioProcessor() {
     @Volatile
     private var lastLoudAt = 0L
 
+    /** 最近一段 PCM 的峰值（0..1），给画面的律动用（歌词 MV 的放映机光束、银幕亮度）。 */
+    @Volatile
+    private var lastPeak = 0f
+
+    /** 上面那个峰值是哪一刻测到的，用来做衰减。 */
+    @Volatile
+    private var lastPeakAt = 0L
+
+    /** 律动值的衰减时间常数：一小段音频缓冲只有几十毫秒，不做衰减会一格一格地闪。 */
+    private const val LEVEL_DECAY_MS = 220f
+
     /** 播放器挂在服务里的带宽估算器；只读，用来判断网速。 */
     @Volatile
     var bandwidthMeter: BandwidthMeter? = null
@@ -67,6 +78,8 @@ object AudioOutputMonitor : BaseAudioProcessor() {
         firstDataAt = 0L
         lastDataAt = 0L
         lastLoudAt = 0L
+        lastPeak = 0f
+        lastPeakAt = 0L
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -75,7 +88,11 @@ object AudioOutputMonitor : BaseAudioProcessor() {
             val now = SystemClock.elapsedRealtime()
             if (firstDataAt == 0L) firstDataAt = now
             lastDataAt = now
-            if (peakOf(inputBuffer) >= LOUD_THRESHOLD) lastLoudAt = now
+            val peak = peakOf(inputBuffer)
+            if (peak >= LOUD_THRESHOLD) lastLoudAt = now
+            // 律动：取这一小段里更响的那个极值，缓冲之间做一点衰减，画面才不会一格一格地抽
+            lastPeak = max(peak, lastPeak * 0.82f)
+            lastPeakAt = now
         }
         // 原样交给下一个处理器 / AudioTrack
         val out = replaceOutputBuffer(size)
@@ -122,5 +139,19 @@ object AudioOutputMonitor : BaseAudioProcessor() {
     fun networkKbps(): Long {
         val bps = runCatching { bandwidthMeter?.bitrateEstimate ?: -1L }.getOrDefault(-1L)
         return if (bps <= 0L) -1L else bps / 1000L
+    }
+
+    /**
+     * 这一刻的律动：0..1，取最近一段 PCM 的峰值，按 [LEVEL_DECAY_MS] 指数衰减。
+     *
+     * 给画面用（歌词 MV 里放映机的光束粗细、银幕的亮度、灯带的呼吸）。
+     * 每帧调用一次即可，读的是 volatile 字段，不进 Compose 状态，不会额外重组。
+     */
+    fun level(): Float {
+        if (lastPeakAt == 0L) return 0f
+        val age = (SystemClock.elapsedRealtime() - lastPeakAt).toFloat()
+        if (age >= LEVEL_DECAY_MS * 3f) return 0f
+        val decayed = lastPeak * kotlin.math.exp(-age / LEVEL_DECAY_MS)
+        return decayed.coerceIn(0f, 1f)
     }
 }
