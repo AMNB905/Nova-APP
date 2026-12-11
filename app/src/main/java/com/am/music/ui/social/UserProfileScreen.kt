@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -444,33 +445,62 @@ fun UserProfileScreen(
                 }
             }
 
-            // 访客墙：叠起来的头像 + 总人数，比一排名字更省地方也不散
+            // 访客墙：一人一格（头像在上、名字在下），最多 5 个，多的折成「+N」
             if (p.visitors.isNotEmpty()) {
                 Spacer(Modifier.height(ProfileSpace.Section))
                 ProfileSection(title = "最近访客", trailing = "${p.visitsCount} 次访问") {
-                    // 叠头像用负的间距（Arrangement 允许负值），不能给单个头像加负 padding：
-                    // PaddingElement 会直接抛 IllegalArgumentException("Padding must be non-negative")。
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((-9).dp),
-                    ) {
-                        p.visitors.take(6).forEach { v ->
-                            ProfileAvatar(
-                                model = v.visitorAvatar,
-                                name = v.visitorName,
-                                size = 36.dp,
-                            )
+                    // 一人一格：头像在上、名字在下（名字居中、单行省略），
+                    // 不再把头像叠起来再在旁边塞一串名字——那种排法名字会飘到头像右侧。
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        p.visitors.take(5).forEach { v ->
+                            Column(
+                                modifier = Modifier.width(56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                ProfileAvatar(
+                                    model = v.visitorAvatar,
+                                    name = v.visitorName,
+                                    size = 48.dp,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = v.visitorName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = p.visitors.take(3).joinToString("、") { it.visitorName } +
-                                if (p.visitors.size > 3) " 等" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (p.visitors.size > 5) {
+                            Column(
+                                modifier = Modifier.width(56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "+${p.visitors.size - 5}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "更多",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }
