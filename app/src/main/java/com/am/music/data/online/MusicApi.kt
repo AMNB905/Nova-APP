@@ -101,6 +101,13 @@ class MusicApi(
         code == 0 || code == 200
     }.getOrDefault(false)
 
+    /** 相似歌曲是否真的拿到条目：空列表/失败都算「没拿到」，交给旧接口兜底。 */
+    private fun similarBodyHasSongs(body: String?): Boolean = runCatching {
+        val array = JSONObject(body ?: return false)
+            .optJSONObject("data")?.optJSONArray("songs") ?: return false
+        array.length() > 0
+    }.getOrDefault(false)
+
     suspend fun search(keyword: String, platform: OnlinePlatform): List<Song> =
         withContext(Dispatchers.IO) {
             val body = when (platform) {
@@ -455,12 +462,27 @@ class MusicApi(
         withContext(Dispatchers.IO) {
             val platform = song.platform ?: return@withContext emptyList()
             val body = when (platform) {
-                OnlinePlatform.NETEASE -> cachedRequest(
-                    cacheKey = "similar-wy-${song.key}",
-                    forceRefresh = forceRefresh,
-                    path = p("p14"),
-                    params = mapOf("act" to "similarsong", "id" to song.id),
-                )
+                OnlinePlatform.NETEASE -> {
+                    // 首选自家后端的 /wy/api/similar（数据来自 netease-api：带封面、
+                    // 时长与最高档音质）。后端没配或服务不可达时回 503，此时回落
+                    // 旧的 apps/netease 接口，相似歌曲不会因为新链路没部署就消失。
+                    val fresh = cachedRequest(
+                        cacheKey = "similar-wy2-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = p("p36"),
+                        params = mapOf("id" to song.id, "limit" to "20"),
+                    )
+                    if (similarBodyHasSongs(fresh)) {
+                        fresh
+                    } else {
+                        cachedRequest(
+                            cacheKey = "similar-wy-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = p("p14"),
+                            params = mapOf("act" to "similarsong", "id" to song.id),
+                        )
+                    }
+                }
 
                 OnlinePlatform.QQ -> {
                     val numeric = song.sourceId?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()
