@@ -338,4 +338,52 @@ internal object MusicParsing {
             song(array.optJSONObject(index), OnlinePlatform.NETEASE)
         }
     }.getOrDefault(emptyList())
+
+    // ------------------------------------------------------------------
+    // QQ 新接口（/qq/api/similar、/qq/api/wiki）
+    // ------------------------------------------------------------------
+
+    /**
+     * `/qq/api/similar?songid=` → Song 列表。
+     *
+     * 新接口回的是和搜索完全一样的歌曲对象（`id` 就是 songmid，`artist`/`album`/
+     * `duration` 秒、`cover` 1500×1500），所以直接复用 [song]，不用再拼 albummid。
+     * 旧接口那套 `{mid,singer,interval,albummid}` 的解析留在 [similarSong] 里做兜底。
+     */
+    fun qqSimilar(body: String): List<Song> = runCatching {
+        val array = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        (0 until array.length()).mapNotNull { index ->
+            song(array.optJSONObject(index), OnlinePlatform.QQ)
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * `/qq/api/wiki?mid=` → 歌曲资料。
+     *
+     * 只有 `desc`（简介）、`album`（专辑）和可选的 `authors`（词/曲/制作）是稳定字段，
+     * 其余随上游变；`wiki_url` 空表示这首没有独立词条，不影响这里出资料。
+     */
+    fun qqWikiFacts(data: JSONObject, song: Song): SongFacts {
+        val rows = buildList {
+            data.optString("album").takeIf { it.isNotBlank() }?.let { add("专辑" to it) }
+            val authors = data.optJSONObject("authors")
+            if (authors != null) {
+                authors.keys().forEach { key ->
+                    val value = authors.optString(key)
+                    if (key.isNotBlank() && value.isNotBlank()) add(key to value)
+                }
+            }
+        }
+        return SongFacts(
+            title = data.optString("name").ifBlank { song.title },
+            rows = rows,
+            desc = data.optString("desc").takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** 新百科拿到的内容是否值得展示（没名字没简介就等于空壳，交给旧接口）。 */
+    fun qqWikiHasContent(body: String): Boolean = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return false
+        data.optString("desc").isNotBlank() || data.optString("name").isNotBlank()
+    }.getOrDefault(false)
 }

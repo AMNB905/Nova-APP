@@ -504,21 +504,44 @@ class MusicApi(
 
                 OnlinePlatform.QQ -> {
                     val numeric = song.sourceId?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()
-                    cachedRequest(
-                        cacheKey = "similar-qq-${song.key}",
+                    // 新接口 /qq/api/similar 只吃数字 songid，回的是搜索同款歌曲对象
+                    // （songmid 当 id、封面 1500×1500）。拿不到再回旧 PHP 那条。
+                    val fresh = cachedRequest(
+                        cacheKey = "similar-qq2-${song.key}",
                         forceRefresh = forceRefresh,
-                        path = p("p15"),
-                        params = mapOf("act" to "similarsong", "id" to numeric, "num" to "20"),
+                        path = p("p39"),
+                        params = mapOf("songid" to numeric),
                     )
+                    val parsed = fresh?.let { MusicParsing.qqSimilar(it) }.orEmpty()
+                    if (parsed.isNotEmpty()) {
+                        fresh
+                    } else {
+                        cachedRequest(
+                            cacheKey = "similar-qq-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = p("p15"),
+                            params = mapOf("act" to "similarsong", "id" to numeric, "num" to "20"),
+                        )
+                    }
                 }
 
                 OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
             } ?: return@withContext emptyList()
 
             runCatching {
-                val array = JSONObject(body).optJSONObject("data")?.optJSONArray("songs") ?: JSONArray()
-                (0 until array.length()).mapNotNull { index ->
-                    parseSimilarSong(array.optJSONObject(index), platform)
+                val json = JSONObject(body)
+                // 新接口（/qq/api/similar）的 data 直接就是歌曲对象数组，
+                // 旧接口和网易那条才是 {data:{songs:[...]}}，两种都认。
+                val direct = json.optJSONArray("data")
+                if (direct != null) {
+                    (0 until direct.length()).mapNotNull { index ->
+                        MusicParsing.song(direct.optJSONObject(index), platform)
+                    }
+                } else {
+                    val array = json.optJSONObject("data")?.optJSONArray("songs") ?: JSONArray()
+                    (0 until array.length()).mapNotNull { index ->
+                        parseSimilarSong(array.optJSONObject(index), platform)
+                    }
                 }
             }.getOrDefault(emptyList())
         }
@@ -542,12 +565,26 @@ class MusicApi(
                     params = mapOf("act" to "wiki", "id" to song.id),
                 )
 
-                OnlinePlatform.QQ -> cachedRequest(
-                    cacheKey = "facts-qq-${song.key}",
-                    forceRefresh = forceRefresh,
-                    path = p("p15"),
-                    params = mapOf("act" to "wiki", "songmid" to song.id),
-                )
+                OnlinePlatform.QQ -> {
+                    // 新接口 /qq/api/wiki 给简介、专辑和词/曲/制作；旧 PHP 那条给
+                    // 发行时间、曲风、语种、公司。新接口没内容（冷门曲目）就回旧的。
+                    val fresh = cachedRequest(
+                        cacheKey = "facts-qq2-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = p("p40"),
+                        params = mapOf("mid" to song.id),
+                    )
+                    if (fresh != null && MusicParsing.qqWikiHasContent(fresh)) {
+                        fresh
+                    } else {
+                        cachedRequest(
+                            cacheKey = "facts-qq-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = p("p15"),
+                            params = mapOf("act" to "wiki", "songmid" to song.id),
+                        )
+                    }
+                }
 
                 OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
             } ?: return@withContext null
@@ -555,7 +592,12 @@ class MusicApi(
             runCatching {
                 val data = JSONObject(body).optJSONObject("data") ?: return@withContext null
                 when (platform) {
-                    OnlinePlatform.QQ -> qqFacts(data, song)
+                    // 新百科带 page_url/album_mid，旧 PHP 那条没有；按这个区分口径。
+                    OnlinePlatform.QQ -> if (data.has("page_url")) {
+                        MusicParsing.qqWikiFacts(data, song)
+                    } else {
+                        qqFacts(data, song)
+                    }
                     OnlinePlatform.NETEASE -> neteaseFacts(data, song)
                     OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
                 }
