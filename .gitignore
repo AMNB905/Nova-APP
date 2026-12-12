@@ -46,3 +46,5 @@ releases/*.bak*
 
 # 发版工作目录（签名包、GitHub 响应、上传状态等本地临时件）
 dist/
+# 本地排查脚本（可解出 App 密钥，不入库）
+tools/probe_api.ps1

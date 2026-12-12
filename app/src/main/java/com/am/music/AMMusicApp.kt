@@ -48,6 +48,14 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     private val database = AppDatabase.create(context)
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 「点一下就关面板」的点播用这个 scope。
+     *
+     * 面板里的 `rememberCoroutineScope()` 会随面板一起被取消：点歌 → 立刻关掉相似歌曲页，
+     * 协程还没等到直链就死了，表现就是「点了没反应」。播放这类动作必须挂在进程级 scope 上。
+     */
+    val playScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     val localMusicRepository = LocalMusicRepository(context)
     val settingsRepository = SettingsRepository(context)
     val securitySession = SecuritySession(context, MusicApi.BASE_URL)

@@ -6,7 +6,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import com.am.music.AppContainer
@@ -74,7 +73,9 @@ fun rememberPlayAction(
     container: AppContainer,
     onFailed: (String) -> Unit = {},
 ): (List<Song>, Int) -> Unit {
-    val scope = rememberCoroutineScope()
+    // 不用 rememberCoroutineScope：点歌的调用方常常在同一帧里关掉面板，
+    // 那个 scope 会跟着一起取消，解析直链的协程就永远走不到「出声」。
+    val scope = container.playScope
     return remember(container) {
         { songs: List<Song>, index: Int ->
             val song = songs.getOrNull(index)
