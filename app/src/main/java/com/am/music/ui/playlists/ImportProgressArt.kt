@@ -1,5 +1,6 @@
 package com.am.music.ui.playlists
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -113,38 +114,46 @@ private fun ArtCard(
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (model == null) {
-            // 还没拿到封面：一块呼吸的灰 + 一个音符，别让人以为卡住了
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
-            )
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            )
-        } else {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // 一道很淡的斜向高光：真封面进来之后，卡片也有「塑料壳」的厚度
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            0f to Color.White.copy(alpha = 0.10f),
-                            0.5f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.10f),
+        // 封面是「边取边长出来」的：每页回来这张卡的地址就换一张，
+        // 用淡入淡出而不是硬切，看起来像封面一张张翻过去
+        Crossfade(
+            targetState = model,
+            animationSpec = tween(durationMillis = 380),
+            label = "importArtCover",
+        ) { cover ->
+            if (cover == null) {
+                // 还没拿到封面：一块呼吸的灰 + 一个音符，别让人以为卡住了
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
+                )
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                )
+            } else {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 一道很淡的斜向高光：真封面进来之后，卡片也有「塑料壳」的厚度
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                0f to Color.White.copy(alpha = 0.10f),
+                                0.5f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.10f),
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
         }
 
         if (done) {

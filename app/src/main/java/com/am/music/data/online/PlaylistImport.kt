@@ -27,6 +27,23 @@ data class PlaylistBundle(
     val songs: List<Song>,
 )
 
+/**
+ * 歌单的「头」：元信息 + 上游顺手捎回来的几首（网易云实测 6 首）。
+ *
+ * 有了它，导入一个几百首的歌单不必干等全量——封面和歌名几百毫秒就能亮出来，
+ * 剩下的曲目按页补。
+ */
+data class PlaylistHead(
+    val meta: PlaylistMeta?,
+    val previewSongs: List<Song>,
+)
+
+/** 歌单的一页曲目。[trackCount] 是歌单标称总数，用来画「已取 X / Y 首」。 */
+data class PlaylistPage(
+    val songs: List<Song>,
+    val trackCount: Int,
+)
+
 sealed interface PlaylistLinkResult {
     data class Ok(val platform: OnlinePlatform, val id: String) : PlaylistLinkResult
 

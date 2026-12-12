@@ -606,6 +606,50 @@ class MusicApi(
         )
     }
 
+    /**
+     * 歌单的「头」：一次轻请求换回歌名、封面、总曲数，外加网易云顺手给的 6 首。
+     *
+     * 全量取回 742 首要好几十秒，这段时间里进度画只有骨架；有了这条，几百毫秒后
+     * 就能换上真封面。QQ 的详情接口本来就是一次给全量，不拆。
+     */
+    suspend fun playlistHead(playlistId: String, platform: OnlinePlatform): PlaylistHead? =
+        withContext(Dispatchers.IO) {
+            if (platform != OnlinePlatform.NETEASE) return@withContext null
+            val body = request(p("p16"), mapOf("id" to playlistId, "meta" to "1"), HEAD_TIMEOUT_MS)
+                ?: return@withContext null
+            if (!isHealthyBody(body)) return@withContext null
+            PlaylistHead(
+                meta = MusicParsing.playlistMeta(body, platform),
+                previewSongs = parsePlaylistSongs(body, platform),
+            )
+        }
+
+    /**
+     * 歌单的一页曲目：服务端只取 offset..offset+limit 这一段，所以一页几百毫秒就回来。
+     * 导入时按页推进，界面能一直看到「又进来几首」。
+     */
+    suspend fun playlistSongPage(
+        playlistId: String,
+        platform: OnlinePlatform,
+        offset: Int,
+        limit: Int,
+    ): PlaylistPage? = withContext(Dispatchers.IO) {
+        if (platform != OnlinePlatform.NETEASE) return@withContext null
+        val body = request(
+            p("p16"),
+            mapOf(
+                "id" to playlistId,
+                "offset" to offset.toString(),
+                "limit" to limit.toString(),
+            ),
+            PAGE_TIMEOUT_MS,
+        ) ?: return@withContext null
+        PlaylistPage(
+            songs = parsePlaylistSongs(body, platform),
+            trackCount = MusicParsing.playlistMeta(body, platform)?.trackCount ?: 0,
+        )
+    }
+
     private fun parsePlaylistSongs(body: String, platform: OnlinePlatform): List<Song> = runCatching {
         val array = JSONObject(body).optJSONObject("data")
             ?.optJSONArray(if (platform == OnlinePlatform.QQ) "songs" else "tracks")
@@ -868,6 +912,12 @@ class MusicApi(
 
         /** 歌单全量取回（几百首要服务端逐首拉）单独给的长超时。 */
         private const val PLAYLIST_TIMEOUT_MS = 90_000
+
+        /** 歌单元信息：一次 detail 请求，正常几百毫秒。 */
+        private const val HEAD_TIMEOUT_MS = 15_000
+
+        /** 歌单一页：服务端要按 id 段取一次 song/detail，给宽一点。 */
+        private const val PAGE_TIMEOUT_MS = 45_000
 
         /** 汽水推荐流一页要多少首：上游一次只给 6，服务端并行拼到这么多。 */
         private const val FEED_PAGE_SIZE = 6
