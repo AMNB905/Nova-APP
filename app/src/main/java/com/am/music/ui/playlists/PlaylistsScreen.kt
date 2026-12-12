@@ -179,9 +179,11 @@ fun PlaylistsScreen(
                 onFavoritesClick = onFavoritesClick,
                 onRecentClick = onRecentClick,
                 onPlaylistClick = onPlaylistClick,
-                onExit = {
-                    container.settingsRepository.setPlaylistViewMode(PlaylistViewMode.GRID)
+                onImport = {
+                    viewModel.dismissImport()
+                    showImportDialog = true
                 },
+                onCreate = { showCreateDialog = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -211,19 +213,6 @@ fun PlaylistsScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
-                    onClick = {
-                        container.settingsRepository.setPlaylistViewMode(PlaylistViewMode.SHELF)
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ViewCarousel,
-                        contentDescription = "切换到唱片架",
-                        modifier = Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
                 TextButton(onClick = { viewModel.dismissImport(); showImportDialog = true }) {
                     Text("导入", style = MaterialTheme.typography.labelLarge)
                 }
@@ -507,7 +496,8 @@ private fun PlaylistsShelfView(
     onFavoritesClick: () -> Unit,
     onRecentClick: () -> Unit,
     onPlaylistClick: (Long) -> Unit,
-    onExit: () -> Unit,
+    onImport: () -> Unit,
+    onCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val favoriteTint = MaterialTheme.colorScheme.onPrimary
@@ -568,8 +558,11 @@ private fun PlaylistsShelfView(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onExit) {
-                Text("列表", style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onImport) {
+                Text("导入", style = MaterialTheme.typography.labelLarge)
+            }
+            TextButton(onClick = onCreate) {
+                Text("新建", style = MaterialTheme.typography.labelLarge)
             }
             DrawerOpenButton(container)
         }

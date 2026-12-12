@@ -38,6 +38,11 @@ data class ImportState(
     val step: String = "",
     val error: String? = null,
     val done: String? = null,
+    /** 歌单封面：取到歌单之后才有，用来把进度画成一叠真封面。 */
+    val coverUrl: String? = null,
+    /** 歌单里前两首的封面：铺在歌单封面两侧。 */
+    val songCovers: List<String> = emptyList(),
+    val songCount: Int = 0,
 ) {
     val active: Boolean get() = running || error != null || done != null
 }
@@ -170,9 +175,14 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         val name = uniqueName(bundle.name ?: "导入的歌单")
+        // 封面在这里才拿到：进度画从这一帧起换成真封面（歌单封面居中、两侧是前两首）
+        val covers = bundle.songs.take(4).mapNotNull { it.artworkUri?.toString() }
         _importState.value = ImportState(
             running = true,
             step = "收到「$name」${bundle.songs.size} 首，正在写入本地…",
+            coverUrl = bundle.coverUrl,
+            songCovers = covers,
+            songCount = bundle.songs.size,
         )
 
         val written = runCatching {
@@ -184,6 +194,9 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
             // 否则用户会以为「导入少了」是我们的问题
             val short = (bundle.trackCount - bundle.songs.size).takeIf { it > 0 }
             ImportState(
+                coverUrl = bundle.coverUrl,
+                songCovers = covers,
+                songCount = bundle.songs.size,
                 done = buildString {
                     append("已导入「").append(name).append("」")
                         .append(bundle.songs.size).append(" 首")
@@ -220,4 +233,6 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
         return "$base ($index)"
     }
 }
+
+
 

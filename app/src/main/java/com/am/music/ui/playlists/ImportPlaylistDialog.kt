@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -72,27 +74,51 @@ fun ImportPlaylistDialog(
             Column {
                 when {
                     busy -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 1.5.dp,
-                                color = MaterialTheme.colorScheme.onSurface,
+                        // 取数这一阶段最长：一叠正在成形的封面 + 一条走动的细线，
+                        // 拿到歌单之后卡片换成真封面（见 ImportProgressArt）
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            ImportProgressArt(
+                                coverUrl = state.coverUrl,
+                                songCovers = state.songCovers,
+                                done = false,
                             )
-                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = state.step.ifBlank { "正在读取歌单…" },
                                 style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant,
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "大歌单需要一点时间，别退出。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
 
-                    finished -> Text(state.done.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    finished -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            ImportProgressArt(
+                                coverUrl = state.coverUrl,
+                                songCovers = state.songCovers,
+                                done = true,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = state.done.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
 
                     else -> {
                         // 失败时输入框不能消失：链接还在框里，用户改一个字或直接再点重试都行，
