@@ -85,20 +85,6 @@ interface OnlineMusicRepository {
     suspend fun playlistBundle(playlistId: String, platform: OnlinePlatform): PlaylistBundle?
 
     /**
-     * 歌单的「头」：名字/封面/总曲数 + 上游顺手给的几首。网易云才有，
-     * 其他平台返回 null，调用方退回到 [playlistBundle] 的一次性取法。
-     */
-    suspend fun playlistHead(playlistId: String, platform: OnlinePlatform): PlaylistHead?
-
-    /** 歌单的一页曲目（同上，只有网易云支持）。 */
-    suspend fun playlistSongPage(
-        playlistId: String,
-        platform: OnlinePlatform,
-        offset: Int,
-        limit: Int,
-    ): PlaylistPage?
-
-    /**
      * 榜单歌曲（榜单 id 见 [com.am.music.data.model.RankingBoards]，QQ 走 topid）。
      * 走「每进程只拉一次 + 磁盘快照」口径，[forceRefresh] 供手动刷新。
      */
@@ -268,16 +254,6 @@ class RemoteOnlineMusicRepository(
 
     override suspend fun playlistBundle(playlistId: String, platform: OnlinePlatform): PlaylistBundle? =
         api.playlistBundle(playlistId, platform)
-
-    override suspend fun playlistHead(playlistId: String, platform: OnlinePlatform): PlaylistHead? =
-        api.playlistHead(playlistId, platform)
-
-    override suspend fun playlistSongPage(
-        playlistId: String,
-        platform: OnlinePlatform,
-        offset: Int,
-        limit: Int,
-    ): PlaylistPage? = api.playlistSongPage(playlistId, platform, offset, limit)
 
     override suspend fun playlistSongsSnapshot(playlistId: String, platform: OnlinePlatform): List<Song>? =
         api.playlistSongsSnapshot(playlistId, platform)

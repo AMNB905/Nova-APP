@@ -87,29 +87,17 @@ fun ImportPlaylistDialog(
                             )
                             Text(
                                 text = state.step.ifBlank { "正在读取歌单…" },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(10.dp))
-                            // 总曲数已知就走确定进度：数字和长条一起涨，比一条来回走的线实在
-                            if (state.total > 0) {
-                                LinearProgressIndicator(
-                                    progress = { state.progress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            } else {
-                                LinearProgressIndicator(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            }
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                            )
                         }
                     }
 

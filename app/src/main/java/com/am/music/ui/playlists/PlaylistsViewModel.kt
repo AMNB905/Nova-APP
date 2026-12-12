@@ -6,24 +6,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.am.music.AppContainer
 import com.am.music.data.db.PlaylistWithCount
-import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.online.LinkResolver
 import com.am.music.data.online.PlaylistLinkParser
 import com.am.music.data.online.PlaylistLinkResult
 import com.am.music.data.playlist.PlaylistCovers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** 导入时一页取多少首：够快（几百毫秒）又不至于把请求打太碎。 */
-private const val IMPORT_PAGE_SIZE = 200
 
 data class PlaylistsUiState(
     val playlists: List<PlaylistWithCount> = emptyList(),
@@ -46,18 +40,11 @@ data class ImportState(
     val done: String? = null,
     /** 歌单封面：取到歌单之后才有，用来把进度画成一叠真封面。 */
     val coverUrl: String? = null,
-    /** 歌单里前几首的封面：铺在歌单封面两侧，随每页取回往前滚。 */
+    /** 歌单里前两首的封面：铺在歌单封面两侧。 */
     val songCovers: List<String> = emptyList(),
-    /** 已经攒到手的曲目数。 */
     val songCount: Int = 0,
-    /** 歌单标称总曲数：>0 时进度条走确定进度，=0 时退回不定态。 */
-    val total: Int = 0,
 ) {
     val active: Boolean get() = running || error != null || done != null
-
-    /** 0..1，总数还未知时给 0。 */
-    val progress: Float
-        get() = if (total > 0) (songCount.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
 
 class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
@@ -166,71 +153,9 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /**
-     * 取歌单 → 写本地。
-     *
-     * 网易云走「先要头、再按页取」：头一次请求几百毫秒，封面、歌名、总曲数立刻能画出来；
-     * 之后每页 200 首，取回一页就把进度和两侧封面往前推一格。742 首的歌单从「干等一分钟」
-     * 变成「封面先亮、数字一直在涨」，失败也只在真的取不到时才报。
-     * QQ 的详情接口本来就一次给全量，维持原样。
-     */
-    private suspend fun loadAndSave(platform: OnlinePlatform, playlistId: String) {
+    /** 取歌单 → 写本地。三个可能失败的地方各自有话说。 */
+    private suspend fun loadAndSave(platform: com.am.music.data.model.OnlinePlatform, playlistId: String) {
         _importState.value = ImportState(running = true, step = "正在读取${platform.label}歌单…")
-
-        if (platform == OnlinePlatform.NETEASE) {
-            val head = runCatching {
-                container.onlineMusicRepository.playlistHead(playlistId, platform)
-            }.getOrNull()
-            if (head?.meta != null || !head?.previewSongs.isNullOrEmpty()) {
-                val meta = head.meta
-                val collected = head.previewSongs.toMutableList()
-                var total = meta?.trackCount ?: 0
-                val title = meta?.name ?: "歌单"
-                _importState.value = ImportState(
-                    running = true,
-                    step = "正在读取「$title」",
-                    coverUrl = meta?.coverUrl,
-                    songCovers = coversOf(collected),
-                    songCount = collected.size,
-                    total = total,
-                )
-                var offset = collected.size
-                while (total <= 0 || offset < total) {
-                    currentCoroutineContext().ensureActive()
-                    val page = runCatching {
-                        container.onlineMusicRepository.playlistSongPage(
-                            playlistId,
-                            platform,
-                            offset,
-                            IMPORT_PAGE_SIZE,
-                        )
-                    }.getOrNull()
-                    if (page == null || page.songs.isEmpty()) break
-                    if (page.trackCount > total) total = page.trackCount
-                    collected += page.songs
-                    offset += page.songs.size
-                    _importState.value = ImportState(
-                        running = true,
-                        step = "已取 ${collected.size} / ${maxOf(total, collected.size)} 首",
-                        coverUrl = meta?.coverUrl,
-                        songCovers = coversOf(collected),
-                        songCount = collected.size,
-                        total = total,
-                    )
-                    if (page.songs.size < IMPORT_PAGE_SIZE) break
-                }
-                if (collected.isNotEmpty()) {
-                    finishImport(
-                        songs = collected,
-                        rawName = meta?.name,
-                        coverUrl = meta?.coverUrl,
-                        trackCount = maxOf(total, collected.size),
-                    )
-                    return
-                }
-                // 一首都没取到：继续走下面的全量取法，让失败分支给出原因
-            }
-        }
 
         val bundle = runCatching {
             container.onlineMusicRepository.playlistBundle(playlistId, platform)
@@ -248,51 +173,36 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
             )
             return
         }
-        finishImport(
-            songs = bundle.songs,
-            rawName = bundle.name,
-            coverUrl = bundle.coverUrl,
-            trackCount = bundle.trackCount,
-        )
-    }
 
-    /** 写库 + 收尾文案。取到手的曲目一律走这里，两个平台的收尾口径才一致。 */
-    private suspend fun finishImport(
-        songs: List<com.am.music.data.model.Song>,
-        rawName: String?,
-        coverUrl: String?,
-        trackCount: Int,
-    ) {
-        val name = uniqueName(rawName ?: "导入的歌单")
-        val covers = coversOf(songs)
+        val name = uniqueName(bundle.name ?: "导入的歌单")
+        // 封面在这里才拿到：进度画从这一帧起换成真封面（歌单封面居中、两侧是前两首）
+        val covers = bundle.songs.take(4).mapNotNull { it.artworkUri?.toString() }
         _importState.value = ImportState(
             running = true,
-            step = "收到「$name」${songs.size} 首，正在写入本地…",
-            coverUrl = coverUrl,
+            step = "收到「$name」${bundle.songs.size} 首，正在写入本地…",
+            coverUrl = bundle.coverUrl,
             songCovers = covers,
-            songCount = songs.size,
-            total = maxOf(trackCount, songs.size),
+            songCount = bundle.songs.size,
         )
 
         val written = runCatching {
-            container.playlistRepository.createWithSongs(name, songs)
+            container.playlistRepository.createWithSongs(name, bundle.songs)
         }
 
         _importState.value = if (written.isSuccess) {
             // 上游偶发只给一部分（QQ 详情接口是固定页），数量对不上时必须在结果里说清楚，
             // 否则用户会以为「导入少了」是我们的问题
-            val short = (trackCount - songs.size).takeIf { it > 0 }
+            val short = (bundle.trackCount - bundle.songs.size).takeIf { it > 0 }
             ImportState(
-                coverUrl = coverUrl,
+                coverUrl = bundle.coverUrl,
                 songCovers = covers,
-                songCount = songs.size,
-                total = maxOf(trackCount, songs.size),
+                songCount = bundle.songs.size,
                 done = buildString {
                     append("已导入「").append(name).append("」")
-                        .append(songs.size).append(" 首")
+                        .append(bundle.songs.size).append(" 首")
                     if (short != null) {
-                        append("\n歌单标称 ").append(trackCount)
-                            .append(" 首，上游只返回了 ").append(songs.size)
+                        append("\n歌单标称 ").append(bundle.trackCount)
+                            .append(" 首，上游只返回了 ").append(bundle.songs.size)
                             .append(" 首（多出来的那 ")
                             .append(short).append(" 首接口没给）")
                     }
@@ -302,10 +212,6 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
             ImportState(error = "写入本地失败（存储空间不足？）。已回滚，没有留下半个歌单。")
         }
     }
-
-    /** 两侧卡片用的封面：取最新取回的四首，随分页往前滚。 */
-    private fun coversOf(songs: List<com.am.music.data.model.Song>): List<String> =
-        songs.takeLast(4).mapNotNull { it.artworkUri?.toString() }
 
     /** 取数阶段可以取消；写库是单个事务，走到那一步就让它写完。 */
     fun cancelImport() {
