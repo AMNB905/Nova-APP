@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.DragHandle
@@ -84,6 +85,8 @@ import com.am.music.ui.components.SongActionsDialog
 import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.SongListSkeleton
 import com.am.music.ui.components.rememberPlayAction
+import com.am.music.ui.listen.rememberListenQuickAdd
+import com.am.music.ui.listen.rememberListenRoom
 import com.am.music.ui.components.dragReorderContainer
 import com.am.music.ui.components.rememberDragReorderState
 import com.am.music.ui.theme.pressFeedback
@@ -110,6 +113,9 @@ fun PlaylistDetailScreen(
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val playAction = rememberPlayAction(container)
+    // 正在一起听时，整张歌单可以一把推进房间队列
+    val listenRoom = rememberListenRoom(container)
+    val quickAdd = rememberListenQuickAdd(container)
 
     // 歌单内搜索：搜索条「展开/收起」有动画，筛选走 120ms 防抖 + 后台线程，
     // 700 首的歌单边打边筛也不会把输入框卡住。
@@ -223,6 +229,19 @@ fun PlaylistDetailScreen(
                             viewModel.togglePublic()
                         },
                     )
+                    // 正在一起听：不用回房间页一首首挑，整张歌单直接进队列
+                    if (listenRoom != null && quickAdd != null) {
+                        DropdownMenuItem(
+                            text = { Text("全部加入一起听 · ${listenRoom.name}") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuOpen = false
+                                quickAdd(uiState.songs.filter { it.isOnline })
+                            },
+                        )
+                    }
                 }
             }
             TextButton(onClick = onAddSongs) {

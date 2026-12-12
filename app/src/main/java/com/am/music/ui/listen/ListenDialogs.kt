@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +51,9 @@ import com.am.music.data.model.Song
 import com.am.music.ui.social.nameOf
 import com.am.music.ui.social.rememberAliases
 import com.am.music.ui.theme.pressFeedback
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -146,6 +151,9 @@ internal fun AddSongDialog(
     var keyword by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    // 多源搜索：每个源各返回多少条，点源标签可只看那一源
+    var counts by remember { mutableStateOf<Map<OnlinePlatform, Int>>(emptyMap()) }
+    var sourceFilter by remember { mutableStateOf<OnlinePlatform?>(null) }
 
     // 歌单态
     var playlists by remember { mutableStateOf<List<PlaylistEntity>?>(null) }
@@ -165,12 +173,26 @@ internal fun AddSongDialog(
     }
 
     fun doSearch() {
-        if (keyword.isBlank()) return
+        val query = keyword.trim()
+        if (query.isEmpty()) return
         scope.launch {
             searching = true
-            results = runCatching {
-                container.onlineMusicRepository.search(keyword.trim(), OnlinePlatform.QQ)
-            }.getOrDefault(emptyList())
+            // 四个音源一起搜：只搜 QQ 时冷门歌、翻唱、现场版经常一条都不出来，
+            // 用户还得换个源再搜一遍。多源并发 + 结果合并，谁有就显示谁。
+            val found = coroutineScope {
+                OnlinePlatform.entries
+                    .map { platform ->
+                        async {
+                            platform to runCatching {
+                                container.onlineMusicRepository.search(query, platform)
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                    .awaitAll()
+            }
+            counts = found.associate { it.first to it.second.size }
+            results = found.flatMap { it.second }.distinctBy { it.key }
+            sourceFilter = null
             searching = false
         }
     }
@@ -271,27 +293,68 @@ internal fun AddSongDialog(
                             value = keyword,
                             onValueChange = { keyword = it },
                             singleLine = true,
-                            label = { Text("搜索歌曲") },
+                            label = { Text("搜索歌曲（四个音源一起搜）") },
                             shape = RoundedCornerShape(Radius.Card),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onSearch = { doSearch() },
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { doSearch() }, enabled = keyword.isNotBlank() && !searching) {
                             Text(if (searching) "…" else "搜索")
                         }
                     }
+                    // 源筛选：搜出来几十条时按源收窄；每源条数直接写标签上，一眼知道哪边有货
+                    if (counts.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            item(key = "all") {
+                                SourceChip(
+                                    label = "全部 ${results.size}",
+                                    selected = sourceFilter == null,
+                                    onClick = { sourceFilter = null },
+                                )
+                            }
+                            OnlinePlatform.entries.forEach { platform ->
+                                val count = counts[platform] ?: 0
+                                if (count > 0) {
+                                    item(key = platform.key) {
+                                        SourceChip(
+                                            label = "${platform.label} $count",
+                                            selected = sourceFilter == platform,
+                                            onClick = { sourceFilter = platform },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
+                    val shown = if (sourceFilter == null) results else results.filter { it.platform == sourceFilter }
                     when {
                         results.isEmpty() && !searching -> Text(
-                            text = "输入歌名搜一下，勾选后点下方按钮批量加入",
+                            text = "输入歌名搜一下，QQ/网易/波点/汽水 会一起搜，勾选后批量加入",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         results.isEmpty() -> Text("搜索中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        shown.isEmpty() -> Text(
+                            text = "这个音源没有搜到，切回「全部」看看别的源",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         else -> SongPickList(
-                            songs = results,
+                            songs = shown,
                             picked = picked,
                             onToggle = ::toggle,
                             emptyHint = null,
+                            showSource = true,
+                            listHeight = 268.dp,
                         )
                     }
                 } else {
@@ -411,15 +474,18 @@ internal fun AddSongDialog(
     )
 }
 
-/** 勾选列表：行点击切换勾选，勾过的行右侧打勾。 */
+/** 勾选列表：行点击切换勾选，勾过的行右侧打勾；[showSource] 时在歌手后面标出音源。 */
 @Composable
 internal fun SongPickList(
     songs: List<Song>,
     picked: Map<String, Song>,
     onToggle: (Song) -> Unit,
     @Suppress("UNUSED_PARAMETER") emptyHint: String?,
+    showSource: Boolean = false,
+    // 搜索页签上面多了源筛选一行，列表相应矮一点，小屏上弹窗才不会顶到按钮
+    listHeight: androidx.compose.ui.unit.Dp = 300.dp,
 ) {
-    LazyColumn(modifier = Modifier.height(300.dp)) {
+    LazyColumn(modifier = Modifier.height(listHeight)) {
         itemsIndexed(songs, key = { _, it -> it.key }) { _, song ->
             val pickedNow = song.key in picked
             Row(
@@ -454,6 +520,16 @@ internal fun SongPickList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    if (showSource) {
+                        song.platform?.let { platform ->
+                            Text(
+                                text = platform.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
                 if (pickedNow) {
                     Icon(
@@ -466,6 +542,29 @@ internal fun SongPickList(
             }
         }
     }
+}
+
+/** 音源筛选胶囊：选中时实底，未选中时浅底。 */
+@Composable
+internal fun SourceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(Radius.Card))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
 }
 
 internal fun formatMs(ms: Long): String {

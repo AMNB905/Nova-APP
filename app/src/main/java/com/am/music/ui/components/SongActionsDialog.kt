@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Search
@@ -43,6 +44,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.ui.listen.rememberListenQuickAdd
+import com.am.music.ui.listen.rememberListenRoom
 import com.am.music.ui.theme.pressFeedback
 
 @Composable
@@ -88,6 +91,19 @@ fun SongActionsDialog(
                         icon = Icons.Default.Search,
                         label = "相似歌曲",
                         onClick = { overlay = 1 },
+                    )
+                }
+                // 正在一起听：不用先回房间页，任何列表里点开一首歌都能直接进房间队列
+                val room = rememberListenRoom(container)
+                val quickAdd = rememberListenQuickAdd(container)
+                if (room != null && quickAdd != null && song.isOnline) {
+                    ActionRow(
+                        icon = Icons.Default.Group,
+                        label = "加入一起听 · ${room.name}",
+                        onClick = {
+                            quickAdd(listOf(song))
+                            onDismiss()
+                        },
                     )
                 }
                 ActionRow(

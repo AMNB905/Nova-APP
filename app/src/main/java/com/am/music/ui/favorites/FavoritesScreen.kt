@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
@@ -83,6 +84,8 @@ import com.am.music.ui.components.SongListSkeleton
 import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
+import com.am.music.ui.listen.rememberListenQuickAdd
+import com.am.music.ui.listen.rememberListenRoom
 import com.am.music.ui.components.keyedRows
 import com.am.music.ui.components.dragReorderContainer
 import com.am.music.ui.components.rememberDragReorderState
@@ -106,6 +109,9 @@ fun FavoritesScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
     val playAction = rememberPlayAction(container) { message = it }
+    // 正在一起听时，把整张「我喜欢」也能一把推进房间队列
+    val listenRoom = rememberListenRoom(container)
+    val quickAdd = rememberListenQuickAdd(container)
 
     // 歌单内搜索：与歌单详情页同一套交互（展开动画 + 120ms 防抖后台筛选）
     var searching by remember { mutableStateOf(false) }
@@ -223,6 +229,17 @@ fun FavoritesScreen(
                                 PlaybackNotice.brief("已加入下载：${songs.size} 首（320K）")
                             },
                         )
+                        // 正在一起听：整张「我喜欢」一次进房间队列，不用回房间页一首首挑
+                        if (listenRoom != null && quickAdd != null) {
+                            DropdownMenuItem(
+                                text = { Text("全部加入一起听 · ${listenRoom.name}") },
+                                leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    quickAdd(displaySongs.filter { it.isOnline })
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("清空收藏", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
