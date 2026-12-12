@@ -204,6 +204,20 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // 音效（均衡器 / 低音增强）：挂在这条输出会话上，对任何音源都生效。
+        // 会话 id 在首帧出声后才有，之后声道重建/切蓝牙还可能变，所以两个入口都接。
+        val soundStore = (application as AMMusicApp).container.settingsRepository
+        SoundEffects.updateProfile(soundStore.soundEffectValue)
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                SoundEffects.attachSession(audioSessionId)
+            }
+        })
+        runCatching { SoundEffects.attachSession(player.audioSessionId) }
+        scope.launch {
+            soundStore.soundEffect.collect { SoundEffects.updateProfile(it) }
+        }
+
         // 开关一改，立即按新形态重画一次通知（否则要等下一次播放/暂停才生效）
         scope.launch {
             settings.hideSystemMediaIsland.drop(1).collect {
@@ -253,6 +267,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        // 播放器要没了，音频效果必须跟着放开，不然会一直挂着一个没人管的 EQ
+        SoundEffects.release()
         mainHandler.removeCallbacksAndMessages(null)
         // 服务是跟着「正在播放」走的：停在这里说明播放已经结束，
         // 还没到点的定时关闭就不再对下一次播放生效（否则今晚设的定时会在明天一开播就误停）。

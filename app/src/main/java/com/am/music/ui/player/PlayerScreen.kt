@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
@@ -75,6 +76,7 @@ import com.am.music.data.cover.CoverOverrideStore
 import com.am.music.data.cover.CoverTransform
 import com.am.music.data.cover.CustomCover
 import com.am.music.playback.PlaybackNotice
+import com.am.music.playback.SoundEffects
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -108,6 +110,8 @@ fun PlayerScreen(
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     // 定时剩余显示在 ⋯ 菜单里：设完不用再退回设置页确认它还在跑
     val sleepRemaining by container.sleepTimer.remainingSeconds.collectAsStateWithLifecycle()
+    // 音效配置：菜单里要显示「音效 已开/关」，所以提到页面级收一次，弹窗和菜单共用
+    val soundProfile by container.settingsRepository.soundEffect.collectAsStateWithLifecycle()
     // 汽水「整首解密再播」的进度：当前歌正在解密时播放页给出等待卡
     val prepareStates by container.qishuiPrepare.states.collectAsStateWithLifecycle()
     val song = state.currentSong
@@ -122,6 +126,8 @@ fun PlayerScreen(
     var showSleepDialog by remember { mutableStateOf(false) }
     // 倍速改成「选一档」：只循环点的话，想要 0.75 得转一圈，还不知道下一档是什么
     var showSpeedDialog by remember { mutableStateOf(false) }
+    // 音效（均衡器 / 低音增强）：话筒之外唯一需要随时摸的调音入口，所以也放播放页
+    var showSoundDialog by remember { mutableStateOf(false) }
     // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
     BackHandler(enabled = clearScreen) { clearScreen = false }
 
@@ -307,6 +313,17 @@ fun PlayerScreen(
         )
     }
 
+    if (showSoundDialog) {
+        val soundSupport by SoundEffects.support.collectAsStateWithLifecycle()
+        SoundEffectDialog(
+            profile = soundProfile,
+            support = soundSupport,
+            onPreview = container.settingsRepository::previewSoundEffect,
+            onCommit = container.settingsRepository::setSoundEffect,
+            onDismiss = { showSoundDialog = false },
+        )
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
@@ -330,6 +347,8 @@ fun PlayerScreen(
                 sleepRemainingSeconds = sleepRemaining,
                 onOpenSpeedPicker = { showSpeedDialog = true },
                 onOpenSleepTimer = { showSleepDialog = true },
+                onOpenSoundEffect = { showSoundDialog = true },
+                soundEffectOn = soundProfile.enabled,
                 onShareToFriend = { showShare = true },
                 menuExpanded = showMenu,
                 onMenuExpandedChange = { showMenu = it },
@@ -519,6 +538,8 @@ private fun PlayerTopBar(
     sleepRemainingSeconds: Long,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenSoundEffect: () -> Unit,
+    soundEffectOn: Boolean,
     onShareToFriend: () -> Unit,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
@@ -593,6 +614,24 @@ private fun PlayerTopBar(
                         },
                     )
                     // 队列在下方播放条右侧已经有一个图标入口了，菜单里再放一遍是重复的
+                    DropdownMenuItem(
+                        text = { Text(if (soundEffectOn) "音效 · 已开" else "音效") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = if (soundEffectOn) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onOpenSoundEffect()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("倍速 " + formatSpeed(speed)) },
                         leadingIcon = {

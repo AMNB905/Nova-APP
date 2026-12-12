@@ -89,6 +89,26 @@ class SettingsRepository(context: Context) {
     val mixWithOthersValue: Boolean
         get() = _mixWithOthers.value
 
+    /**
+     * 音效（均衡器 / 低音增强）。
+     *
+     * 存在这里而不是播放服务里：界面要能读到当前曲线画滑块，服务要能读到同一份去挂效果，
+     * 中间靠这条 StateFlow 广播，改一次全链路立即生效（不用重启播放）。
+     */
+    private val _soundEffect = MutableStateFlow(
+        SoundEffectProfile.restore(
+            enabled = prefs.getBoolean(KEY_SOUND_ON, false),
+            presetName = prefs.getString(KEY_SOUND_PRESET, null),
+            custom = prefs.getString(KEY_SOUND_CUSTOM, null),
+            bass = prefs.getInt(KEY_SOUND_BASS, 0),
+        )
+    )
+    val soundEffect: StateFlow<SoundEffectProfile> = _soundEffect.asStateFlow()
+
+    /** 播放服务/引擎同步读取当前音效配置。 */
+    val soundEffectValue: SoundEffectProfile
+        get() = _soundEffect.value
+
     /** 歌单页默认用哪种看法：列表（海报墙）或唱片架。 */
     private val _playlistViewMode = MutableStateFlow(
         PlaylistViewMode.fromName(prefs.getString(KEY_PLAYLIST_VIEW, null))
@@ -171,6 +191,27 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_COVER_3D, value).apply()
     }
 
+    fun setSoundEffect(profile: SoundEffectProfile) {
+        if (_soundEffect.value == profile) return
+        previewSoundEffect(profile)
+        prefs.edit()
+            .putBoolean(KEY_SOUND_ON, profile.enabled)
+            .putString(KEY_SOUND_PRESET, profile.preset.name)
+            .putString(KEY_SOUND_CUSTOM, profile.custom.joinToString(","))
+            .putInt(KEY_SOUND_BASS, profile.bassBoost)
+            .apply()
+    }
+
+    /**
+     * 只推给引擎试听，不落盘。
+     *
+     * 拖曲线时每帧都会调，每帧写一次 SharedPreferences 会掉帧；松手再 [setSoundEffect] 落盘。
+     */
+    fun previewSoundEffect(profile: SoundEffectProfile) {
+        if (_soundEffect.value == profile) return
+        _soundEffect.value = profile
+    }
+
     private companion object {
         const val KEY_QUALITY = "audio_quality"
         const val KEY_THEME = "theme_mode"
@@ -182,5 +223,9 @@ class SettingsRepository(context: Context) {
         const val KEY_ACCENT = "theme_accent"
         const val KEY_PLAYLIST_VIEW = "playlist_view_mode"
         const val KEY_COVER_3D = "player_cover_3d"
+        const val KEY_SOUND_ON = "sound_effect_enabled"
+        const val KEY_SOUND_PRESET = "sound_effect_preset"
+        const val KEY_SOUND_CUSTOM = "sound_effect_custom"
+        const val KEY_SOUND_BASS = "sound_effect_bass"
     }
 }
