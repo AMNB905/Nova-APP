@@ -6,6 +6,7 @@ import com.am.music.data.model.SongFacts
 import com.am.music.data.model.SongSource
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * 接口 JSON → 领域对象的全部解析逻辑。
@@ -262,4 +263,79 @@ internal object MusicParsing {
         }
         return false
     }
+
+    // ------------------------------------------------------------------
+    // 网易云新接口（/wy/api/lyric/full、/wy/api/recommend/daily）
+    // ------------------------------------------------------------------
+
+    /** yrc 一行：`[行开始ms,行时长ms]`。 */
+    private val YRC_LINE = Regex("^\\[(\\d+),(\\d+)]")
+
+    /** yrc 里的一个字：`(字偏移ms,字时长ms[,0])文字`。第三个数字是可选的，别写死。 */
+    private val YRC_WORD = Regex("\\((\\d+),(\\d+)(?:,\\d+)?\\)([^()\\[]*)")
+
+    /**
+     * yrc → 逐字 LRC（`[00:28.950]故[00:29.200]事`）。
+     *
+     * 逐字歌词本来只有 QQ 音源有，网易云只给整句，所以歌词页一直不能对网易云做
+     * 逐字扫光。后端 `/wy/api/lyric/full?word=1` 拿到了上游的 yrc，
+     * 这里转成 App 已经能吃的那套逐字 LRC，后面 [com.am.music.data.lyrics.LrcParser]
+     * 和扫光逻辑一行都不用改。
+     *
+     * 时间是「行开始 + 字偏移」的绝对毫秒；对不上的行（没有行头、没有字）直接丢，
+     * 宁可退回整句也不要给出错位的时间轴。
+     */
+    fun yrcToWordLrc(yrc: String): String {
+        if (yrc.isBlank()) return ""
+        val out = StringBuilder()
+        yrc.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            val head = YRC_LINE.find(line) ?: return@forEach
+            val lineStart = head.groupValues[1].toLongOrNull() ?: return@forEach
+            val body = line.substring(head.range.last + 1)
+            val words = StringBuilder()
+            YRC_WORD.findAll(body).forEach { word ->
+                val offset = word.groupValues[1].toLongOrNull() ?: 0L
+                val text = word.groupValues[3]
+                if (text.isNotBlank()) words.append(lrcTime(lineStart + offset)).append(text)
+            }
+            if (words.isNotEmpty()) out.append(words).append('\n')
+        }
+        return out.toString().trimEnd('\n')
+    }
+
+    private fun lrcTime(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        return String.format(
+            Locale.US,
+            "[%02d:%02d.%03d]",
+            safe / 60_000,
+            (safe % 60_000) / 1000,
+            safe % 1000,
+        )
+    }
+
+    /**
+     * `/wy/api/lyric/full` → 歌词文本。
+     *
+     * 有逐字就用转换后的逐字 LRC，没有就退回上游整句 LRC（`has_word=false` 是常态，
+     * 老歌、纯音乐都可能没有）。两者都空时返回 null，让调用方回落旧接口。
+     */
+    fun neteaseLyricFull(body: String): String? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return null
+        val yrc = data.optString("yrc")
+        if (data.optBoolean("has_word") && yrc.isNotBlank()) {
+            val converted = yrcToWordLrc(yrc)
+            if (converted.isNotBlank()) return converted
+        }
+        data.optString("lrc").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    /** `/wy/api/recommend/daily` → Song：data 就是 trackOut 数组，与搜索结果同一口径。 */
+    fun neteaseDaily(body: String): List<Song> = runCatching {
+        val array = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        (0 until array.length()).mapNotNull { index ->
+            song(array.optJSONObject(index), OnlinePlatform.NETEASE)
+        }
+    }.getOrDefault(emptyList())
 }

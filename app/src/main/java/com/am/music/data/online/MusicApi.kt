@@ -187,8 +187,14 @@ class MusicApi(
         val raw = when (platform) {
             OnlinePlatform.QQ -> request(p("p05"), mapOf("mid" to song.id))
                 ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
-            OnlinePlatform.NETEASE -> request(p("p06"), mapOf("id" to song.id))
-                ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+            OnlinePlatform.NETEASE -> {
+                // 逐字优先：/wy/api/lyric/full 带回 yrc，转成逐字 LRC 后歌词页就能扫词；
+                // 这条路径不存在（旧后端 404）或没有 yrc 时，退回 /wy/api/lyric 的整句歌词。
+                val full = request(p("p37"), mapOf("id" to song.id, "word" to "1"))
+                    ?.let { MusicParsing.neteaseLyricFull(it) }
+                full ?: request(p("p06"), mapOf("id" to song.id))
+                    ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+            }
             // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成了逐字 LRC，data 是对象取 content
             OnlinePlatform.QISHUI -> request(p("p29"), mapOf("id" to song.id))
                 ?.let { runCatching { JSONObject(it).optJSONObject("data")?.optString("content").orEmpty() }.getOrNull() }
@@ -402,13 +408,25 @@ class MusicApi(
     ): List<Song> = withContext(Dispatchers.IO) {
         when (platform) {
             OnlinePlatform.NETEASE -> {
-                val body = cachedRequest(
-                    cacheKey = dailyKey(limit, platform),
+                // 新后端 /wy/api/recommend/daily 直接回 trackOut 数组（带封面、体积、码率）；
+                // 拿不到（旧后端）再走 sy/netease_daily_songs.php 的 items。
+                val fresh = cachedRequest(
+                    cacheKey = dailyKey(limit, platform) + "-v2",
                     forceRefresh = forceRefresh,
-                    path = p("p12"),
-                    params = mapOf("limit" to limit.toString()),
-                ) ?: return@withContext emptyList()
-                parseNeteaseDaily(body)
+                    path = p("p38"),
+                    params = emptyMap(),
+                )?.let { MusicParsing.neteaseDaily(it) }.orEmpty()
+                if (fresh.isNotEmpty()) {
+                    fresh.take(limit)
+                } else {
+                    val legacy = cachedRequest(
+                        cacheKey = dailyKey(limit, platform),
+                        forceRefresh = forceRefresh,
+                        path = p("p12"),
+                        params = mapOf("limit" to limit.toString()),
+                    ) ?: return@withContext emptyList()
+                    parseNeteaseDaily(legacy)
+                }
             }
 
             OnlinePlatform.QQ -> {
