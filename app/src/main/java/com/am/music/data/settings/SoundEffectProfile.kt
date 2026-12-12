@@ -25,12 +25,11 @@ data class SoundEffectProfile(
     val curve: List<Float>
         get() = if (preset == EqPreset.CUSTOM) custom.normalized() else preset.curve
 
-    /** 点「平直」时顺手把自定义也清干净，免得下次切回自定义还留着旧手指印。 */
-    fun withPreset(next: EqPreset): SoundEffectProfile = when (next) {
-        EqPreset.CUSTOM -> copy(enabled = true, preset = next)
-        EqPreset.FLAT -> copy(enabled = true, preset = next, custom = zeroCurve())
-        else -> copy(enabled = true, preset = next)
-    }
+    /**
+     * 切预设。自定义那条曲线一直留着——「平直」只是这一刻不染色，
+     * 不该把用户手调的东西抹掉，否则来回切一下就白调了。
+     */
+    fun withPreset(next: EqPreset): SoundEffectProfile = copy(enabled = true, preset = next)
 
     fun withBand(index: Int, gainDb: Float): SoundEffectProfile {
         val gains = curve.toMutableList()

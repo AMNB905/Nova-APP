@@ -1,5 +1,7 @@
 package com.am.music.ui.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -84,11 +86,20 @@ fun SoundEffectDialog(
                 .padding(horizontal = 24.dp),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = "音效",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "音效",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    // 按住听原声：调音时最需要的就是「和没开比一比」，松手立刻切回自己的曲线
+                    if (draft.enabled) {
+                        CompareButton { original ->
+                            onPreview(if (original) draft.copy(enabled = false) else draft)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,15 +110,10 @@ fun SoundEffectDialog(
                     }
                     items(EqPreset.entries.size) { index ->
                         val preset = EqPreset.entries[index]
-                        // 「自定义」不是能点出来的预设，只有手动拉过曲线才会变成它
-                        if (preset != EqPreset.CUSTOM) {
-                            Chip(preset.label, draft.enabled && draft.preset == preset) {
-                                commit(draft.withPreset(preset))
-                            }
+                        Chip(preset.label, draft.enabled && draft.preset == preset) {
+                            // 点「自定义」回到自己上次调的那条曲线，没调过就是平直
+                            commit(draft.withPreset(preset))
                         }
-                    }
-                    if (draft.enabled && draft.preset == EqPreset.CUSTOM) {
-                        item { Chip(EqPreset.CUSTOM.label, true) {} }
                     }
                 }
 
@@ -188,6 +194,53 @@ fun SoundEffectDialog(
             }
         }
     }
+}
+
+/**
+ * 「对比」：按住切回原声，松手回到自己的曲线。
+ * 用按住而不是点一下切换，是因为调音时来回点的次数很密，按住更好控制节奏。
+ */
+@Composable
+private fun CompareButton(onCompare: (Boolean) -> Unit) {
+    var holding by remember { mutableStateOf(false) }
+    val background by animateColorAsState(
+        targetValue = if (holding) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        animationSpec = tween(120),
+        label = "compareBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (holding) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(120),
+        label = "compareFg",
+    )
+    Text(
+        text = if (holding) "原声" else "对比",
+        style = MaterialTheme.typography.labelMedium,
+        color = contentColor,
+        modifier = Modifier
+            .clip(RoundedCornerShape(Radius.Control))
+            .background(background)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        onCompare(true)
+                        tryAwaitRelease()
+                        holding = false
+                        onCompare(false)
+                    },
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /**
