@@ -387,6 +387,49 @@ internal object MusicParsing {
         data.optString("desc").isNotBlank() || data.optString("name").isNotBlank()
     }.getOrDefault(false)
 
+    // ------------------------------------------------------------------
+    // 统一音质探测（/api/quality/probe）
+    // ------------------------------------------------------------------
+
+    /**
+     * 跨音源真实音质探测：`data.results[0]` → 各档的实测码率与体积。
+     *
+     * 服务端已经把 QQ / 网易 / 波点 / 汽水四家的口径拉平，客户端不再自己算：
+     * `available` 是「整首、码率达到门槛」，`playable` 是「能出声」，`trial` 是「只有试听」。
+     * 单首失败时 `error` 非空，这里直接当没探到。
+     */
+    fun qualityReport(body: String): QualityReport? = runCatching {
+        val root = JSONObject(body)
+        val data = root.optJSONObject("data") ?: return null
+        val result = data.optJSONArray("results")?.optJSONObject(0) ?: return null
+        result.optString("error").takeIf { it.isNotBlank() }?.let { return null }
+
+        val array = result.optJSONArray("qualities") ?: return null
+        val tiers = (0 until array.length()).mapNotNull { index ->
+            val obj = array.optJSONObject(index) ?: return@mapNotNull null
+            val quality = obj.optString("quality")
+            if (quality.isBlank()) return@mapNotNull null
+            QualityTier(
+                quality = quality,
+                label = obj.optString("label").ifBlank { quality },
+                ext = obj.optString("ext"),
+                available = obj.optBoolean("available"),
+                playable = obj.optBoolean("playable"),
+                trial = obj.optBoolean("trial"),
+                bitrate = obj.optInt("bitrate"),
+                size = obj.optLong("size"),
+                native = obj.optString("native").takeIf { it.isNotBlank() },
+                note = obj.optString("note").takeIf { it.isNotBlank() },
+            )
+        }
+        QualityReport(
+            tiers = tiers,
+            best = result.optString("best"),
+            playable = result.optBoolean("playable", true),
+            note = result.optString("note").takeIf { it.isNotBlank() },
+        )
+    }.getOrNull()
+
     /**
      * `/qq/api/song?mid=` → 数字 songid。
      *

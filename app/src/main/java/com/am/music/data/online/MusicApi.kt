@@ -193,6 +193,25 @@ class MusicApi(
             }.getOrNull()
         }
 
+    /**
+     * 跨音源真实音质探测：一次拿到这首歌每一档的实测码率 / 体积 / 是否只有试听。
+     *
+     * 路径没进加密路径表（那张表按 id 索引，加一条要重刷整块密文），
+     * 这里直接用字面量——它本来也不是需要隐藏的敏感接口。
+     */
+    suspend fun probeQuality(song: Song): QualityReport? = withContext(Dispatchers.IO) {
+        val source = when (song.platform) {
+            OnlinePlatform.QQ -> "qq"
+            OnlinePlatform.NETEASE -> "wy"
+            OnlinePlatform.BODIAN -> "bd"
+            OnlinePlatform.QISHUI -> "qs"
+            else -> return@withContext null
+        }
+        val body = request("/api/quality/probe", mapOf("source" to source, "id" to song.id))
+            ?: return@withContext null
+        MusicParsing.qualityReport(body)
+    }
+
     suspend fun lyrics(song: Song): String? = withContext(Dispatchers.IO) {
         val platform = song.platform ?: return@withContext null
         val raw = when (platform) {

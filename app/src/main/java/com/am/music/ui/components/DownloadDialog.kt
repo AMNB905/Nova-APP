@@ -66,7 +66,9 @@ fun DownloadDialog(
     var rows by remember(song.key) { mutableStateOf<List<DownloadEntity>>(emptyList()) }
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
     // 音质探测：上次探过的结果直接用，没探过就等用户点
-    var probes by remember(song.key) { mutableStateOf(repo.cachedProbe(song.key).orEmpty()) }
+    var report by remember(song.key) {
+        mutableStateOf<com.am.music.data.online.QualityReport?>(repo.cachedProbe(song.key))
+    }
     var probing by remember(song.key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -96,9 +98,8 @@ fun DownloadDialog(
         },
         text = {
             Column(Modifier.heightIn(max = 340.dp)) {
-                // 音质探测：三档一起探，只发 Range 0-1 的请求，不会真把歌下下来
-                val best = probes.filter { it.available }
-                    .maxByOrNull { DownloadsRepository.rank(it.quality) }
+                // 音质探测：服务端逐档量真实码率和体积
+                val best = report?.let { r -> r.tier(r.best) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -110,9 +111,11 @@ fun DownloadDialog(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = when {
-                                probing -> "正在问服务器要地址…"
-                                best != null -> "最高 ${best.format} · ${best.kbps}K · ${formatBytes(best.bytes)}"
-                                probes.isNotEmpty() -> "这个音源一档都拿不到"
+                                probing -> "正在逐档实测…"
+                                best != null -> "最高 ${best.label}" +
+                                    (if (best.bitrate > 0) " · ${best.bitrate / 1000}K" else "") +
+                                    (if (best.size > 0) " · ${formatBytes(best.size)}" else "")
+                                report != null -> "这个音源一档都拿不到"
                                 else -> "量一下每档真实码率和大小"
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -122,7 +125,7 @@ fun DownloadDialog(
                         )
                     }
                     Text(
-                        text = if (probing) "探测中" else if (probes.isEmpty()) "开始" else "重探",
+                        text = if (probing) "探测中" else if (report == null) "开始" else "重探",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -130,8 +133,7 @@ fun DownloadDialog(
                             .clickable(enabled = !probing) {
                                 probing = true
                                 scope.launch {
-                                    probes = runCatching { repo.probeQualities(song) }
-                                        .getOrDefault(emptyList())
+                                    report = runCatching { repo.probeQualities(song) }.getOrNull()
                                     probing = false
                                 }
                             }
@@ -157,7 +159,12 @@ fun DownloadDialog(
                         quality = quality,
                         row = row,
                         task = task,
-                        probe = probes.firstOrNull { it.quality == quality },
+                        // 无损档在服务端可能同时给 flac 和 hires，取更高那个
+                        probe = if (quality == "flac") {
+                            report?.losslessTier() ?: report?.tier(quality)
+                        } else {
+                            report?.tier(quality)
+                        },
                         onClick = {
                             when {
                                 task?.status == DownloadStatus.RUNNING ->
@@ -239,8 +246,10 @@ fun DownloadDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(Radius.Control))
                             .clickable(enabled = export?.status != com.am.music.data.download.MediaExporter.ExportState.Status.RUNNING) {
-                                // 已经有本地文件就用它那一档，没有就按 320K 下一份再存
-                                val quality = rows.firstOrNull()?.quality ?: "320"
+                                // 已有本地文件就用那一档，否则按探测出的最佳档，再不行才 320K
+                                val quality = rows.firstOrNull()?.quality
+                                    ?: report?.downloadQuality("320")
+                                    ?: "320"
                                 container.mediaExporter.exportAll(listOf(song), quality, folder)
                             }
                             .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -301,18 +310,20 @@ private fun QualityRow(
     quality: String,
     row: DownloadEntity?,
     task: com.am.music.data.download.DownloadTask?,
-    probe: DownloadsRepository.QualityProbe?,
+    probe: com.am.music.data.online.QualityTier?,
     onClick: () -> Unit,
 ) {
     val running = task?.status == DownloadStatus.RUNNING
     val failed = task?.status == DownloadStatus.FAILED
+    // 探测说这一档不可用就别让人点下去干等
+    val blocked = probe != null && !probe.available && row == null && !running
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radius.Control))
             .pressFeedback(scale = 1f, dim = 0.06f)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !blocked, onClick = onClick)
             .padding(vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -332,8 +343,13 @@ private fun QualityRow(
                         failed -> task.error ?: "失败"
                         row != null -> "${formatBytes(row.bytes)} · 实测 ${row.kbps}K"
                         probe == null -> "未下载"
-                        !probe.available -> "该音源没有这一档"
-                        else -> "${probe.format} · 实测 ${probe.kbps}K · ${formatBytes(probe.bytes)}"
+                        !probe.available -> probe.note ?: "这个音源没有这一档"
+                        probe.trial -> "${probe.label} · 只有试听片段"
+                        else -> buildString {
+                            append(probe.label)
+                            if (probe.bitrate > 0) append(" · 实测 ${probe.bitrate / 1000}K")
+                            if (probe.size > 0) append(" · ${formatBytes(probe.size)}")
+                        }
                     },
                     transitionSpec = {
                         fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))
@@ -355,6 +371,7 @@ private fun QualityRow(
                     running -> "取消"
                     failed -> "重试"
                     row != null -> "已下载"
+                    blocked -> "不可用"
                     else -> "下载"
                 },
                 style = MaterialTheme.typography.labelSmall,

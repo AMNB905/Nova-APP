@@ -7,6 +7,8 @@ import android.os.StatFs
 import com.am.music.data.db.DownloadEntity
 import com.am.music.data.db.DownloadsDao
 import com.am.music.data.model.OnlinePlatform
+import com.am.music.data.online.QualityReport
+import com.am.music.data.online.QualityTier
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongSource
 import com.am.music.playback.PlaybackNotice
@@ -84,6 +86,9 @@ class DownloadsRepository(
      * 逻辑，是播放能出声的那条路。下载拿不到地址时退到这条，才有机会救回来。
      */
     var resolver: (suspend (Song) -> Song?)? = null
+
+    /** 服务端真实音质探测出口，由 AppContainer 注入。 */
+    var qualityProbe: (suspend (Song) -> QualityReport?)? = null
 
     /**
      * 封面预热出口，由 AppContainer 注入。
@@ -562,8 +567,10 @@ class DownloadsRepository(
         Unit
     }
 
-    /** 一档音质的实测结果：有没有这档、什么格式、多少码率、多大。 */
-    data class QualityProbe(
+    private val probeCache = ConcurrentHashMap<String, QualityReport>()
+
+    /** 兜底探测的中间结果（只有三档、只有体积和格式）。 */
+    private data class QualityProbe(
         val quality: String,
         val available: Boolean,
         val format: String = "",
@@ -572,23 +579,49 @@ class DownloadsRepository(
         val note: String? = null,
     )
 
-    private val probeCache = ConcurrentHashMap<String, List<QualityProbe>>()
-
     /** 已经探测过的结果，打开面板就能直接显示，不用重探一遍。 */
-    fun cachedProbe(songKey: String): List<QualityProbe>? = probeCache[songKey]
+    fun cachedProbe(songKey: String): QualityReport? = probeCache[songKey]
 
     /**
-     * 逐档探一遍：能拿到直链的才算「有」，再顺手量一下文件多大、反推码率。
+     * 真实音质探测。
      *
-     * 为什么要量：各大平台标的「320K / 无损」经常名不副实（无损其实是 320 转的，
-     * 320 实际只有 128），码率和体积是唯一骗不了人的东西。
-     * 探测只发 Range 0-1 的请求，不会真的把歌下下来。
+     * 优先问服务端 `/api/quality/probe`：它按音源把候选档位全取一遍地址、再逐档 Range
+     * 量体积，还能识别「只有 30 秒试听」和「上游降级」，比客户端自己探三档准得多。
+     * 服务端不可用（没登录、断网、老服务端）时才退回本地三档估算。
+     *
+     * 探测只发 Range 请求，不会真的把歌下下来。
      */
-    suspend fun probeQualities(song: Song): List<QualityProbe> = withContext(Dispatchers.IO) {
+    suspend fun probeQualities(song: Song): QualityReport = withContext(Dispatchers.IO) {
+        val remote = qualityProbe?.let { runCatching { it(song) }.getOrNull() }
+        val report = remote?.takeIf { it.tiers.isNotEmpty() } ?: localReport(song)
+        probeCache[song.key] = report
+        report
+    }
+
+    /** 服务端探测不可用时的兜底：三档、能拿到地址就算「有」，体积靠 Range 量。 */
+    private suspend fun localReport(song: Song): QualityReport {
         val provider = urlProvider
-        val result = QUALITIES.map { quality -> probeOne(song, quality, provider) }
-        probeCache[song.key] = result
-        result
+        val tiers = QUALITIES.map { quality ->
+            val probe = probeOne(song, quality, provider)
+            QualityTier(
+                quality = probe.quality,
+                label = qualityLabel(quality),
+                ext = probe.format.lowercase(),
+                available = probe.available,
+                playable = probe.available,
+                trial = false,
+                bitrate = probe.kbps * 1000,
+                size = probe.bytes,
+                native = null,
+                note = probe.note,
+            )
+        }
+        val best = tiers.filter { it.available }.maxByOrNull { rank(it.quality) }?.quality.orEmpty()
+        return QualityReport(
+            tiers = tiers,
+            best = best,
+            note = if (tiers.none { it.available }) "本地也没探到可用地址，可能是没登录或音源异常" else "本地估算（服务端探测没连上）",
+        )
     }
 
     private suspend fun probeOne(

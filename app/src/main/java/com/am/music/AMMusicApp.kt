@@ -242,6 +242,10 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         downloadsRepository.resolver = { song ->
             onlineMusicRepository.resolve(song)
         }
+        // 真实音质探测：服务端逐档量体积算码率，客户端只负责展示
+        downloadsRepository.qualityProbe = { song ->
+            onlineMusicRepository.qualityReport(song)
+        }
 
         // 下载完成顺手把封面落本地（离线打开本地页也有图）
         downloadsRepository.coverPrefetch = { url -> coverCache.ensure(url) }

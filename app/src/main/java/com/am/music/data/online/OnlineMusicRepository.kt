@@ -146,6 +146,9 @@ interface OnlineMusicRepository {
     /** 歌曲资料（百科）：上游没有这条就返回 null。 */
     suspend fun songFacts(song: Song, forceRefresh: Boolean = false): SongFacts?
 
+    /** 真实音质探测：服务端逐档量体积算码率，失败返回 null（调用方自行降级）。 */
+    suspend fun qualityReport(song: Song): QualityReport?
+
     /** 听歌识曲：上传 8kHz/16bit/单声道 PCM，命中返回识别到的歌曲。 */
     suspend fun recognize(pcm: ByteArray): Song?
 
@@ -379,6 +382,8 @@ class RemoteOnlineMusicRepository(
 
     override suspend fun songFacts(song: Song, forceRefresh: Boolean): SongFacts? =
         api.songFacts(song, forceRefresh)
+
+    override suspend fun qualityReport(song: Song): QualityReport? = api.probeQuality(song)
 
     override suspend fun recognize(pcm: ByteArray): Song? = api.recognize(pcm)
 
