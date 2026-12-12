@@ -223,6 +223,25 @@ fun SettingsScreen(
                     }
                 },
             )
+            // 「保存到手机」落在哪个文件夹：默认 Music/Nova，改一次就记住
+            val saveFolder by container.settingsRepository.downloadFolder.collectAsStateWithLifecycle()
+            var showFolderDialog by remember { mutableStateOf(false) }
+            ActionRow(
+                title = "保存到手机的目录",
+                subtitle = "Music/$saveFolder",
+                action = "更改",
+                onAction = { showFolderDialog = true },
+            )
+            if (showFolderDialog) {
+                com.am.music.ui.components.SaveFolderDialog(
+                    current = saveFolder,
+                    onConfirm = {
+                        container.settingsRepository.setDownloadFolder(it)
+                        showFolderDialog = false
+                    },
+                    onDismiss = { showFolderDialog = false },
+                )
+            }
             ActionRow(
                 title = "一键清理",
                 subtitle = when {

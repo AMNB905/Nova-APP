@@ -120,6 +120,25 @@ class SettingsRepository(context: Context) {
     val cover3D: StateFlow<Boolean> = _cover3D.asStateFlow()
 
     /**
+     * 「保存到手机」的目录名（相对 Music/）。
+     *
+     * 只记相对路径：绝对路径在每台机器上都不同，用户也不需要看到 /storage/emulated/0 这种前缀。
+     * 允许带 `/` 做子目录（如 `Nova/收藏`）。
+     */
+    private val _downloadFolder = MutableStateFlow(
+        prefs.getString(KEY_DOWNLOAD_FOLDER, null)?.takeIf { it.isNotBlank() }
+            ?: com.am.music.data.download.MediaExporter.DEFAULT_FOLDER,
+    )
+    val downloadFolder: StateFlow<String> = _downloadFolder.asStateFlow()
+
+    fun setDownloadFolder(value: String) {
+        val cleaned = com.am.music.data.download.MediaExporter.folderLabel(value)
+        if (_downloadFolder.value == cleaned) return
+        _downloadFolder.value = cleaned
+        prefs.edit().putString(KEY_DOWNLOAD_FOLDER, cleaned).apply()
+    }
+
+    /**
      * 系统媒体岛（各家 ROM 的灵动岛/超级岛/媒体卡片）开关。
      *
      * false（默认）= 跟随系统：播放通知是标准 MediaStyle，系统想顶就顶。
@@ -227,5 +246,6 @@ class SettingsRepository(context: Context) {
         const val KEY_SOUND_PRESET = "sound_effect_preset"
         const val KEY_SOUND_CUSTOM = "sound_effect_custom"
         const val KEY_SOUND_BASS = "sound_effect_bass"
+        const val KEY_DOWNLOAD_FOLDER = "download_folder"
     }
 }

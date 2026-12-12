@@ -506,6 +506,52 @@ class DownloadsRepository(
         }
     }
 
+    /**
+     * 拿一份「已经躺在本地」的文件，没有就现下并等它落盘。
+     *
+     * 给「保存到手机」用：导出不该有三条下载实现，所以这里直接复用上面那套
+     * （断点续传、汽水解密、长度校验都在里面），只是在旁边等结果。
+     */
+    suspend fun ensureLocalFile(song: Song, quality: String): File? = withContext(Dispatchers.IO) {
+        recordsOf(song.key).firstOrNull()?.let { row ->
+            File(pathOf(row.fileName)).takeIf { it.exists() }?.let { return@withContext it }
+        }
+        if (urlProvider == null && resolver == null) return@withContext null
+        download(song, quality)
+        val id = "${song.key}@$quality"
+        val deadline = System.currentTimeMillis() + 180_000L
+        while (System.currentTimeMillis() < deadline) {
+            // 任何一档下完都算数（用户可能先前点过别的档，正好命中）
+            recordsOf(song.key).firstOrNull()?.let { row ->
+                File(pathOf(row.fileName)).takeIf { it.exists() }?.let { return@withContext it }
+            }
+            if (_tasks.value[id]?.status == DownloadStatus.FAILED) return@withContext null
+            kotlinx.coroutines.delay(350)
+        }
+        null
+    }
+
+    /** 这首歌的全部档位一起删（批量删除走这里，省得按档位一个个点）。 */
+    suspend fun deleteSong(songKey: String) {
+        val rows = withContext(Dispatchers.IO) {
+            runCatching { dao.bySong(songKey) }.getOrDefault(emptyList())
+        }
+        rows.forEach { delete(songKey, it.quality) }
+    }
+
+    /**
+     * 改已下载曲目的显示名。
+     *
+     * 只改记录里的标题，不动磁盘文件名：文件名是「songKey@音质」的 slug，
+     * 一旦改了，[offlineCopy] 之类按记录找文件的路径全要跟着变；用户看到的名字来自记录。
+     */
+    suspend fun renameDownload(row: DownloadEntity, newTitle: String) = withContext(Dispatchers.IO) {
+        val title = newTitle.trim()
+        if (title.isEmpty()) return@withContext
+        runCatching { dao.upsert(row.copy(title = title)) }
+        Unit
+    }
+
     suspend fun delete(songKey: String, quality: String) = withContext(Dispatchers.IO) {
         val row = runCatching { dao.find(songKey, quality) }.getOrNull()
         if (row != null) runCatching { File(pathOf(row.fileName)).delete() }

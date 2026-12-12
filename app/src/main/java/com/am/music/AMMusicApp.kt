@@ -70,6 +70,12 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 下载：文件落 filesDir，和播放缓存互不影响。 */
     val downloadsRepository = DownloadsRepository(context, database.downloadsDao())
 
+    /** 「保存到手机」：把歌写进公共 Music 目录并写标签（MP3/FLAC 内嵌，其余靠媒体库字段）。 */
+    val mediaExporter = com.am.music.data.download.MediaExporter(context, downloadsRepository)
+
+    /** 本机音乐的改名 / 删除（必要时拉起系统确认窗）。 */
+    val localAudioEditor = com.am.music.data.local.LocalAudioEditor(context)
+
     /** 好友本地元数据：备注 / 置顶（好友页用）。 */
     val friendMetaStore = com.am.music.data.account.FriendMetaStore(context)
 

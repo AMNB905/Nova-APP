@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Search
@@ -99,6 +100,16 @@ fun SongActionsDialog(
                         icon = Icons.Default.Download,
                         label = "下载",
                         onClick = { overlay = 3 },
+                    )
+                    // 存到公共音乐文件夹：能被系统音乐、车机、别的播放器看到（和「下载」的离线缓存不同）
+                    val folder by container.settingsRepository.downloadFolder.collectAsStateWithLifecycle()
+                    ActionRow(
+                        icon = Icons.Default.Folder,
+                        label = "保存到手机 · Music/$folder",
+                        onClick = {
+                            container.mediaExporter.exportAll(listOf(song), "320", folder)
+                            onDismiss()
+                        },
                     )
                 }
                 if (onRemoveFromPlaylist != null) {

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -79,6 +80,7 @@ import com.am.music.playback.PlaybackNotice
 import com.am.music.playback.SoundEffects
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
+import com.am.music.ui.components.DownloadDialog
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
@@ -128,6 +130,8 @@ fun PlayerScreen(
     var showSpeedDialog by remember { mutableStateOf(false) }
     // 音效（均衡器 / 低音增强）：话筒之外唯一需要随时摸的调音入口，所以也放播放页
     var showSoundDialog by remember { mutableStateOf(false) }
+    // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再进「更多」
+    var showDownloadDialog by remember { mutableStateOf(false) }
     // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
     BackHandler(enabled = clearScreen) { clearScreen = false }
 
@@ -324,6 +328,15 @@ fun PlayerScreen(
         )
     }
 
+    val currentSong = song
+    if (showDownloadDialog && currentSong != null) {
+        DownloadDialog(
+            song = currentSong,
+            container = container,
+            onDismiss = { showDownloadDialog = false },
+        )
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
@@ -348,6 +361,7 @@ fun PlayerScreen(
                 onOpenSpeedPicker = { showSpeedDialog = true },
                 onOpenSleepTimer = { showSleepDialog = true },
                 onOpenSoundEffect = { showSoundDialog = true },
+                onOpenDownload = { showDownloadDialog = true },
                 soundEffectOn = soundProfile.enabled,
                 onShareToFriend = { showShare = true },
                 menuExpanded = showMenu,
@@ -539,6 +553,7 @@ private fun PlayerTopBar(
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSoundEffect: () -> Unit,
+    onOpenDownload: () -> Unit,
     soundEffectOn: Boolean,
     onShareToFriend: () -> Unit,
     menuExpanded: Boolean,
@@ -630,6 +645,17 @@ private fun PlayerTopBar(
                         onClick = {
                             onMenuExpandedChange(false)
                             onOpenSoundEffect()
+                        },
+                    )
+                    // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再找
+                    DropdownMenuItem(
+                        text = { Text("下载 / 保存到手机") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                        },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onOpenDownload()
                         },
                     )
                     DropdownMenuItem(

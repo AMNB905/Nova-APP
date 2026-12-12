@@ -123,11 +123,89 @@ fun DownloadDialog(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "断网也能放，清缓存不删。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outline,
                 )
+                // 保存到手机：走公共 Music 目录，能被系统音乐和其它播放器看到（和上面的离线缓存不是一回事）
+                val folder by container.settingsRepository.downloadFolder.collectAsStateWithLifecycle()
+                val exportStates by container.mediaExporter.states.collectAsStateWithLifecycle()
+                var showFolder by remember { mutableStateOf(false) }
+                val export = exportStates[song.key]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(Radius.Control))
+                            .pressFeedback(scale = 1f, dim = 0.06f)
+                            .clickable { showFolder = true }
+                            .padding(vertical = 2.dp),
+                    ) {
+                        Text("保存到手机", style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = when (export?.status) {
+                                com.am.music.data.download.MediaExporter.ExportState.Status.RUNNING ->
+                                    if (export.total > 0) {
+                                        "写入中 ${(export.fraction * 100).toInt()}%"
+                                    } else {
+                                        "准备写入…"
+                                    }
+
+                                com.am.music.data.download.MediaExporter.ExportState.Status.DONE ->
+                                    "已保存到 Music/$folder"
+
+                                com.am.music.data.download.MediaExporter.ExportState.Status.FAILED ->
+                                    export.message ?: "保存失败"
+
+                                null -> "Music/$folder"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (export?.status == com.am.music.data.download.MediaExporter.ExportState.Status.FAILED) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    Text(
+                        text = when (export?.status) {
+                            com.am.music.data.download.MediaExporter.ExportState.Status.RUNNING -> "写入中"
+                            com.am.music.data.download.MediaExporter.ExportState.Status.DONE -> "再存一份"
+                            else -> "保存"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (export?.status == com.am.music.data.download.MediaExporter.ExportState.Status.RUNNING) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(Radius.Control))
+                            .clickable(enabled = export?.status != com.am.music.data.download.MediaExporter.ExportState.Status.RUNNING) {
+                                // 已经有本地文件就用它那一档，没有就按 320K 下一份再存
+                                val quality = rows.firstOrNull()?.quality ?: "320"
+                                container.mediaExporter.exportAll(listOf(song), quality, folder)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                    )
+                }
+
+                if (showFolder) {
+                    SaveFolderDialog(
+                        current = folder,
+                        onConfirm = {
+                            container.settingsRepository.setDownloadFolder(it)
+                            showFolder = false
+                        },
+                        onDismiss = { showFolder = false },
+                    )
+                }
             }
         },
     )

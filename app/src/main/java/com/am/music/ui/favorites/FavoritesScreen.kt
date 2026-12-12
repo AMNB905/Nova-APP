@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -70,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
 import com.am.music.data.model.Song
 import com.am.music.ui.components.MotionIconButton
+import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.EmptyState
@@ -177,6 +179,17 @@ fun FavoritesScreen(
                     Icon(
                         imageVector = if (searching) Icons.Default.Close else Icons.Default.Search,
                         contentDescription = if (searching) "关闭搜索" else "在我喜欢的里搜索",
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                MotionIconButton(onClick = {
+                    val songs = displaySongs
+                    songs.forEach { container.downloadsRepository.download(it, "320") }
+                    PlaybackNotice.brief("已加入下载：${songs.size} 首（320K）")
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "下载全部",
                         tint = MaterialTheme.colorScheme.secondary,
                     )
                 }

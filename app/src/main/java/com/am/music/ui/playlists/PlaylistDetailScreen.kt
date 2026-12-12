@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.DragHandle
@@ -81,6 +82,7 @@ import com.am.music.ui.components.keyedRows
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.InlineLoading
 import com.am.music.ui.components.SongActionsDialog
+import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.SongListSkeleton
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.dragReorderContainer
@@ -202,6 +204,19 @@ fun PlaylistDetailScreen(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // 整张歌单一次性下载：下载仓库自己有两条并发，全塞进去排队就行
+                    DropdownMenuItem(
+                        text = { Text("下载全部 ${uiState.songs.size} 首") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        onClick = {
+                            menuOpen = false
+                            val songs = uiState.songs
+                            songs.forEach { container.downloadsRepository.download(it, "320") }
+                            PlaybackNotice.brief("已加入下载：${songs.size} 首（320K）")
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(if (uiState.isPublic) "取消公开到主页" else "公开到主页") },
                         onClick = {

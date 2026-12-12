@@ -1,5 +1,6 @@
 package com.am.music.ui
 import com.am.music.ui.theme.Radius
+import com.am.music.data.local.MediaRequests
 
 import android.Manifest
 import android.app.Activity
@@ -323,9 +324,37 @@ fun AMMusicRoot(container: AppContainer) {
         if (!hasAudioPermission) {
             val permissions = buildList {
                 add(audioPermission)
+                // Android 9 及以下写公共 Music 目录还要这条老权限（10 起用 MediaStore 就不用了）
+                if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             }
             permissionLauncher.launch(permissions.toTypedArray())
+        }
+    }
+
+    // ------------------------------------------------------- 媒体库改动的系统确认窗
+    // 改名 / 删除本机音乐时，系统要用户点一次「允许」；这扇窗只能由 Activity 拉起，
+    // 这里挂一个统一的 launcher，业务侧只负责把 IntentSender 投进 MediaRequests。
+    val mediaConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val settled = MediaRequests.take()
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            settled?.onGranted?.invoke()
+        } else {
+            settled?.onDenied?.invoke()
+        }
+    }
+    val mediaRequest by MediaRequests.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(mediaRequest) {
+        val request = mediaRequest ?: return@LaunchedEffect
+        runCatching {
+            mediaConsentLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(request.sender).build()
+            )
+        }.onFailure {
+            MediaRequests.clear()
+            request.onDenied?.invoke()
         }
     }
 

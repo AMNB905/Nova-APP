@@ -6,8 +6,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +42,7 @@ import com.am.music.util.formatDuration
 import com.am.music.ui.components.IconAppear
 import com.am.music.ui.components.MotionIconButton
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongItem(
     song: Song,
@@ -47,15 +52,50 @@ fun SongItem(
     onMoreClick: (() -> Unit)? = null,
     /** 右侧的小角标（已下载的档位、实测码率等）；null 就不占位置。 */
     badge: String? = null,
+    /** 长按：列表里的多选入口。没有长按行为的列表传 null，点击手感一点不变。 */
+    onLongClick: (() -> Unit)? = null,
+    /** 进入多选后每行左侧出现勾选圈，点整行就是选/取消，而不是播放。 */
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .pressScale(0.985f)
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                }
+            )
             .padding(horizontal = 24.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+        }
+
         // 正在播的那行：封面套一圈主色细框并微微放大（弹簧），切歌时从上一行「走」到下一行，
         // 比只在右边多一个 ▶ 更能一眼找到当前是哪首
         val currentEmphasis by animateFloatAsState(

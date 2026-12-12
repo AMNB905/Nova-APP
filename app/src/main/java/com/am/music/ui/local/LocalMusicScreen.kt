@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -76,6 +77,11 @@ import com.am.music.ui.components.PhaseTransition
 import com.am.music.ui.components.IconAppear
 import com.am.music.ui.components.RotatingLoadingHint
 import com.am.music.ui.components.SongActionsDialog
+import com.am.music.ui.components.AmAlertDialog
+import com.am.music.ui.components.RenameSongDialog
+import com.am.music.playback.PlaybackNotice
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.am.music.ui.components.SongItem
 import com.am.music.ui.components.SongListSkeleton
 import com.am.music.ui.components.bottomBarInset
@@ -95,6 +101,15 @@ fun LocalMusicScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
+
+    // 多选：本地页两段（已下载 / 本机）用同一套选择状态，批量删除能一次跨两段
+    var selecting by remember { mutableStateOf(false) }
+    val selected = remember { androidx.compose.runtime.mutableStateMapOf<String, Song>() }
+    var batchConfirmDelete by remember { mutableStateOf(false) }
+    var renamingBatch by remember { mutableStateOf<Song?>(null) }
+    val scope = rememberCoroutineScope()
+    val downloadFolder by container.settingsRepository.downloadFolder.collectAsStateWithLifecycle()
+    val downloadKeys = remember(uiState.downloads) { uiState.downloads.map { it.key }.toSet() }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -173,7 +188,34 @@ fun LocalMusicScreen(
             contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
         ) {
             item(key = "header") {
-                Row(
+                if (selecting) {
+                    SelectionHeader(
+                        count = selected.size,
+                        allSelected = selected.size == visible.size && visible.isNotEmpty(),
+                        onSelectAll = {
+                            if (selected.size == visible.size) selected.clear()
+                            else visible.forEach { selected[it.key] = it }
+                        },
+                        onDone = {
+                            selecting = false
+                            selected.clear()
+                        },
+                        onRename = {
+                            selected.values.singleOrNull()?.let { renamingBatch = it }
+                        },
+                        onExport = {
+                            val downloaded = selected.values.filter { it.key in downloadKeys }
+                            if (downloaded.isEmpty()) {
+                                PlaybackNotice.brief("本机音乐已经在手机里了，只有「已下载」里的歌需要保存")
+                            } else {
+                                container.mediaExporter.exportAll(downloaded, "320", downloadFolder)
+                                selecting = false
+                                selected.clear()
+                            }
+                        },
+                        onDelete = { batchConfirmDelete = true },
+                    )
+                } else Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
@@ -287,6 +329,23 @@ fun LocalMusicScreen(
                             },
                         )
                     }
+                    // 多选：批量删除 / 批量保存到手机都从这里进（长按某一首也能进）
+                    if (visible.isNotEmpty()) {
+                        MotionIconButton(
+                            onClick = {
+                                selecting = true
+                                selected.clear()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Checklist,
+                                contentDescription = "多选",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                    }
                     DrawerOpenButton(container)
                 }
             }
@@ -336,7 +395,22 @@ fun LocalMusicScreen(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
                             modifier = animateListItem(),
-                            onClick = { container.playbackManager.playContext(results, index) },
+                            selectionMode = selecting,
+                            selected = song.key in selected,
+                            onLongClick = {
+                                if (!selecting) {
+                                    selecting = true
+                                    selected.clear()
+                                    selected[song.key] = song
+                                }
+                            },
+                            onClick = {
+                                if (selecting) {
+                                    toggleSelection(selected, song)
+                                } else {
+                                    container.playbackManager.playContext(results, index)
+                                }
+                            },
                             onMoreClick = { actionSong = song },
                             badge = song.downloadedQuality?.let { DownloadsRepository.qualityLabel(it) },
                         )
@@ -355,7 +429,22 @@ fun LocalMusicScreen(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
                             modifier = animateListItem(),
-                            onClick = { container.playbackManager.playContext(visible, index) },
+                            selectionMode = selecting,
+                            selected = song.key in selected,
+                            onLongClick = {
+                                if (!selecting) {
+                                    selecting = true
+                                    selected.clear()
+                                    selected[song.key] = song
+                                }
+                            },
+                            onClick = {
+                                if (selecting) {
+                                    toggleSelection(selected, song)
+                                } else {
+                                    container.playbackManager.playContext(visible, index)
+                                }
+                            },
                             onMoreClick = { actionSong = song },
                             badge = DownloadsRepository.qualityLabel(song.downloadedQuality ?: ""),
                         )
@@ -377,8 +466,21 @@ fun LocalMusicScreen(
                             song = song,
                             isCurrent = playbackState.currentSong?.key == song.key,
                             modifier = animateListItem(),
+                            selectionMode = selecting,
+                            selected = song.key in selected,
+                            onLongClick = {
+                                if (!selecting) {
+                                    selecting = true
+                                    selected.clear()
+                                    selected[song.key] = song
+                                }
+                            },
                             onClick = {
-                                container.playbackManager.playContext(visible, downloads.size + index)
+                                if (selecting) {
+                                    toggleSelection(selected, song)
+                                } else {
+                                    container.playbackManager.playContext(visible, downloads.size + index)
+                                }
                             },
                             onMoreClick = { actionSong = song },
                         )
@@ -396,11 +498,140 @@ fun LocalMusicScreen(
     }
 
     actionSong?.let { song ->
-        SongActionsDialog(
+        LocalSongActionsDialog(
             song = song,
             container = container,
+            downloaded = song.key in downloadKeys,
             onDismiss = { actionSong = null },
+            onChanged = { viewModel.load() },
         )
+    }
+
+    // 批量删除：下载的删记录 + 文件；本机的走系统确认窗，两条路合起来报一个数
+    if (batchConfirmDelete) {
+        AmAlertDialog(
+            onDismissRequest = { batchConfirmDelete = false },
+            title = { Text("删除 ${selected.size} 首？") },
+            text = {
+                Text(
+                    text = "已下载的会从 App 里删掉，本机文件会从手机里删除。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        batchConfirmDelete = false
+                        val victims = selected.values.toList()
+                        val downloaded = victims.filter { it.key in downloadKeys }
+                        val onDevice = victims.filter { it.key !in downloadKeys }
+                        selecting = false
+                        selected.clear()
+                        scope.launch {
+                            downloaded.forEach { container.downloadsRepository.deleteSong(it.key) }
+                            if (onDevice.isEmpty()) {
+                                PlaybackNotice.brief("已删除 ${downloaded.size} 首")
+                            } else {
+                                container.localAudioEditor.delete(onDevice) { ok, fail ->
+                                    val total = downloaded.size + ok
+                                    PlaybackNotice.brief(
+                                        when {
+                                            total > 0 && fail == 0 -> "已删除 $total 首"
+                                            total > 0 -> "已删除 $total 首，$fail 首没删掉"
+                                            else -> "系统没允许删除"
+                                        }
+                                    )
+                                    viewModel.load()
+                                }
+                            }
+                        }
+                    },
+                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { batchConfirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
+
+    renamingBatch?.let { song ->
+        RenameSongDialog(
+            current = song.title,
+            onConfirm = { next ->
+                renamingBatch = null
+                scope.launch {
+                    if (song.key in downloadKeys) {
+                        container.downloadsRepository.recordsOf(song.key).forEach { row ->
+                            container.downloadsRepository.renameDownload(row, next)
+                        }
+                        PlaybackNotice.brief("已改名为「${next.trim()}」")
+                    } else {
+                        container.localAudioEditor.rename(song, next) { ok ->
+                            PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
+                            if (ok) viewModel.load()
+                        }
+                    }
+                }
+            },
+            onDismiss = { renamingBatch = null },
+        )
+    }
+}
+
+/** 多选状态里点一行：选中/取消，不做播放。 */
+private fun toggleSelection(
+    selected: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Song>,
+    song: Song,
+) {
+    if (selected.containsKey(song.key)) selected.remove(song.key) else selected[song.key] = song
+}
+
+/**
+ * 多选时的头部：上面是计数 + 全选/完成，下面是这一批能做的事。
+ * 动作直接摆出来，不塞进「更多」——多选状态下的每个动作都是要马上下手的。
+ */
+@Composable
+private fun SelectionHeader(
+    count: Int,
+    allSelected: Boolean,
+    onSelectAll: () -> Unit,
+    onDone: () -> Unit,
+    onRename: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (count == 0) "选择歌曲" else "已选 $count 首",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onSelectAll) {
+                Text(if (allSelected) "取消全选" else "全选")
+            }
+            TextButton(onClick = onDone) { Text("完成") }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onDelete, enabled = count > 0) {
+                Text(
+                    text = "删除",
+                    color = if (count > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                )
+            }
+            TextButton(onClick = onExport, enabled = count > 0) { Text("保存到手机") }
+            TextButton(onClick = onRename, enabled = count == 1) { Text("重命名") }
+        }
     }
 }
 
