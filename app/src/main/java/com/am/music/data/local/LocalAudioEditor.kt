@@ -1,21 +1,22 @@
 package com.am.music.data.local
 
-import android.app.PendingIntent
+import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import com.am.music.data.model.Song
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -23,30 +24,33 @@ import kotlinx.coroutines.withContext
  *
  * Android 10 起，App 不能直接改别的 App（或系统扫描进来的）媒体文件，
  * 必须由一个系统 Activity 拿到用户同意。同意窗口只能由 Activity 拉起，
- * 所以这里把 IntentSender 交给界面层，界面层再挂 ActivityResultLauncher。
+ * 所以这里把 IntentSender 交给界面层，界面层挂了 launcher 之后回 [answer]。
+ *
+ * 关键点是 **挂起**：调用方 `await` 用户的选择，再决定要不要重试、要不要问下一个。
+ * 早先那版把回调堆在 Flow 里，Android 10 一次只能批一个文件，第二个就没人问了。
  */
 object MediaRequests {
 
-    data class Pending(
-        val sender: IntentSender,
-        val onGranted: () -> Unit,
-        val onDenied: (() -> Unit)? = null,
-    )
+    private val _pending = MutableStateFlow<IntentSender?>(null)
+    val pending: StateFlow<IntentSender?> = _pending.asStateFlow()
 
-    private val _pending = MutableStateFlow<Pending?>(null)
-    val pending: StateFlow<Pending?> = _pending.asStateFlow()
+    private var waiting: CompletableDeferred<Boolean>? = null
 
-    fun request(sender: IntentSender, onGranted: () -> Unit, onDenied: (() -> Unit)? = null) {
-        _pending.value = Pending(sender, onGranted, onDenied)
+    /** 拉起确认窗并等用户点完；返回是否同意。 */
+    suspend fun ask(sender: IntentSender): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        waiting = deferred
+        _pending.value = sender
+        return try {
+            deferred.await()
+        } finally {
+            _pending.value = null
+        }
     }
 
-    fun take(): Pending? {
-        val current = _pending.value ?: return null
-        _pending.value = null
-        return current
-    }
-
-    fun clear() {
+    fun answer(granted: Boolean) {
+        waiting?.let { if (!it.isCompleted) it.complete(granted) }
+        waiting = null
         _pending.value = null
     }
 }
@@ -54,140 +58,169 @@ object MediaRequests {
 /**
  * 本机音乐的改名 / 删除。
  *
- * 两条路：
- * - 直接改：文件是 App 自己写进去的（比如从「保存到手机」导出的），系统不拦；
- * - 走确认：别的 App 放进来或系统扫描到的，抛 `RecoverableSecurityException` 或需要
- *   `createWriteRequest` / `createDeleteRequest` 的批量授权，用户点过同意才动得了。
+ * 三种情况：
+ * - 文件是 App 自己写进去的（「保存到手机」导出的），直接改，系统不问；
+ * - Android 11+ 是别人的文件：一次性 `createDeleteRequest` 批量问一次；
+ * - Android 10 没有批量接口，只能一个文件一个确认窗，所以按顺序挨个问。
+ *
+ * 另外，动媒体库里的文件必须先有「音乐和音频」读取权限，否则连请求都发不出去。
  */
 class LocalAudioEditor(private val context: Context) {
 
-    private val resolver = context.applicationContext.contentResolver
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val resolver: ContentResolver = context.applicationContext.contentResolver
 
-    private fun uriOf(song: Song): Uri =
-        song.id.toLongOrNull()
-            ?.let { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it) }
-            ?: song.uri
+    data class Report(
+        val deleted: Int,
+        val failed: Int,
+        val cancelled: Boolean = false,
+        val hint: String? = null,
+    )
+
+    companion object {
+        fun audioPermission(): String =
+            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+
+        fun hasAudioPermission(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(context, audioPermission()) ==
+                PackageManager.PERMISSION_GRANTED
+    }
+
+    // ------------------------------------------------------------------ 删除
 
     /**
-     * 改名。成功 / 已交给系统确认都算「已处理」，返回给界面决定提示什么。
+     * 批量删除。每一首要么删掉，要么给出原因；用户中途点「不允许」就停下，
+     * 已经删掉的保留，剩下的报「已取消」——那和「系统不允许」对用户是两回事。
      */
-    suspend fun rename(song: Song, newTitle: String, onDone: (Boolean) -> Unit) = withContext(Dispatchers.IO) {
-        val title = newTitle.trim()
-        if (title.isEmpty()) {
-            onDone(false)
-            return@withContext
+    suspend fun delete(songs: List<Song>): Report = withContext(Dispatchers.IO) {
+        if (songs.isEmpty()) return@withContext Report(0, 0)
+        if (Build.VERSION.SDK_INT < 29 && !hasLegacyWrite()) {
+            return@withContext Report(0, songs.size, hint = "没有存储权限，先去设置里允许")
         }
-        val uri = uriOf(song)
+
+        var deleted = 0
+        val blocked = mutableListOf<Song>()
+        songs.forEach { song ->
+            if (directDelete(song)) deleted++ else blocked += song
+        }
+        if (blocked.isEmpty()) return@withContext Report(deleted, 0)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val uris = blocked.mapNotNull(::uriOf)
+            val sender = runCatching {
+                MediaStore.createDeleteRequest(resolver, uris).intentSender
+            }.getOrNull()
+                ?: return@withContext Report(
+                    deleted,
+                    blocked.size,
+                    hint = "系统没接受删除请求，可能是权限被关了",
+                )
+            if (!MediaRequests.ask(sender)) {
+                return@withContext Report(deleted, blocked.size, cancelled = true)
+            }
+            blocked.forEach { if (directDelete(it)) deleted++ }
+            val failed = songs.size - deleted
+            return@withContext Report(
+                deleted = deleted,
+                failed = failed,
+                hint = if (failed > 0) "同意后仍有 $failed 首被占用或已不存在" else null,
+            )
+        }
+
+        // Android 10：一次一个确认窗，串行问完
+        var cancelled = false
+        blocked.forEach { song ->
+            if (cancelled) return@forEach
+            val sender = recoverSender(song) ?: return@forEach
+            if (!MediaRequests.ask(sender)) {
+                cancelled = true
+                return@forEach
+            }
+            if (directDelete(song)) deleted++
+        }
+        val failed = songs.size - deleted
+        Report(
+            deleted = deleted,
+            failed = failed,
+            cancelled = cancelled,
+            hint = if (!cancelled && failed > 0) "$failed 首没删掉，可能已被其它 App 占用" else null,
+        )
+    }
+
+    // ------------------------------------------------------------------ 改名
+
+    /** 改名（含磁盘文件名）。成功返回 true；用户拒绝返回 false。 */
+    suspend fun rename(song: Song, newTitle: String): Boolean = withContext(Dispatchers.IO) {
+        val title = newTitle.trim()
+        if (title.isEmpty()) return@withContext false
+        val uri = uriOf(song) ?: return@withContext false
         val ext = (song.localPath ?: "").substringAfterLast('.', "")
-        val displayName = if (ext.isEmpty()) title else "$title.$ext"
+        val displayName = if (ext.isEmpty() || ext.length > 5) title else "$title.$ext"
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.TITLE, title)
         }
 
-        if (tryUpdate(uri, values)) {
-            onDone(true)
-            return@withContext
-        }
-        val sender = writeRequest(listOf(uri)) ?: fallbackSender(uri, values, onDone)
-        if (sender == null) {
-            onDone(false)
-            return@withContext
-        }
-        MediaRequests.request(
-            sender = sender,
-            onGranted = {
-                scope.launch {
-                    val ok = tryUpdate(uri, values)
-                    onDone(ok)
-                }
-            },
-            onDenied = { onDone(false) },
-        )
-    }
+        if (tryUpdate(uri, values)) return@withContext true
 
-    /**
-     * 批量删除。系统只弹一次确认，全部一起处理。
-     */
-    suspend fun delete(songs: List<Song>, onDone: (Int, Int) -> Unit) = withContext(Dispatchers.IO) {
-        if (songs.isEmpty()) {
-            onDone(0, 0)
-            return@withContext
-        }
-        val uris = songs.map(::uriOf)
+        // Android 11+ 的写授权；Android 10 从异常里捞确认窗
+        val sender = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                MediaStore.createWriteRequest(resolver, listOf(uri)).intentSender
+            }.getOrNull()
+        } else {
+            null
+        } ?: recoverUpdateSender(uri, values)
 
-        // 先直接试：自己写进去的文件不用问
-        val (doneNow, blocked) = partitionDelete(songs, uris)
-        if (blocked.isEmpty()) {
-            onDone(doneNow, 0)
-            return@withContext
-        }
-
-        val sender = deleteRequest(blocked.map(::uriOf)) ?: run {
-            onDone(doneNow, blocked.size)
-            return@withContext
-        }
-        MediaRequests.request(
-            sender = sender,
-            onGranted = {
-                scope.launch(Dispatchers.IO) {
-                    var ok = 0
-                    blocked.forEach { song ->
-                        val deleted = runCatching { resolver.delete(uriOf(song), null, null) > 0 }
-                            .getOrDefault(false)
-                        if (deleted) ok++
-                    }
-                    onDone(doneNow + ok, blocked.size - ok)
-                }
-            },
-            onDenied = { onDone(doneNow, blocked.size) },
-        )
+        if (sender == null) return@withContext false
+        if (!MediaRequests.ask(sender)) return@withContext false
+        tryUpdate(uri, values)
     }
 
     // ------------------------------------------------------------------ 内部
 
-    private fun partitionDelete(songs: List<Song>, uris: List<Uri>): Pair<Int, List<Song>> {
-        var ok = 0
-        val blocked = mutableListOf<Song>()
-        songs.forEachIndexed { index, song ->
-            val deleted = runCatching { resolver.delete(uris[index], null, null) > 0 }
-                .getOrDefault(false)
-            if (deleted) ok++ else blocked += song
-        }
-        return ok to blocked
+    private fun uriOf(song: Song): Uri? =
+        song.id.toLongOrNull()
+            ?.let { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it) }
+            ?: song.uri
+
+    private fun directDelete(song: Song): Boolean {
+        val uri = uriOf(song) ?: return false
+        val removed = runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+        return removed || stillMissing(uri)
     }
+
+    /** 有些机型 delete 返回 0 但其实已经删了，按「已经查不到这一行」也算成功。 */
+    private fun stillMissing(uri: Uri): Boolean = runCatching {
+        resolver.query(uri, arrayOf(MediaStore.Audio.Media._ID), null, null, null)
+            ?.use { cursor -> !cursor.moveToFirst() }
+            ?: false
+    }.getOrDefault(false)
 
     private fun tryUpdate(uri: Uri, values: ContentValues): Boolean =
         runCatching { resolver.update(uri, values, null, null) > 0 }.getOrDefault(false)
 
-    /** Android 11+：一次授权一组写操作（系统确认窗）。 */
-    private fun writeRequest(uris: List<Uri>): IntentSender? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return runCatching {
-            MediaStore.createWriteRequest(resolver, uris).intentSender
-        }.getOrNull()
-    }
-
-    private fun deleteRequest(uris: List<Uri>): IntentSender? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            // Android 10：单文件被拦时异常里自带确认窗，拿第一个去问
-            return null
-        }
-        return runCatching { MediaStore.createDeleteRequest(resolver, uris).intentSender }.getOrNull()
-    }
-
-    /**
-     * Android 10 的兜底：直接改一次，把 `RecoverableSecurityException` 里的确认窗捞出来。
-     * 拿不到就返回 null，由调用方报失败。
-     */
-    private fun fallbackSender(uri: Uri, values: ContentValues, onDone: (Boolean) -> Unit): IntentSender? {
-        val exception = runCatching { resolver.update(uri, values, null, null) }.exceptionOrNull()
-        val intentSender = (exception as? android.app.RecoverableSecurityException)
+    /** Android 10：删一次，把 `RecoverableSecurityException` 里的确认窗捞出来。 */
+    private fun recoverSender(song: Song): IntentSender? {
+        val uri = uriOf(song) ?: return null
+        val error = runCatching { resolver.delete(uri, null, null) }.exceptionOrNull() ?: return null
+        return (error as? android.app.RecoverableSecurityException)
             ?.userAction
             ?.actionIntent
-            ?.let { pending: PendingIntent -> pending.intentSender }
-        if (intentSender == null && exception != null) onDone(false)
-        return intentSender
+            ?.intentSender
     }
+
+    private fun recoverUpdateSender(uri: Uri, values: ContentValues): IntentSender? {
+        val error = runCatching { resolver.update(uri, values, null, null) }.exceptionOrNull() ?: return null
+        return (error as? android.app.RecoverableSecurityException)
+            ?.userAction
+            ?.actionIntent
+            ?.intentSender
+    }
+
+    private fun hasLegacyWrite(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
 }

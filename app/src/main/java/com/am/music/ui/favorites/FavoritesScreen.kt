@@ -35,10 +35,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +110,7 @@ fun FavoritesScreen(
 
     // 歌单内搜索：与歌单详情页同一套交互（展开动画 + 120ms 防抖后台筛选）
     var searching by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(uiState.songs) }
     var computing by remember { mutableStateOf(false) }
@@ -160,10 +164,14 @@ fun FavoritesScreen(
             MotionIconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
+            // 标题必须锁一行：右边按钮一多，宽度被挤到几十 dp 时会一个字一行，
+            // 顶栏跟着变高——这不是「换行」，是排版塌了
             Text(
                 text = "我喜欢的",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (uiState.songs.isNotEmpty()) {
@@ -175,37 +183,62 @@ fun FavoritesScreen(
                         tint = if (uiState.newestFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                     )
                 }
-                MotionIconButton(onClick = { searching = !searching }) {
-                    Icon(
-                        imageVector = if (searching) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = if (searching) "关闭搜索" else "在我喜欢的里搜索",
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                MotionIconButton(onClick = {
-                    val songs = displaySongs
-                    songs.forEach { container.downloadsRepository.download(it, "320") }
-                    PlaybackNotice.brief("已加入下载：${songs.size} 首（320K）")
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = "下载全部",
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
                 TextButton(
                     onClick = { playAction(displaySongs, 0) },
                 ) {
                     Text("播放全部", style = MaterialTheme.typography.labelLarge)
                 }
-                TextButton(
-                    onClick = { showClearDialog = true },
-                ) {
-                    Text(
-                        text = "清空",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // 搜索 / 下载全部 / 清空：一次性的动作收进这一颗，顶栏只留最常用的两个
+                Box {
+                    MotionIconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "更多操作",
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (searching) "关闭搜索" else "搜索") },
+                            leadingIcon = {
+                                Icon(
+                                    if (searching) Icons.Default.Close else Icons.Default.Search,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                searching = !searching
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("下载全部 · 320K") },
+                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                val songs = displaySongs
+                                songs.forEach { container.downloadsRepository.download(it, "320") }
+                                PlaybackNotice.brief("已加入下载：${songs.size} 首（320K）")
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("清空收藏", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                showClearDialog = true
+                            },
+                        )
+                    }
                 }
             }
         }

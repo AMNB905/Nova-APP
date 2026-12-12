@@ -532,17 +532,18 @@ fun LocalMusicScreen(
                             if (onDevice.isEmpty()) {
                                 PlaybackNotice.brief("已删除 ${downloaded.size} 首")
                             } else {
-                                container.localAudioEditor.delete(onDevice) { ok, fail ->
-                                    val total = downloaded.size + ok
-                                    PlaybackNotice.brief(
-                                        when {
-                                            total > 0 && fail == 0 -> "已删除 $total 首"
-                                            total > 0 -> "已删除 $total 首，$fail 首没删掉"
-                                            else -> "系统没允许删除"
-                                        }
-                                    )
-                                    viewModel.load()
-                                }
+                                val report = container.localAudioEditor.delete(onDevice)
+                                val total = downloaded.size + report.deleted
+                                PlaybackNotice.brief(
+                                    when {
+                                        report.cancelled && total == 0 -> "已取消删除"
+                                        report.cancelled -> "已删除 $total 首，剩下的取消了"
+                                        total > 0 && report.failed == 0 -> "已删除 $total 首"
+                                        total > 0 -> "已删除 $total 首，${report.failed} 首没删掉"
+                                        else -> report.hint ?: "没删掉，文件可能正被占用"
+                                    }
+                                )
+                                viewModel.load()
                             }
                         }
                     },
@@ -566,10 +567,9 @@ fun LocalMusicScreen(
                         }
                         PlaybackNotice.brief("已改名为「${next.trim()}」")
                     } else {
-                        container.localAudioEditor.rename(song, next) { ok ->
-                            PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
-                            if (ok) viewModel.load()
-                        }
+                        val ok = container.localAudioEditor.rename(song, next)
+                        PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
+                        if (ok) viewModel.load()
                     }
                 }
             },

@@ -65,6 +65,9 @@ fun DownloadDialog(
     val tasks by repo.tasks.collectAsStateWithLifecycle()
     var rows by remember(song.key) { mutableStateOf<List<DownloadEntity>>(emptyList()) }
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
+    // 音质探测：上次探过的结果直接用，没探过就等用户点
+    var probes by remember(song.key) { mutableStateOf(repo.cachedProbe(song.key).orEmpty()) }
+    var probing by remember(song.key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // 每次下载状态变化都重取一次：下完那一刻行内文字要立刻从「45%」变成「已下载」
@@ -92,7 +95,54 @@ fun DownloadDialog(
             }
         },
         text = {
-            Column(Modifier.heightIn(max = 300.dp)) {
+            Column(Modifier.heightIn(max = 340.dp)) {
+                // 音质探测：三档一起探，只发 Range 0-1 的请求，不会真把歌下下来
+                val best = probes.filter { it.available }
+                    .maxByOrNull { DownloadsRepository.rank(it.quality) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("音质探测", style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                probing -> "正在问服务器要地址…"
+                                best != null -> "最高 ${best.format} · ${best.kbps}K · ${formatBytes(best.bytes)}"
+                                probes.isNotEmpty() -> "这个音源一档都拿不到"
+                                else -> "量一下每档真实码率和大小"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (probing) "探测中" else if (probes.isEmpty()) "开始" else "重探",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(Radius.Control))
+                            .clickable(enabled = !probing) {
+                                probing = true
+                                scope.launch {
+                                    probes = runCatching { repo.probeQualities(song) }
+                                        .getOrDefault(emptyList())
+                                    probing = false
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                    )
+                }
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
                 DownloadsRepository.QUALITIES.forEachIndexed { index, quality ->
                     if (index > 0) {
                         HorizontalDivider(
@@ -107,6 +157,7 @@ fun DownloadDialog(
                         quality = quality,
                         row = row,
                         task = task,
+                        probe = probes.firstOrNull { it.quality == quality },
                         onClick = {
                             when {
                                 task?.status == DownloadStatus.RUNNING ->
@@ -250,6 +301,7 @@ private fun QualityRow(
     quality: String,
     row: DownloadEntity?,
     task: com.am.music.data.download.DownloadTask?,
+    probe: DownloadsRepository.QualityProbe?,
     onClick: () -> Unit,
 ) {
     val running = task?.status == DownloadStatus.RUNNING
@@ -279,7 +331,9 @@ private fun QualityRow(
                         running -> "正在获取地址…"
                         failed -> task.error ?: "失败"
                         row != null -> "${formatBytes(row.bytes)} · 实测 ${row.kbps}K"
-                        else -> "未下载"
+                        probe == null -> "未下载"
+                        !probe.available -> "该音源没有这一档"
+                        else -> "${probe.format} · 实测 ${probe.kbps}K · ${formatBytes(probe.bytes)}"
                     },
                     transitionSpec = {
                         fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))

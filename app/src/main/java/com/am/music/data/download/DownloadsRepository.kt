@@ -562,6 +562,101 @@ class DownloadsRepository(
         Unit
     }
 
+    /** 一档音质的实测结果：有没有这档、什么格式、多少码率、多大。 */
+    data class QualityProbe(
+        val quality: String,
+        val available: Boolean,
+        val format: String = "",
+        val kbps: Int = 0,
+        val bytes: Long = 0L,
+        val note: String? = null,
+    )
+
+    private val probeCache = ConcurrentHashMap<String, List<QualityProbe>>()
+
+    /** 已经探测过的结果，打开面板就能直接显示，不用重探一遍。 */
+    fun cachedProbe(songKey: String): List<QualityProbe>? = probeCache[songKey]
+
+    /**
+     * 逐档探一遍：能拿到直链的才算「有」，再顺手量一下文件多大、反推码率。
+     *
+     * 为什么要量：各大平台标的「320K / 无损」经常名不副实（无损其实是 320 转的，
+     * 320 实际只有 128），码率和体积是唯一骗不了人的东西。
+     * 探测只发 Range 0-1 的请求，不会真的把歌下下来。
+     */
+    suspend fun probeQualities(song: Song): List<QualityProbe> = withContext(Dispatchers.IO) {
+        val provider = urlProvider
+        val result = QUALITIES.map { quality -> probeOne(song, quality, provider) }
+        probeCache[song.key] = result
+        result
+    }
+
+    private suspend fun probeOne(
+        song: Song,
+        quality: String,
+        provider: (suspend (Song, String) -> String?)?,
+    ): QualityProbe {
+        val url = runCatching {
+            resolveStreamUrl(song, quality, provider ?: { _, _ -> null })
+        }.getOrNull() ?: return QualityProbe(quality, false, note = "这个音源没有这一档")
+
+        var length = 0L
+        var mime: String? = null
+        runCatching {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Range", "bytes=0-1")
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            try {
+                if (conn.responseCode in 200..299) {
+                    mime = conn.contentType
+                    length = conn.getHeaderField("Content-Range")
+                        ?.substringAfterLast('/')
+                        ?.toLongOrNull()
+                        ?: -1L
+                    if (length <= 0) length = conn.contentLengthLong
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        val seconds = song.durationMs / 1000.0
+        val kbps = if (length > 0 && seconds > 1) {
+            ((length * 8.0) / seconds / 1000.0).toInt()
+        } else {
+            0
+        }
+        return QualityProbe(
+            quality = quality,
+            available = true,
+            format = formatOf(url, mime),
+            kbps = kbps,
+            bytes = maxOf(length, 0L),
+        )
+    }
+
+    private fun formatOf(url: String, mime: String?): String {
+        val ext = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "flac" -> "FLAC"
+            "mp3" -> "MP3"
+            "m4a", "mp4" -> "M4A"
+            "aac" -> "AAC"
+            "ogg", "opus" -> "OGG"
+            else -> when {
+                mime == null -> "未知"
+                "flac" in mime -> "FLAC"
+                "mpeg" in mime -> "MP3"
+                "mp4" in mime || "aac" in mime -> "M4A"
+                else -> mime.substringAfter('/').uppercase()
+            }
+        }
+    }
+
     /** 启动清理：记录还在、文件没了（系统清理、用户手动删、存储迁移）→ 记录一并丢掉。 */
     suspend fun prune() = withContext(Dispatchers.IO) {
         runCatching {

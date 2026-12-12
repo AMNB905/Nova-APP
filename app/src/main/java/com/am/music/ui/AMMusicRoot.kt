@@ -338,23 +338,18 @@ fun AMMusicRoot(container: AppContainer) {
     val mediaConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val settled = MediaRequests.take()
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            settled?.onGranted?.invoke()
-        } else {
-            settled?.onDenied?.invoke()
-        }
+        // 结果交回挂起中的业务协程：它自己决定重试一次还是就此收手
+        MediaRequests.answer(result.resultCode == android.app.Activity.RESULT_OK)
     }
     val mediaRequest by MediaRequests.pending.collectAsStateWithLifecycle()
     LaunchedEffect(mediaRequest) {
-        val request = mediaRequest ?: return@LaunchedEffect
+        val sender = mediaRequest ?: return@LaunchedEffect
         runCatching {
             mediaConsentLauncher.launch(
-                androidx.activity.result.IntentSenderRequest.Builder(request.sender).build()
+                androidx.activity.result.IntentSenderRequest.Builder(sender).build()
             )
         }.onFailure {
-            MediaRequests.clear()
-            request.onDenied?.invoke()
+            MediaRequests.answer(false)
         }
     }
 

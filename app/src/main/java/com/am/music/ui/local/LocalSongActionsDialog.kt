@@ -101,10 +101,9 @@ fun LocalSongActionsDialog(
                         PlaybackNotice.brief("已改名为「${next.trim()}」")
                         onChanged()
                     } else {
-                        container.localAudioEditor.rename(song, next) { ok ->
-                            PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
-                            if (ok) onChanged()
-                        }
+                        val ok = container.localAudioEditor.rename(song, next)
+                        PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
+                        if (ok) onChanged()
                     }
                 }
                 onDismiss()
@@ -133,16 +132,15 @@ fun LocalSongActionsDialog(
                                 PlaybackNotice.brief("已删除「${song.title}」")
                                 onChanged()
                             } else {
-                                container.localAudioEditor.delete(listOf(song)) { ok, fail ->
-                                    PlaybackNotice.brief(
-                                        when {
-                                            ok > 0 && fail == 0 -> "已删除「${song.title}」"
-                                            ok > 0 -> "已删除 $ok 首，$fail 首没删掉"
-                                            else -> "系统没允许删除"
-                                        }
-                                    )
-                                    if (ok > 0) onChanged()
-                                }
+                                val report = container.localAudioEditor.delete(listOf(song))
+                                PlaybackNotice.brief(
+                                    when {
+                                        report.deleted > 0 -> "已删除「${song.title}」"
+                                        report.cancelled -> "已取消删除"
+                                        else -> report.hint ?: "没删掉，文件可能正被占用"
+                                    }
+                                )
+                                if (report.deleted > 0) onChanged()
                             }
                         }
                         onDismiss()
