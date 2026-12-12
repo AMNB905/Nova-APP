@@ -408,6 +408,7 @@ fun PlayerScreen(
                             onLongPressCover = { showCoverMenu = true },
                             onPrevious = viewModel::previous,
                             onNext = viewModel::next,
+                            onDismiss = leave,
                         )
                     }
                 }

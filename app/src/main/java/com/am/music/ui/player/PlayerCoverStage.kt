@@ -20,6 +20,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,6 +81,7 @@ internal fun PlayerCoverStage(
     onLongPressCover: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 封面自带一圈很淡的主色光：播放时以 3.2 秒的周期明暗呼吸，暂停就静下来。
@@ -111,6 +115,11 @@ internal fun PlayerCoverStage(
     val breath = if (isPlaying) breathRaw else 0.5f
 
     val coverScope = rememberCoroutineScope()
+    // 下滑封面回列表：和歌词页「下滑回封面」同一套手感——整块跟着手指走，
+    // 松手够远才落下去，不够远弹回原位，不额外加按钮。
+    val pull = remember { Animatable(0f) }
+    val maxPullPx = with(androidx.compose.ui.platform.LocalDensity.current) { 200.dp.toPx() }
+    val dismissThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.toPx() }
     val haptics = LocalHapticFeedback.current
     val dragX = remember { Animatable(0f) }
     // 换歌方向：+1 下一首（从右侧进场）、-1 上一首。AnimatedContent 按它决定滑入方向
@@ -189,12 +198,15 @@ internal fun PlayerCoverStage(
                     // 入场：从小播放器那个尺寸（44%）长大，同时从偏左下往上抬一点
                     val entryScale = 0.44f + 0.56f * e
                     translationX = dragX.value + (1f - e) * (28.dp.toPx() * -1f)
-                    translationY = (1f - e) * 76.dp.toPx()
+                    translationY = (1f - e) * 76.dp.toPx() + pull.value
                     rotationZ = dragFraction * 5f
                     val s = (1f - 0.05f * abs(dragFraction)) * entryScale
                     scaleX = s
                     scaleY = s
-                    alpha = (1f - 0.18f * abs(dragFraction)) * (0.38f + 0.62f * e)
+                    // 往下拽的时候整块微微缩、微微淡，像要把这张唱片塞回架子里
+                    val pulled = (pull.value / maxPullPx).coerceIn(0f, 1f)
+                    alpha = (1f - 0.18f * abs(dragFraction)) * (0.38f + 0.62f * e) *
+                        (1f - 0.45f * pulled)
                 }
                 .pointerInput(song.key, widthPx) {
                     detectHorizontalDragGestures(
@@ -231,6 +243,23 @@ internal fun PlayerCoverStage(
                         },
                     )
                 }
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        // 只认往下，往上不跟手——往上是歌词页的方向，这里不做
+                        coverScope.launch {
+                            pull.snapTo((pull.value + delta).coerceIn(0f, maxPullPx))
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        if (pull.value > dismissThresholdPx || velocity > 1400f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDismiss()
+                        } else {
+                            coverScope.launch { pull.animateTo(0f, Motion.settle()) }
+                        }
+                    },
+                )
                 .pointerInput(song.key) {
                     detectTapGestures(
                         onTap = { onOpenLyrics() },
@@ -337,3 +366,4 @@ private fun HeartBurst(color: Color) {
         )
     }
 }
+

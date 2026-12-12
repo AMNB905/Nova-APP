@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +114,8 @@ fun PlaylistsScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var deleteTarget by remember { mutableStateOf<PlaylistWithCount?>(null) }
+    // 海报墙 / 唱片架：两种看法，同一批歌单。默认还是墙，架子是「想翻一翻」时才进去
+    var shelfMode by rememberSaveable { mutableStateOf(false) }
 
     // 选封面：自建选择器（图片/视频）→ 裁成 1:1 → 存私有目录 → 写库。
     // 比系统相册选择器多两步，换来的是「视频抽帧」和「统一方版」这两件它做不到的事。
@@ -142,6 +146,19 @@ fun PlaylistsScreen(
         }
     }
 
+    if (shelfMode) {
+        PlaylistsShelfView(
+            uiState = uiState,
+            container = container,
+            onFavoritesClick = onFavoritesClick,
+            onRecentClick = onRecentClick,
+            onPlaylistClick = onPlaylistClick,
+            onExit = { shelfMode = false },
+            modifier = modifier,
+        )
+        return
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 108.dp),
         modifier = modifier.fillMaxSize(),
@@ -168,6 +185,17 @@ fun PlaylistsScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = { shelfMode = true },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ViewCarousel,
+                        contentDescription = "切换到唱片架",
+                        modifier = Modifier.size(19.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                }
                 TextButton(onClick = { viewModel.dismissImport(); showImportDialog = true }) {
                     Text("导入", style = MaterialTheme.typography.labelLarge)
                 }
@@ -437,6 +465,104 @@ private fun PosterSkeleton(index: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
+/**
+ * 唱片架视图：整个歌单页换成一条斜着摆的架子，看的是同一批歌单。
+ *
+ * 和海报墙并存而不是替换——墙适合「找」，架子适合「翻」。
+ * 两边的入口（我喜欢 / 最近播放）也一起进来，翻的时候不会在架子尽头断掉。
+ */
+private fun PlaylistsShelfView(
+    uiState: PlaylistsUiState,
+    container: AppContainer,
+    onFavoritesClick: () -> Unit,
+    onRecentClick: () -> Unit,
+    onPlaylistClick: (Long) -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val favoriteTint = MaterialTheme.colorScheme.onPrimary
+    val favoriteBackground = MaterialTheme.colorScheme.primary
+    val entries = remember(uiState, favoriteTint, favoriteBackground) {
+        buildList {
+            add(
+                ShelfEntry(
+                    key = "favorites",
+                    title = "我喜欢的音乐",
+                    subtitle = "${uiState.favoriteCount} 首",
+                    onOpen = onFavoritesClick,
+                    placeholder = Icons.Default.Favorite,
+                    placeholderTint = favoriteTint,
+                    placeholderBackground = favoriteBackground,
+                ),
+            )
+            add(
+                ShelfEntry(
+                    key = "recent",
+                    title = "最近播放",
+                    subtitle = "${uiState.recentCount} 首",
+                    onOpen = onRecentClick,
+                    placeholder = Icons.Default.History,
+                ),
+            )
+            uiState.playlists.forEach { playlist ->
+                add(
+                    ShelfEntry(
+                        key = "playlist-${playlist.id}",
+                        title = playlist.name,
+                        subtitle = "${playlist.songCount} 首",
+                        onOpen = { onPlaylistClick(playlist.id) },
+                        coverPath = playlist.coverPath,
+                        coverUrl = playlist.coverUrl,
+                        coverUri = playlist.firstUri,
+                    ),
+                )
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = statusBarTopPadding() + 20.dp,
+                    bottom = 6.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "歌单",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onExit) {
+                Text("列表", style = MaterialTheme.typography.labelLarge)
+            }
+            DrawerOpenButton(container)
+        }
+        if (uiState.isLoading) {
+            // 架子是从库里读出来的，读之前先给一句话，别让人对着一片空白滑
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "正在读取歌单…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            PlaylistShelf(
+                entries = entries,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 20.dp + bottomBarInset()),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PosterTile(
     title: String,
     subtitle: String,
@@ -638,6 +764,7 @@ private fun PlaylistNameDialog(
         },
     )
 }
+
 
 
 
