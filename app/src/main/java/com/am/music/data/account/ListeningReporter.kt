@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
  * 2. **在线心跳**：登录态下每 60 秒 `action=heartbeat`，服务端刷新 `last_active`，
  *    别人看到的是「x 分钟前在线」。
  * 3. **听歌时长 / 播放次数**：按「一首歌一次会话」记账——同一首只累计真实播放的
- *    增量（1..1500ms 的正向小步进，seek 跳变、暂停不计），累计满 20 秒才算听过，
+ *    时间（按本机 elapsedRealtime 的 1 秒节拍累加，暂停不计；seek 和一起听里的
+ *    进度对齐都不再丢账），累计满 20 秒才算听过，
  *    之后每多 30 秒落一次库（`listenSec` 累到「听歌时长」上），整首播完再发一条
  *    `type=complete` 让播放次数 +1。
  *
@@ -50,7 +51,7 @@ class ListeningReporter(
         /** 累计满这么多就落一次库，App 被杀也不至于把时长全丢了。 */
         const val FLUSH_STEP_MS = 30_000L
 
-        /** 单步超过这个值只可能是 seek / 卡顿，不算真实收听。 */
+        /** 单个节拍超过这个值说明进程被挂起过（不是真的在听），不算收听。 */
         const val MAX_STEP_MS = 1_500L
 
         /** 离结尾这么近就当整首播完（播放器尾部的 seek 抖动不进 complete 判定）。 */
@@ -63,6 +64,8 @@ class ListeningReporter(
     private var reportedSec = 0L
     private var lastPositionMs = 0L
     private var completeSent = false
+    /** 上一次结算的本机时刻（elapsedRealtime），用来按「真实过了多久」记账。 */
+    private var lastTickElapsedMs = 0L
 
     // ── 在听状态的缓存 ──────────────────────────────────────
     private var lyricSongKey: String? = null
@@ -101,10 +104,11 @@ class ListeningReporter(
 
     // ── 时长 / 次数 ────────────────────────────────────────
 
-    /** 每秒结算一次会话：换歌先结旧账，再按位置增量记账；到尾发 complete。 */
+    /** 每秒结算一次会话：换歌先结旧账，再按真实经过的时间记账；到尾发 complete。 */
     private fun trackSession() {
         val state = playbackManager.state.value
         val song = state.currentSong
+        val nowElapsed = SystemClock.elapsedRealtime()
         if (song?.key != sessionSong?.key) {
             finishSession(completed = false)
             sessionSong = song
@@ -112,16 +116,27 @@ class ListeningReporter(
             reportedSec = 0L
             completeSent = false
             lastPositionMs = state.positionMs
+            lastTickElapsedMs = nowElapsed
             return
         }
-        if (song == null) return
+        if (song == null) {
+            lastTickElapsedMs = nowElapsed
+            return
+        }
 
+        // 记账按「本机真实过了多久」，不再按进度条的差值：
+        // 一起听里成员会被对齐房主进度（seek），拖动进度、码流重连也会让进度前后跳，
+        // 按位置差算就会把这一整段当成「seek」丢掉——听了一整张歌单，时长和记录一条都没有。
+        // 只要这一秒播放器确实在放，就算真的听了一秒。
+        val wall = if (lastTickElapsedMs > 0L) nowElapsed - lastTickElapsedMs else 0L
+        lastTickElapsedMs = nowElapsed
         val delta = state.positionMs - lastPositionMs
         lastPositionMs = state.positionMs
         // 单曲循环 / 手动拖回开头：新的一遍算新的 complete
         if (delta < -3_000L && state.positionMs < 3_000L) completeSent = false
-        if (state.isPlaying && delta in 1..MAX_STEP_MS) {
-            sessionListenedMs += delta
+        // 心跳节拍本身很稳（1 秒一次），超过 1.5 秒说明进程被挂起过，这一段不算收听
+        if (state.isPlaying && state.playWhenReady && wall in 1..MAX_STEP_MS) {
+            sessionListenedMs += wall
         }
 
         val duration = state.durationMs

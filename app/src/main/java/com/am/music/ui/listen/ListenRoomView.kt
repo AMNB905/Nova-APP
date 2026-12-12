@@ -265,7 +265,14 @@ internal fun RoomView(
             }
 
             if (song != null) {
-                val shownMs = if (playback.currentSong?.key == song.key) playback.positionMs else room.projectedPositionMs()
+                // 进度条：本地就是这首、而且真的在放，就用本机位置（更顺）；
+                // 其余情况（本地还没对齐、被暂停、或这首本地根本没有）一律按房主进度外推，
+                // 不然房间里会出现「一直在放、进度条却定住不动」。
+                val shownMs = if (playback.currentSong?.key == song.key && playback.playWhenReady) {
+                    playback.positionMs
+                } else {
+                    room.projectedPositionMs()
+                }
                 val fraction = animateFloatAsState(
                     targetValue = if (song.durationMs > 0) (shownMs.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f,
                     animationSpec = tween(Motion.ENTER),
