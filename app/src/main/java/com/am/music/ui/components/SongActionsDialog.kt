@@ -80,7 +80,9 @@ fun SongActionsDialog(
                         onDismiss()
                     },
                 )
-                if (song.platform == OnlinePlatform.NETEASE || !song.sourceId.isNullOrBlank()) {
+                // 相似歌曲两个平台都支持；QQ 缺数字 songid 时进页面再补，
+                // 不再因为「歌单里的歌没带 sourceId」就把入口藏掉。
+                if (song.platform == OnlinePlatform.NETEASE || song.platform == OnlinePlatform.QQ) {
                     ActionRow(
                         icon = Icons.Default.Search,
                         label = "相似歌曲",

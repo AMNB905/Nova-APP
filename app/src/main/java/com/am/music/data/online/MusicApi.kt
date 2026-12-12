@@ -108,6 +108,17 @@ class MusicApi(
         array.length() > 0
     }.getOrDefault(false)
 
+    /** songmid → 数字 songid 的进程内缓存：一首歌查一次就够，切歌来回不该重复打接口。 */
+    private val qqSongIds = ConcurrentHashMap<String, String>()
+
+    /** 取 QQ 曲目的数字 songid：先看 Song 自带，缺的用详情接口补。 */
+    private suspend fun qqNumericId(song: Song): String? {
+        song.sourceId?.takeIf { it.isNotBlank() }?.let { return it }
+        qqSongIds[song.id]?.let { return it }
+        val body = request(p("p41"), mapOf("mid" to song.id)) ?: return null
+        return MusicParsing.qqSongId(body)?.also { qqSongIds[song.id] = it }
+    }
+
     suspend fun search(keyword: String, platform: OnlinePlatform): List<Song> =
         withContext(Dispatchers.IO) {
             val body = when (platform) {
@@ -503,8 +514,10 @@ class MusicApi(
                 }
 
                 OnlinePlatform.QQ -> {
-                    val numeric = song.sourceId?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()
-                    // 新接口 /qq/api/similar 只吃数字 songid，回的是搜索同款歌曲对象
+                    // 相似只认数字 songid：歌单/搜索里的曲目不一定带 sourceId，
+                    // 缺的时候先用 /qq/api/song?mid= 补一次（结果缓存在内存里）。
+                    val numeric = qqNumericId(song) ?: return@withContext emptyList()
+                    // 新接口 /qq/api/similar 回的是搜索同款歌曲对象
                     // （songmid 当 id、封面 1500×1500）。拿不到再回旧 PHP 那条。
                     val fresh = cachedRequest(
                         cacheKey = "similar-qq2-${song.key}",

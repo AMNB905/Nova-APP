@@ -386,4 +386,16 @@ internal object MusicParsing {
         val data = JSONObject(body).optJSONObject("data") ?: return false
         data.optString("desc").isNotBlank() || data.optString("name").isNotBlank()
     }.getOrDefault(false)
+
+    /**
+     * `/qq/api/song?mid=` → 数字 songid。
+     *
+     * 相似歌曲只认数字 id，而 Song.id 存的是 songmid；歌单/搜索里的曲目不一定带
+     * `extra.song_id`，所以缺的时候用详情接口补一次，再拿它去查相似。
+     */
+    fun qqSongId(body: String): String? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return null
+        data.optJSONObject("extra")?.optString("song_id")?.takeIf { it.isNotBlank() }
+            ?: data.optString("song_id").takeIf { it.isNotBlank() }
+    }.getOrNull()
 }
