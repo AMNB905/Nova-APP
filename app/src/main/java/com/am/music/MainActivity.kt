@@ -12,9 +12,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.data.settings.ThemeMode
+import com.am.music.data.float3d.Float3DPrefs
 import com.am.music.data.island.FloatingLyricsPrefs
 import com.am.music.data.island.IslandPrefs
 import com.am.music.service.DynamicIslandService
+import com.am.music.service.Float3DPlayerService
 import com.am.music.service.FloatingLyricsService
 import com.am.music.ui.AMMusicRoot
 import com.am.music.ui.navigation.ExternalNavigation
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as AMMusicApp).container
         ensureIslandRunning()
         ensureFloatingLyricsRunning()
+        ensureFloat3DRunning()
         handleOpenPlayerIntent(intent)
         handleSocialIntent(intent)
         setContent {
@@ -136,5 +139,14 @@ class MainActivity : ComponentActivity() {
         if (FloatingLyricsService.isRunning) return
         FloatingLyricsService.setEnabled(this, true)
     }
+
+    /** 3D 悬浮窗同理：开关开着、权限在、服务不在了就补起一次。 */
+    private fun ensureFloat3DRunning() {
+        if (!Float3DPrefs.isEnabled(this)) return
+        if (!FloatingLyricsService.canDrawOverlays(this)) return
+        if (Float3DPlayerService.isRunning) return
+        Float3DPlayerService.setEnabled(this, true)
+    }
 }
+
 

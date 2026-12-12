@@ -96,6 +96,20 @@ internal fun PlayerCoverStage(
     val glowAlpha = (if (isPlaying) 0.10f + 0.12f * glowRaw else 0.07f) *
         (0.2f + 0.8f * entryProgress)
 
+    // 3D 封面：手机姿态驱动视差，播放时叠一层极缓的呼吸自转（暂停就停在半相位）
+    val tilt = rememberFloat3DTilt()
+    val breathClock = rememberInfiniteTransition(label = "coverBreath")
+    val breathRaw by breathClock.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "coverBreathValue",
+    )
+    val breath = if (isPlaying) breathRaw else 0.5f
+
     val coverScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val dragX = remember { Animatable(0f) }
@@ -251,23 +265,29 @@ internal fun PlayerCoverStage(
                 // 有自定义封面就画用户那一张，否则照旧走专辑图（0.7.45 起只支持图片）。
                 // 两者尺寸/圆角/裁剪比例完全一致，换封面不会带动版式。
                 val custom = customCover?.takeIf { it.songKey == current.key }
-                if (custom != null) {
-                    CustomCoverArt(
-                        cover = custom,
-                        size = 260.dp,
-                        shape = RoundedCornerShape(Radius.Control),
-                        modifier = Modifier.pressScale(0.97f),
-                    )
-                } else {
-                    AlbumArt(
-                        uri = current.artworkUri,
-                        songKey = current.key,
-                        size = 260.dp,
-                        shape = RoundedCornerShape(Radius.Control),
-                        // 播放中让封面极缓推近（14 秒一个来回），静止的图也有气息
-                        drift = isPlaying,
-                        modifier = Modifier.pressScale(0.97f),
-                    )
+                Float3DCover(
+                    tilt = tilt,
+                    breath = breath,
+                    dragFraction = dragFraction,
+                    modifier = Modifier.pressScale(0.97f),
+                    size = 260.dp,
+                ) {
+                    if (custom != null) {
+                        CustomCoverArt(
+                            cover = custom,
+                            size = 260.dp,
+                            shape = RoundedCornerShape(Radius.Control),
+                        )
+                    } else {
+                        AlbumArt(
+                            uri = current.artworkUri,
+                            songKey = current.key,
+                            size = 260.dp,
+                            shape = RoundedCornerShape(Radius.Control),
+                            // 播放中让封面极缓推近（14 秒一个来回），静止的图也有气息
+                            drift = isPlaying,
+                        )
+                    }
                 }
             }
 

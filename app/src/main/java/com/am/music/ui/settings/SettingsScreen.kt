@@ -154,6 +154,8 @@ fun SettingsScreen(
 
         FloatingLyricsSettingsGroup()
 
+        Float3DSettingsGroup()
+
         AppearanceSettingsGroup(container)
 
         // 存储默认收起：四行清理按钮 + 一键清理不需要一直占着屏幕，标题上已经写了总占用
@@ -563,5 +565,6 @@ private fun formatClock(millis: Long): String {
         }
     }
 }
+
 
 
