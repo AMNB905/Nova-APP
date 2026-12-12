@@ -101,6 +101,7 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
+    val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val lyricAlign by viewModel.lyricAlign.collectAsStateWithLifecycle()
@@ -409,6 +410,7 @@ fun PlayerScreen(
                             onPrevious = viewModel::previous,
                             onNext = viewModel::next,
                             onDismiss = leave,
+                            threeD = cover3D,
                         )
                     }
                 }

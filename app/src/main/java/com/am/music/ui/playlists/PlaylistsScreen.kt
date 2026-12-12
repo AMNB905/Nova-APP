@@ -3,6 +3,12 @@ import com.am.music.ui.theme.Radius
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -70,6 +76,7 @@ import coil.request.ImageRequest
 import com.am.music.AppContainer
 import com.am.music.playback.PlaybackNotice
 import com.am.music.data.db.PlaylistWithCount
+import com.am.music.data.settings.PlaylistViewMode
 import com.am.music.data.playlist.PlaylistCovers
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
@@ -114,8 +121,11 @@ fun PlaylistsScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var deleteTarget by remember { mutableStateOf<PlaylistWithCount?>(null) }
-    // 海报墙 / 唱片架：两种看法，同一批歌单。默认还是墙，架子是「想翻一翻」时才进去
-    var shelfMode by rememberSaveable { mutableStateOf(false) }
+    // 海报墙 / 唱片架：两种看法，同一批歌单。默认跟设置里的「歌单视图」走，
+    // 页面上的图标只是快捷开关，切完照旧写回设置（下次进来还是这个看法）
+    val playlistViewMode by container.settingsRepository.playlistViewMode
+        .collectAsStateWithLifecycle()
+    val shelfMode = playlistViewMode == PlaylistViewMode.SHELF
 
     // 选封面：自建选择器（图片/视频）→ 裁成 1:1 → 存私有目录 → 写库。
     // 比系统相册选择器多两步，换来的是「视频抽帧」和「统一方版」这两件它做不到的事。
@@ -146,22 +156,38 @@ fun PlaylistsScreen(
         }
     }
 
-    if (shelfMode) {
-        PlaylistsShelfView(
-            uiState = uiState,
-            container = container,
-            onFavoritesClick = onFavoritesClick,
-            onRecentClick = onRecentClick,
-            onPlaylistClick = onPlaylistClick,
-            onExit = { shelfMode = false },
-            modifier = modifier,
-        )
-        return
-    }
-
+    // 两种看法之间不留白也不闪：旧的一屏往后褪、新的一屏从右侧推上来，
+    // 方向固定（架子从右进、列表从左回），看第二眼就知道自己切到哪儿了
+    AnimatedContent(
+        targetState = shelfMode,
+        transitionSpec = {
+            val inFrom = if (targetState) 1 else -1
+            (fadeIn(tween(Motion.SWAP, delayMillis = 30)) +
+                slideInHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { full ->
+                    full / 6 * inFrom
+                }) togetherWith
+                (fadeOut(tween(Motion.FAST)) +
+                    scaleOut(tween(Motion.FAST), targetScale = if (targetState) 0.94f else 1.06f))
+        },
+        label = "playlistViewMode",
+        modifier = modifier.fillMaxSize(),
+    ) { shelf ->
+        if (shelf) {
+            PlaylistsShelfView(
+                uiState = uiState,
+                container = container,
+                onFavoritesClick = onFavoritesClick,
+                onRecentClick = onRecentClick,
+                onPlaylistClick = onPlaylistClick,
+                onExit = {
+                    container.settingsRepository.setPlaylistViewMode(PlaylistViewMode.GRID)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 108.dp),
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 24.dp,
             end = 24.dp,
@@ -186,7 +212,9 @@ fun PlaylistsScreen(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
-                    onClick = { shelfMode = true },
+                    onClick = {
+                        container.settingsRepository.setPlaylistViewMode(PlaylistViewMode.SHELF)
+                    },
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
@@ -302,6 +330,8 @@ fun PlaylistsScreen(
         }
     }
 
+        }
+    }
     if (showImportDialog) {
         ImportPlaylistDialog(
             state = importState,
@@ -764,6 +794,7 @@ private fun PlaylistNameDialog(
         },
     )
 }
+
 
 
 

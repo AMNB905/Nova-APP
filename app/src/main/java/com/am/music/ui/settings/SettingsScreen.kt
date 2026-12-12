@@ -154,8 +154,6 @@ fun SettingsScreen(
 
         FloatingLyricsSettingsGroup()
 
-        Float3DSettingsGroup()
-
         AppearanceSettingsGroup(container)
 
         // 存储默认收起：四行清理按钮 + 一键清理不需要一直占着屏幕，标题上已经写了总占用
@@ -307,7 +305,7 @@ fun SettingsScreen(
             )
             ActionRow(
                 title = "歌词校准",
-                subtitle = if (calibCleared) "已清除" else "长按歌词可校准",
+                subtitle = if (calibCleared) "已清除" else "无",
                 action = "清空",
                 onAction = {
                     container.lyricsRepository.clearCalibrations()
@@ -316,7 +314,6 @@ fun SettingsScreen(
             )
             // 不再把接口地址摆出来：普通用户用不到，逆向的人倒是一眼就能抄走
             InfoRow("版本", versionName.ifBlank { "0.6.27" })
-            InfoRow("说明", "在线曲目暂不支持收藏")
         }
 
         if (showSleepDialog) {
@@ -565,6 +562,7 @@ private fun formatClock(millis: Long): String {
         }
     }
 }
+
 
 
 

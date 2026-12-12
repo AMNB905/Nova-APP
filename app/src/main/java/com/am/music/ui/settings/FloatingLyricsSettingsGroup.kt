@@ -71,12 +71,6 @@ internal fun FloatingLyricsSettingsGroup() {
         summary = if (enabled) "开启 · 浮在其他应用上" else "关闭",
         initiallyExpanded = false,
     ) {
-        Text(
-            text = "歌词浮在其他应用上方。拖动移位，点按回播放页。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -107,12 +101,6 @@ internal fun FloatingLyricsSettingsGroup() {
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
             )
         }
-        Text(
-            text = "只显示当前行和下一行。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        )
 
         Text(
             text = "锁定后不接收触摸，点击滑动穿透到下面的应用。",
@@ -156,12 +144,6 @@ internal fun FloatingLyricsSettingsGroup() {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
-        Text(
-            text = "只有字和阴影，选个在壁纸上看得清的颜色。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -204,3 +186,4 @@ private fun requestFloatingLyricsPermission(context: Context) {
         Toast.makeText(context, "没授权页，去系统设置里手动开", Toast.LENGTH_LONG).show()
     }
 }
+

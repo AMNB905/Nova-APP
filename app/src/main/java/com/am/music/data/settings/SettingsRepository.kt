@@ -22,6 +22,17 @@ enum class AudioQuality(val value: String, val label: String, val note: String) 
     }
 }
 
+/** 歌单页的两种看法：海报墙（找）和唱片架（翻）。 */
+enum class PlaylistViewMode(val label: String) {
+    GRID("列表"),
+    SHELF("唱片架");
+
+    companion object {
+        fun fromName(name: String?): PlaylistViewMode =
+            entries.firstOrNull { it.name == name } ?: GRID
+    }
+}
+
 enum class ThemeMode(val label: String) {
     SYSTEM("跟随系统"),
     LIGHT("浅色"),
@@ -77,6 +88,16 @@ class SettingsRepository(context: Context) {
     /** 播放服务在建播放器时要同步读一次当前值。 */
     val mixWithOthersValue: Boolean
         get() = _mixWithOthers.value
+
+    /** 歌单页默认用哪种看法：列表（海报墙）或唱片架。 */
+    private val _playlistViewMode = MutableStateFlow(
+        PlaylistViewMode.fromName(prefs.getString(KEY_PLAYLIST_VIEW, null))
+    )
+    val playlistViewMode: StateFlow<PlaylistViewMode> = _playlistViewMode.asStateFlow()
+
+    /** 播放页封面是否走 3D（分层 + 传感器倾斜）。关掉就画平面封面。 */
+    private val _cover3D = MutableStateFlow(prefs.getBoolean(KEY_COVER_3D, true))
+    val cover3D: StateFlow<Boolean> = _cover3D.asStateFlow()
 
     /**
      * 系统媒体岛（各家 ROM 的灵动岛/超级岛/媒体卡片）开关。
@@ -138,6 +159,18 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }
 
+    fun setPlaylistViewMode(mode: PlaylistViewMode) {
+        if (_playlistViewMode.value == mode) return
+        _playlistViewMode.value = mode
+        prefs.edit().putString(KEY_PLAYLIST_VIEW, mode.name).apply()
+    }
+
+    fun setCover3D(value: Boolean) {
+        if (_cover3D.value == value) return
+        _cover3D.value = value
+        prefs.edit().putBoolean(KEY_COVER_3D, value).apply()
+    }
+
     private companion object {
         const val KEY_QUALITY = "audio_quality"
         const val KEY_THEME = "theme_mode"
@@ -147,5 +180,7 @@ class SettingsRepository(context: Context) {
         const val KEY_FAVORITES_NEWEST_FIRST = "favorites_newest_first"
         const val KEY_DATA_SAVER = "data_saver"
         const val KEY_ACCENT = "theme_accent"
+        const val KEY_PLAYLIST_VIEW = "playlist_view_mode"
+        const val KEY_COVER_3D = "player_cover_3d"
     }
 }

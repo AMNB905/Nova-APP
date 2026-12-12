@@ -116,12 +116,6 @@ internal fun IslandSettingsGroup() {
         },
         initiallyExpanded = false,
     ) {
-        Text(
-            text = "顶部小胶囊，点开是播放卡。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,12 +212,6 @@ internal fun IslandSettingsGroup() {
             text = "岛内配色",
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Text(
-            text = "只染岛上的元素。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
         )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -486,3 +474,4 @@ private fun requestOverlayPermission(context: Context) {
         Toast.makeText(context, "没授权页，去系统设置里手动开", Toast.LENGTH_LONG).show()
     }
 }
+

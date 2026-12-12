@@ -2,8 +2,6 @@ package com.am.music.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,7 +16,11 @@ import com.am.music.data.settings.AudioQuality
 import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.Chip
 
-/** 设置页「播放」分组：音质 / 混播 / 系统媒体岛 / 省流 / 定时关闭。 */
+/**
+ * 设置页「播放」分组：音质 / 混播 / 系统媒体岛 / 省流 / 定时关闭。
+ *
+ * 每项只留「标题 + 选项」：选项本身就是状态，再补一句解释只是重复。
+ */
 @Composable
 internal fun PlaybackSettingsGroup(
     container: AppContainer,
@@ -49,13 +51,6 @@ internal fun PlaybackSettingsGroup(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = quality.note + "。之后播放才生效。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
 
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -66,17 +61,6 @@ internal fun PlaybackSettingsGroup(
         Text(
             text = "与其他应用同时播放",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = if (mixWithOthers) {
-                "允许与其他应用同时出声。"
-            } else {
-                "其他应用出声时自动暂停。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
         Row(
@@ -106,17 +90,6 @@ internal fun PlaybackSettingsGroup(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = if (hideSystemIsland) {
-                "不顶出系统媒体岛，通知栏和按键照常。"
-            } else {
-                "播放时由系统顶出媒体岛。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -143,17 +116,6 @@ internal fun PlaybackSettingsGroup(
         Text(
             text = "省流模式",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = if (dataSaver) {
-                "已开启：封面等在线图片一律不加载，音频照常。"
-            } else {
-                "关闭：正常加载封面与图片。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
         Row(

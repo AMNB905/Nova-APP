@@ -80,9 +80,6 @@
             android:name=".service.FloatingLyricsService"
             android:exported="false" />
 
-        <service
-            android:name=".service.Float3DPlayerService"
-            android:exported="false" />
 
         <!-- 把下载到 cacheDir/update/ 的 APK 以 content:// 交给系统安装器 -->
         <provider

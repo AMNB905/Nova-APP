@@ -82,6 +82,7 @@ internal fun PlayerCoverStage(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onDismiss: () -> Unit,
+    threeD: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // 封面自带一圈很淡的主色光：播放时以 3.2 秒的周期明暗呼吸，暂停就静下来。
@@ -294,13 +295,8 @@ internal fun PlayerCoverStage(
                 // 有自定义封面就画用户那一张，否则照旧走专辑图（0.7.45 起只支持图片）。
                 // 两者尺寸/圆角/裁剪比例完全一致，换封面不会带动版式。
                 val custom = customCover?.takeIf { it.songKey == current.key }
-                Float3DCover(
-                    tilt = tilt,
-                    breath = breath,
-                    dragFraction = dragFraction,
-                    modifier = Modifier.pressScale(0.97f),
-                    size = 260.dp,
-                ) {
+                // 封面本体抽出来：3D 和平面两种画法共用同一份内容，切换不会丢封面
+                val art: @Composable () -> Unit = {
                     if (custom != null) {
                         CustomCoverArt(
                             cover = custom,
@@ -317,6 +313,19 @@ internal fun PlayerCoverStage(
                             drift = isPlaying,
                         )
                     }
+                }
+                if (threeD) {
+                    Float3DCover(
+                        tilt = tilt,
+                        breath = breath,
+                        dragFraction = dragFraction,
+                        modifier = Modifier.pressScale(0.97f),
+                        size = 260.dp,
+                        content = art,
+                    )
+                } else {
+                    // 关掉 3D 就是一张安静的方图，按下的回弹还在
+                    Box(modifier = Modifier.pressScale(0.97f)) { art() }
                 }
             }
 
