@@ -800,6 +800,49 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
     }
 
     /**
+     * 外部把整条队列换掉（一起听：别人加歌 / 删歌 / 排序之后服务端下来的新队列）。
+     *
+     * 和 [playContext] 的区别是**不打断当前这首**：只要它还在新队列里，就原地继续放，
+     * 位置、播放态、已签好的地址全都不动，只把队列本身换掉并按 key 重新对齐窗口。
+     * 之前一起听只切歌不换队列，播放器里始终只有进房那一首，唱完自然就「单曲循环」了。
+     */
+    fun syncQueue(songs: List<Song>, index: Int) {
+        val connected = controller ?: return
+        val deduped = songs.distinctBy { it.key }
+        if (deduped.isEmpty()) return
+        val current = _state.value.currentSong
+        // 当前这首不在新队列里（例如被移除了）：没得救，按新队列重新起播
+        val keepIndex = if (current == null) -1 else deduped.indexOfFirst { it.key == current.key }
+        if (current == null || keepIndex < 0) {
+            playContext(deduped, index)
+            return
+        }
+        // 已经签好地址的曲目沿用下来，避免「加一首歌就把整队重新签一遍」
+        val merged = deduped.map { fresh ->
+            virtual.firstOrNull { it.key == fresh.key && isPlayable(it) } ?: fresh
+        }
+        if (merged.map { it.key } == virtual.map { it.key } && vIndex == keepIndex) return
+
+        virtual = merged
+        vIndex = keepIndex
+        // 新队列里已经没有的歌，从播放器窗口里一并摘掉（从后往前删，坐标不串）
+        for (pos in win.indices.reversed()) {
+            if (merged.none { it.key == win[pos].song.key }) {
+                runCatching { connected.removeMediaItem(pos) }
+                win.removeAt(pos)
+            }
+        }
+        reindexWindowByKey()
+        if (controllerIndexOf(vIndex) < 0) {
+            // 窗口被摘空了 / 当前这首丢了：围着它重建（会短暂重拉一次码流）
+            rebuildAt(vIndex)
+        } else {
+            syncState()
+            kickFill()
+        }
+    }
+
+    /**
      * 队列顺序变了之后，让播放器里那一小段窗口跟着排好——**不重建、不 prepare**。
      *
      * 以前顺序一变就 rebuildWindow(只放当前一首 + prepare)，在线曲目等于把码流扔掉重拉，

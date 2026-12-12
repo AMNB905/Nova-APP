@@ -98,7 +98,6 @@ import androidx.compose.animation.core.spring
 import com.am.music.AppContainer
 import com.am.music.BuildConfig
 import com.am.music.data.announce.AnnouncementFeed
-import com.am.music.data.island.IslandPrefs
 import com.am.music.data.model.Song
 import com.am.music.data.update.UpdateInfo
 import com.am.music.data.update.UpdateVerdict
@@ -228,28 +227,21 @@ fun AMMusicRoot(container: AppContainer) {
         controller.isAppearanceLightNavigationBars = !darkSurface
     }
 
-    // 沉浸式：**导航栏（系统那条小白条）全 App 隐藏**，从边缘上滑可临时唤出；
-    // 状态栏平时留着显示时间/电量，但两种情况下要藏：
-    //  ① 播放页（整块全屏）；
-    //  ② 灵动岛开着的时候。原因：状态栏窗口的 Z 序盖在 TYPE_APPLICATION_OVERLAY 之上，
-    //     它在，「摄像头那条带」的触摸就全归 SystemUI，岛点不动。参考项目就是全局隐藏
-    //     状态栏，所以它的岛能贴摄像头并且可点。
-    val immersive = currentRoute == Screen.Player.route
-    val islandOn = runCatching { IslandPrefs.isEnabled(context) }.getOrDefault(false)
-    val hideStatusBar = immersive || islandOn
-    LaunchedEffect(immersive, hideStatusBar) {
+    // 沉浸式：**状态栏和导航栏（系统那条小白条）全 App 都藏起来**，从边缘上滑可临时唤出，
+    // 内容一路铺到屏幕四边——只有真全屏，滚动时列表才会从时间和电量那一行下面穿过去。
+    //
+    // 状态栏也藏的理由：
+    //  ① 全局一致，别出现「列表页有状态栏、播放页没有」的半吊子观感；
+    //  ② 灵动岛开着时，状态栏窗口的 Z 序盖在 TYPE_APPLICATION_OVERLAY 之上，
+    //     它在，「摄像头那条带」的触摸就全归 SystemUI，岛点不动。
+    // 页面用 statusBarTopPadding() 让位（隐藏后它会给一条最小呼吸位），不会贴边。
+    LaunchedEffect(currentRoute) {
         val window = view.context.findActivity()?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view) ?: return@LaunchedEffect
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        // 小白条：所有页面都藏
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
-        // 状态栏：播放页或灵动岛开启时藏
-        if (hideStatusBar) {
-            controller.hide(WindowInsetsCompat.Type.statusBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.statusBars())
-        }
+        // 切页时系统有时会把栏重新叫回来（尤其是从弹窗/输入法回来），这里每次都重新藏一次
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(Unit) {
         onDispose {

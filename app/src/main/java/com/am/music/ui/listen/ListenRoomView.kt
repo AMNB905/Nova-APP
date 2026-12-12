@@ -1,7 +1,12 @@
 package com.am.music.ui.listen
 import com.am.music.ui.theme.Radius
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -102,6 +109,9 @@ internal fun RoomView(
     val aliases = rememberAliases(container)
     // 房主判定：本地登录账号就是房主时，亮出上一首/下一首切歌按钮
     val isHost = container.accountManager.session.value?.id == room.hostUid
+    // 队列展开：收起正在播放大卡和成员区，把整屏高度让给队列
+    // （原来卡＋成员＋按钮吃掉大半屏，队列只剩三四行，翻着很难受）
+    var queueExpanded by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -154,11 +164,17 @@ internal fun RoomView(
         }
 
         // ── 正在播放大卡：大封面 + 状态 + 进度 + 控制条，一眼读全 ──
+        AnimatedVisibility(
+            visible = !queueExpanded,
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)),
+        ) {
+        Column {
         val song = room.song
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp)
+                .padding(top = 10.dp)
                 .clip(RoundedCornerShape(Radius.Sheet))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .border(
@@ -166,7 +182,7 @@ internal fun RoomView(
                     MaterialTheme.colorScheme.outline.copy(alpha = 0.08f),
                     RoundedCornerShape(Radius.Sheet),
                 )
-                .padding(18.dp)
+                .padding(14.dp)
                 .animateContentSize(animationSpec = Motion.settle()),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,13 +192,13 @@ internal fun RoomView(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(92.dp)
+                            .size(76.dp)
                             .clip(RoundedCornerShape(Radius.Sheet)),
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(92.dp)
+                            .size(76.dp)
                             .clip(RoundedCornerShape(Radius.Sheet))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center,
@@ -255,7 +271,7 @@ internal fun RoomView(
                     animationSpec = tween(Motion.ENTER),
                     label = "listenProgress",
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -479,6 +495,9 @@ internal fun RoomView(
             )
         }
 
+        }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -503,6 +522,8 @@ internal fun RoomView(
             isHost = isHost,
             onMessage = onMessage,
             onAddSong = onAddSong,
+            expanded = queueExpanded,
+            onToggleExpand = { queueExpanded = !queueExpanded },
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.height(bottomBarInset() + 24.dp))
@@ -619,18 +640,20 @@ internal fun QueueSection(
     isHost: Boolean,
     onMessage: (String?) -> Unit,
     onAddSong: () -> Unit,
+    /** 队列已展开成全屏：上面那张大卡已经收起，标题右侧的箭头变成「收起」。 */
+    expanded: Boolean = false,
+    onToggleExpand: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     // 本地队列镜像：拖动期间不让轮询刷新打断手感；拖完推服务端，新一轮房间数据回来再对齐
     var localQueue by remember { mutableStateOf(room.queue) }
-    var lastRevision by remember { mutableStateOf(room.revision) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(room.revision, room.code) {
-        if (!dragging && room.revision != lastRevision) {
-            lastRevision = room.revision
-            localQueue = room.queue
-        }
+    // 队列变了就同步本地镜像：不只认 revision——服务端的加歌/删歌不会每次都翻 revision，
+    // 只盯 revision 会出现「房间队列已经变了，页面还停在旧列表」。
+    // 拖动途中不接刷新，免得手指还按着行就跳走；松手推完服务端那一轮自然会对齐。
+    LaunchedEffect(room.revision, room.code, room.queue) {
+        if (!dragging && localQueue != room.queue) localQueue = room.queue
     }
 
     val lazyListState = rememberLazyListState()
@@ -652,6 +675,17 @@ internal fun QueueSection(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
+        if (onToggleExpand != null) {
+            // 队列想让出多少高度都给得出来：收起上面的正在播放卡，队列就能占满整屏
+            MotionIconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                    contentDescription = if (expanded) "收起队列" else "展开队列",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         TextButton(onClick = onAddSong) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))

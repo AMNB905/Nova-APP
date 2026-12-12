@@ -2,6 +2,7 @@ package com.am.music.ui.components
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -21,9 +22,22 @@ import androidx.compose.ui.unit.dp
  * 内边距则只有第一屏让位，往下滑内容就从状态栏下面穿过去——这才是全屏的观感。
  * 配合 `enableEdgeToEdge` 与透明状态栏，整页纸白/墨黑一直铺到屏幕边缘。
  */
+/**
+ * 页面顶部要让出多少。
+ *
+ * 全 App 状态栏都藏起来之后 `statusBars` 会归 0，直接拿它会发现标题贴到屏幕最上沿；
+ * 挖孔屏上更糟——标题会落到摄像头下面。所以这里取「状态栏 / 摄像头切割区 / 最小呼吸位」
+ * 三者里最大的那个：全屏时也保底有一点留白，视觉上才像正经的沉浸式，而不是被裁掉一截。
+ */
 @Composable
-fun statusBarTopPadding(): Dp =
-    WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+fun statusBarTopPadding(): Dp {
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val cutout = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    return maxOf(status, cutout, MIN_TOP_GAP)
+}
+
+/** 状态栏隐藏后仍然保留的最小顶部留白。 */
+private val MIN_TOP_GAP = 16.dp
 
 /** 系统手势条 / 三键导航占的高度（底部）。 */
 @Composable
@@ -50,6 +64,13 @@ fun bottomBarInset(): Dp = LocalBottomBarInset.current
  * 用 `ViewCompat.getWindowInsetsController(view)` 拿**本视图所在窗口**的控制器（不需要
  * 冒任何类型转换的风险），在弹窗自己的窗口上再 hide 一次即可。
  */
+/**
+ * 让 Compose 弹窗（AlertDialog 等）也保持「系统栏全隐藏」。
+ *
+ * 弹窗有自己独立的 window，Activity 上隐藏的系统栏管不到它，弹窗一出现状态栏/小白条就回来；
+ * 用 `ViewCompat.getWindowInsetsController(view)` 拿**本视图所在窗口**的控制器（不需要
+ * 冒任何类型转换的风险），在弹窗自己的窗口上再 hide 一次即可。
+ */
 @Composable
 fun DialogImmersive() {
     val view = LocalView.current
@@ -57,7 +78,7 @@ fun DialogImmersive() {
         val controller = ViewCompat.getWindowInsetsController(view)
         controller?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose { }
     }
 }

@@ -169,6 +169,9 @@ class ListenSyncEngine(
             lastLocalKey = localKeyNow
             lastLocalChangeAt = System.currentTimeMillis()
         }
+        // 队列对齐：房间的队列是唯一口径（谁加的、谁删的、谁拖的都以服务端为准）。
+        // 只换当前这首不换队列的话，播放器里永远只有进房那一首，唱完就原地循环同一首。
+        syncPlaybackQueue(room)
         if (isHost(room)) {
             // 房主冷启动（本地播放器空着，比如刚重启 App）先对齐一次，之后房主就是权威
             if (playback.state.value.currentSong == null) {
@@ -313,6 +316,24 @@ class ListenSyncEngine(
         lastPushedKey = local.key
         lastPushedPlaying = playing
         runCatching { accounts.listenPush(code, songToPush, state.positionMs, playing) }
+    }
+
+    /**
+     * 让本地播放器的队列跟房间队列一致。
+     *
+     * 只在「当前这首还是房间这首」时原位换队列——正在播的音频不受影响；
+     * 换歌的情况交给 [adopt]（它会把整条房间队列一次性交给播放器）。
+     */
+    private fun syncPlaybackQueue(room: ListenRoom) {
+        val queue = room.queue
+        if (queue.isEmpty()) return
+        val state = playback.state.value
+        val current = state.currentSong ?: return
+        if (room.currentSong?.key != current.key) return
+        val sameQueue = state.queue.size == queue.size &&
+            state.queue.indices.all { state.queue[it].key == queue[it].key }
+        if (sameQueue && state.currentIndex == room.currentIndex) return
+        playback.syncQueue(queue, room.currentIndex.coerceIn(0, queue.lastIndex))
     }
 
     private fun isHost(room: ListenRoom): Boolean {
