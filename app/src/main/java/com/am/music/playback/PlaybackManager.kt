@@ -394,8 +394,46 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         if (vIndex < 0 || virtual.isEmpty()) return
         fillJob = scope.launch {
             while (isActive) {
-                val progressed = fillBehind() or fillAhead()
+                val progressed = fillGap() or fillBehind() or fillAhead()
                 if (!progressed) break
+            }
+        }
+    }
+
+    /**
+     * 补齐窗口中间的空档。
+     *
+     * 窗口只缓存当前附近几首（[BEHIND]+[AHEAD]），重排之后可能有一首从窗口外被拖进这个范围：
+     * 只往队尾补（[fillAhead]）会直接跳过它，听感就是「拖了这一首，播到它却不见了」。
+     * 这里按 vIndex 找到当前范围内第一个缺位，签好后就地插到窗口对应位置。
+     */
+    private suspend fun fillGap(): Boolean {
+        val connected = controller ?: return false
+        if (controllerIndexOf(vIndex) < 0) return false
+        val from = (vIndex - BEHIND).coerceAtLeast(0)
+        val to = (vIndex + AHEAD).coerceAtMost(virtual.lastIndex)
+        if (from > to) return false
+        val present = win.map { it.vIndex }.toSet()
+        val missing = (from..to).firstOrNull { it !in present } ?: return false
+        val candidate = virtual.getOrNull(missing) ?: return false
+        val resolved = withContext(Dispatchers.IO) { resolveForQueue(candidate) }
+        return when (resolved) {
+            ResolveResult.Busy -> false
+            ResolveResult.Failed -> {
+                dropVirtual(missing)
+                true
+            }
+            is ResolveResult.Ready -> {
+                // 签的过程中队列可能又变了：按 key 重新定位，找不到就交给下一轮
+                val at = virtual.indexOfFirst { it.key == candidate.key }
+                if (at < 0) return true
+                val insertAt = win.indexOfFirst { it.vIndex > at }.let { if (it < 0) win.size else it }
+                win.add(insertAt, WinItem(at, resolved.song))
+                runCatching {
+                    connected.addMediaItems(insertAt, listOf(resolved.song.toMediaItem(settings.qualityValue)))
+                }
+                syncState()
+                true
             }
         }
     }
