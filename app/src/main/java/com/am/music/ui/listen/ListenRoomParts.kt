@@ -206,14 +206,23 @@ internal fun QueueSection(
     val scope = rememberCoroutineScope()
     // 本地队列镜像：拖动期间不让轮询刷新打断手感；拖完推服务端，新一轮房间数据回来再对齐
     var localQueue by remember { mutableStateOf(room.queue) }
-    var dragging by remember { mutableStateOf(false) }
     // 松手后、服务端确认前，轮询可能先拿回旧顺序：这段时间不拿旧快照盖掉刚拖好的顺序。
     var pendingOrder by remember { mutableStateOf<List<String>?>(null) }
+
+    val lazyListState = rememberLazyListState()
+    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        localQueue = localQueue.toMutableList().apply {
+            add(to.index, removeAt(from.index))
+        }
+    }
+
     // 队列变了就同步本地镜像：不只认 revision——服务端的加歌/删歌不会每次都翻 revision，
     // 只盯 revision 会出现「房间队列已经变了，页面还停在旧列表」。
     // 拖动途中不接刷新，免得手指还按着行就跳走；松手推完服务端那一轮自然会对齐。
     LaunchedEffect(room.revision, room.code, room.queue) {
-        if (dragging) return@LaunchedEffect
+        // 直接问库「现在有没有行在拖」，不要自己维护一个全局 dragging 标记：
+        // 拖动时别的行也会重组，很容易把标记误清掉。
+        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
         val pending = pendingOrder
         when {
             pending == null -> if (localQueue != room.queue) localQueue = room.queue
@@ -226,17 +235,9 @@ internal fun QueueSection(
         }
     }
 
-    val lazyListState = rememberLazyListState()
-    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        localQueue = localQueue.toMutableList().apply {
-            add(to.index, removeAt(from.index))
-        }
-    }
-
     // 松手提交一次。用拖动手柄的 onDragStopped 触发，比盯 isDragging 翻转可靠：
     // 行被挪走后那个 LaunchedEffect 不一定还有机会跑完，表现就是「拖了但没生效」。
     fun commitReorder() {
-        dragging = false
         if (!isHost) return
         val reordered = localQueue
         // 没真的挪动（只是按了一下手柄）就别打接口
@@ -440,7 +441,6 @@ internal fun QueueSection(
                                 .size(22.dp)
                                 .draggableHandle(
                                     interactionSource = interactionSource,
-                                    onDragStarted = { dragging = true },
                                     onDragStopped = { commitReorder() },
                                 ),
                         )
