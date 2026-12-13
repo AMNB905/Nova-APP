@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.PublicHistoryItem
@@ -137,6 +138,9 @@ fun UserProfileScreen(
     var clonedNotice by remember(username) { mutableStateOf<String?>(null) }
 
     val loggedIn = container.accountManager.isLoggedIn
+    // 封面墙要标出「正在播放」的那张，跟着播放状态走
+    val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    var showAllWall by remember(username) { mutableStateOf(false) }
     val isSelf = remember(username) {
         container.accountManager.session.value?.username?.equals(username, ignoreCase = true) == true
     }
@@ -427,26 +431,45 @@ fun UserProfileScreen(
             // 最近在听：三维星群封面墙（受对方开关约束；排布样式在「主页设置 → 主页封面墙」里挑）
             if (history.isNotEmpty()) {
                 Spacer(Modifier.height(ProfileSpace.Section))
+                // 主页只放 18 张，点右上角「全部」看完整一面；全屏页最多 40 张，再多内存和眼睛都吃不消
                 val wallEntries = remember(history) {
-                    history.take(18).map {
-                        CoverWallEntry(id = it.id, name = it.name, artist = it.artist, cover = it.cover)
+                    history.take(40).map {
+                        CoverWallEntry(
+                            id = it.id,
+                            name = it.name,
+                            artist = it.artist,
+                            cover = it.cover,
+                            source = it.source,
+                        )
                     }
                 }
                 val wallSongs = remember(history) { history.mapNotNull { it.toPlayableSong() } }
+                fun playEntry(entry: CoverWallEntry) {
+                    val playIndex = wallSongs.indexOfFirst {
+                        it.id == entry.id && it.platform?.key == entry.source
+                    }
+                    if (playIndex >= 0) container.playbackManager.playContext(wallSongs, playIndex)
+                }
+                val nowId = playback.currentSong?.id
+                val nowSource = playback.currentSong?.platform?.key
+
                 CoverWall(
-                    entries = wallEntries,
-                    onPlay = { index ->
-                        val item = history.getOrNull(index)
-                        if (item != null) {
-                            val playIndex = wallSongs.indexOfFirst {
-                                it.id == item.id && it.platform?.key == item.source
-                            }
-                            if (playIndex >= 0) {
-                                container.playbackManager.playContext(wallSongs, playIndex)
-                            }
-                        }
-                    },
+                    entries = wallEntries.take(18),
+                    nowPlayingId = nowId,
+                    nowPlayingSource = nowSource,
+                    onOpenAll = if (wallEntries.size > 18) ({ showAllWall = true }) else null,
+                    onPlay = { index -> wallEntries.getOrNull(index)?.let { playEntry(it) } },
                 )
+
+                if (showAllWall) {
+                    CoverWallFullDialog(
+                        entries = wallEntries,
+                        nowPlayingId = nowId,
+                        nowPlayingSource = nowSource,
+                        onPlay = { index -> wallEntries.getOrNull(index)?.let { playEntry(it) } },
+                        onDismiss = { showAllWall = false },
+                    )
+                }
             }
 
             // 访客墙：一人一格（头像在上、名字在下），最多 5 个，多的折成「+N」

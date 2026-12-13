@@ -51,12 +51,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.am.music.ui.components.FadingImage
+import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import kotlin.math.abs
@@ -102,6 +105,7 @@ data class CoverWallEntry(
     val name: String,
     val artist: String,
     val cover: String,
+    val source: String = "",
 )
 
 /**
@@ -157,8 +161,34 @@ private class GalaxyMotion {
     var dragging = false
 }
 
-private const val TURN_SECONDS = 22f
 private const val TWO_PI = 6.2831855f
+
+// 拖动灵敏度（弧度/像素）。原来 0.010 太滑，手指一动星群就飞出去；这里降到约三分之一。
+// 取负号在调用处处理：往右拖画面就往右走，才叫跟手。
+private const val DRAG_YAW = 0.0034f
+private const val DRAG_PITCH = 0.0026f
+private const val DRAG_PITCH_SIDE = 0.0016f
+
+/**
+ * 每种排布自己的「体格」：卡片基准大小、初始俯仰、自转速度。
+ *
+ * 三种样式如果只换配点、尺寸和视角都一样，看上去会像同一团东西转了转角度——
+ * 所以连卡片大小、俯角、转速一起换，才能一眼看出是三种不同的摆法。
+ */
+private class StyleShape(
+    val cardFactor: Float,
+    val startPitch: Float,
+    val turnSeconds: Float,
+)
+
+private fun shapeOf(style: CoverWallStyle): StyleShape = when (style) {
+    // 星云团：小卡片铺满整个球，略微俯看
+    CoverWallStyle.Nebula -> StyleShape(cardFactor = 0.115f, startPitch = 0.12f, turnSeconds = 22f)
+    // 穿行星河：卡片最小，但透视把它们放大到贴脸，正对着镜头看进走廊
+    CoverWallStyle.Void -> StyleShape(cardFactor = 0.095f, startPitch = 0.02f, turnSeconds = 30f)
+    // 银道带：卡片最大，俯角最高（负值＝从上往下看），像一张斜放的唱片
+    CoverWallStyle.Stream -> StyleShape(cardFactor = 0.130f, startPitch = -0.26f, turnSeconds = 18f)
+}
 
 /**
  * 三套配点。都用固定种子，保证同一份列表每次进页面的星位一样（不会「每次刷新星星乱跳」）。
@@ -185,33 +215,53 @@ private fun starsFor(style: CoverWallStyle, count: Int): List<Star> {
                 size = 0.84f + rnd.nextFloat() * 0.30f,
             )
         }
-        // 穿行星河：围成一条越来越宽的走廊，近处几张几乎贴脸，远处收进中心。
+        // 穿行星河：一条走廊。半径几乎不变，靠透视把远处收进中心、近处甩到画面外，
+        // 所以它转起来的感觉是「往里穿」，不是「围着一团转」。
         CoverWallStyle.Void -> for (i in 0 until count) {
             val t = if (count == 1) 0f else i.toFloat() / (count - 1)
             val angle = 2.399963f * i + 0.7f
-            val ring = 0.46f + t * 0.78f
+            val ring = 0.92f * (0.82f + 0.18f * (i % 3))
             stars += Star(
-                x = cos(angle) * ring + jitter(0.05f),
-                y = sin(angle) * ring * 0.64f + jitter(0.05f),
-                z = 1.02f - t * 2.42f,
-                tiltX = jitter(7f),
-                tiltY = jitter(20f),
-                size = 0.86f + rnd.nextFloat() * 0.18f,
+                x = cos(angle) * ring * 1.12f + jitter(0.04f),
+                y = sin(angle) * ring * 0.88f + jitter(0.04f),
+                z = 1.55f - t * 3.15f,
+                tiltX = jitter(6f),
+                tiltY = jitter(22f),
+                size = 0.92f + rnd.nextFloat() * 0.16f,
             )
         }
-        // 银道带：斜看过去的银河盘，两圈同心椭圆错开角度，中间密、外圈散。
-        CoverWallStyle.Stream -> for (i in 0 until count) {
-            val ring = if (i % 2 == 0) 0.52f else 1.06f
-            val angle = 2.399963f * i
-            val radius = ring * (1f + jitter(0.12f))
-            stars += Star(
-                x = cos(angle) * radius * 1.24f,
-                y = sin(angle) * radius * 0.46f,
-                z = jitter(0.55f) - 0.05f,
-                tiltX = jitter(9f),
-                tiltY = jitter(18f),
-                size = 0.86f + rnd.nextFloat() * 0.26f,
-            )
+        // 银道带：一张斜放的唱片。两圈同心、均匀分布的环（内 6 张、外圈其余），
+        // 卡面还顺着环切向微微侧过去，所以它看起来是「一圈一圈转的盘子」，
+        // 而不是又一团随机散点——这是三种排布里最容易一眼分辨的一套。
+        CoverWallStyle.Stream -> {
+            val innerCount = if (count >= 8) 6 else 0
+            for (i in 0 until count) {
+                if (i < innerCount) {
+                    val angle = (i + 0.5f) * TWO_PI / innerCount
+                    val radius = 0.42f * (1f + jitter(0.05f))
+                    stars += Star(
+                        x = cos(angle) * radius * 0.92f,
+                        y = sin(angle) * radius * 0.60f,
+                        z = jitter(0.22f),
+                        tiltX = jitter(5f),
+                        tiltY = sin(angle) * 22f,
+                        size = 0.92f + rnd.nextFloat() * 0.16f,
+                    )
+                } else {
+                    val k = i - innerCount
+                    val outerCount = count - innerCount
+                    val angle = (k + 0.5f) * TWO_PI / outerCount
+                    val radius = 0.93f * (1f + jitter(0.05f))
+                    stars += Star(
+                        x = cos(angle) * radius * 0.92f,
+                        y = sin(angle) * radius * 0.60f,
+                        z = jitter(0.22f),
+                        tiltX = jitter(5f),
+                        tiltY = sin(angle) * 28f,
+                        size = 0.92f + rnd.nextFloat() * 0.16f,
+                    )
+                }
+            }
         }
     }
     // 远的先画、近的后画：没有真正的深度缓冲，用绘制顺序顶一下遮挡关系。
@@ -221,14 +271,22 @@ private fun starsFor(style: CoverWallStyle, count: Int): List<Star> {
 /**
  * 「最近在听」三维星群。
  *
- * @param entries 最多取前 18 张（再多小屏会互相糊住）
+ * @param entries 主页上最多取前 18 张（再多小屏会互相糊住）；全屏页可以给更多
+ * @param height 传 null 表示撑满父容器（全屏页用）
+ * @param nowPlayingId / nowPlayingSource 正在播放的那首歌，匹配到的封面加一圈标记
+ * @param onOpenAll 非空时右上角出现「全部」，点了看完整的一整面墙
  * @param onPlay 点中某张、且它已经飞到正前方时回调，参数是 entries 的下标
  */
 @Composable
 fun CoverWall(
     entries: List<CoverWallEntry>,
     modifier: Modifier = Modifier,
-    height: Dp = 320.dp,
+    height: Dp? = 320.dp,
+    title: String = "最近在听",
+    topInset: Dp = 0.dp,
+    nowPlayingId: String? = null,
+    nowPlayingSource: String? = null,
+    onOpenAll: (() -> Unit)? = null,
     onPlay: (Int) -> Unit = {},
 ) {
     if (entries.isEmpty()) return
@@ -236,16 +294,21 @@ fun CoverWall(
     val context = LocalContext.current
     val style by CoverWallPrefs.styleFlow(context).collectAsStateWithLifecycle()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val motion = remember(style) { GalaxyMotion() }
+    val shape = remember(style) { shapeOf(style) }
+    val motion = remember(style) {
+        GalaxyMotion().also { it.pitch = shape.startPitch }
+    }
     val stars = remember(style, entries.size) { starsFor(style, entries.size) }
     var focusIndex by remember { mutableIntStateOf(-1) }
     val focus = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var focusJob by remember { mutableStateOf<Job?>(null) }
+    // 全屏页卡片多，按张数降一档取图尺寸，别把几十张 420px 全塞进内存
+    val requestPx = if (entries.size > 22) 320 else 420
 
     // 自转 + 松手惯性。只在页面可见时跑，退到后台就停，别在白烧 CPU。
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(motion) {
+    LaunchedEffect(motion, shape) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var last = 0L
             while (true) {
@@ -253,7 +316,7 @@ fun CoverWall(
                     if (last != 0L) {
                         val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                         if (!motion.dragging) {
-                            motion.yaw += (TWO_PI / TURN_SECONDS) * dt
+                            motion.yaw += (TWO_PI / shape.turnSeconds) * dt
                         }
                         if (abs(motion.yawVel) > 1e-4f) {
                             motion.yaw += motion.yawVel * dt
@@ -286,8 +349,7 @@ fun CoverWall(
 
     BoxWithConstraints(
         modifier = modifier
-            .fillMaxWidth()
-            .height(height)
+            .then(if (height != null) Modifier.fillMaxWidth().height(height) else Modifier.fillMaxSize())
             .clip(RoundedCornerShape(Radius.Card))
             .pointerInput(style) {
                 val touchSlop = viewConfiguration.touchSlop
@@ -315,18 +377,18 @@ fun CoverWall(
                                 motion.dragging = true
                             }
                         } else if (axis == 1) {
-                            // 横向为主时，顺带的上下也喂给俯仰（阻尼小一点），斜着拖一样有立体感
-                            motion.yaw += delta.x * 0.010f
-                            motion.pitch = (motion.pitch + delta.y * 0.005f).coerceIn(-0.5f, 0.5f)
-                            motion.yawVel = ((delta.x / dtms) * 1000f * 0.010f).coerceIn(-7f, 7f)
-                            motion.pitchVel = ((delta.y / dtms) * 1000f * 0.005f).coerceIn(-3f, 3f)
+                            // 跟手：往右拖画面就往右走，所以 yaw 是减。顺带的上下也喂给俯仰。
+                            motion.yaw -= delta.x * DRAG_YAW
+                            motion.pitch = (motion.pitch - delta.y * DRAG_PITCH_SIDE).coerceIn(-0.5f, 0.5f)
+                            motion.yawVel = ((-delta.x / dtms) * 1000f * DRAG_YAW).coerceIn(-7f, 7f)
+                            motion.pitchVel = ((-delta.y / dtms) * 1000f * DRAG_PITCH_SIDE).coerceIn(-3f, 3f)
                             change.consume()
                         } else {
-                            val next = (motion.pitch + delta.y * 0.007f).coerceIn(-0.5f, 0.5f)
+                            val next = (motion.pitch - delta.y * DRAG_PITCH).coerceIn(-0.5f, 0.5f)
                             val moved = next != motion.pitch
                             motion.pitch = next
                             if (moved) {
-                                motion.pitchVel = ((delta.y / dtms) * 1000f * 0.007f).coerceIn(-3f, 3f)
+                                motion.pitchVel = ((-delta.y / dtms) * 1000f * DRAG_PITCH).coerceIn(-3f, 3f)
                                 change.consume()
                             }
                             // 俯仰已经到顶/到底就不吃事件了，剩下的竖直距离交还给页面滚动
@@ -339,7 +401,7 @@ fun CoverWall(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val cardSize = (height * 0.13f).coerceAtLeast(40.dp)
+        val cardSize = (maxHeight * shape.cardFactor).coerceAtLeast(28.dp)
         val focal = heightPx * 2.35f
         val zAmp = heightPx * 0.86f
         val xAmp = widthPx * 0.5f
@@ -357,6 +419,9 @@ fun CoverWall(
                 motion = motion,
                 focus = focus,
                 focused = isFocused,
+                playing = nowPlayingId != null &&
+                    entry.id == nowPlayingId &&
+                    (nowPlayingSource == null || entry.source == nowPlayingSource),
                 cardSize = cardSize,
                 focal = focal,
                 zAmp = zAmp,
@@ -364,6 +429,7 @@ fun CoverWall(
                 yAmp = yAmp,
                 focusScale = focusScale,
                 dark = dark,
+                requestPx = requestPx,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .zIndex(if (isFocused) 100f else index.toFloat()),
@@ -373,14 +439,33 @@ fun CoverWall(
 
         // 标题浮在星群里（不再占用块外一行），聚焦时让位
         Text(
-            text = "最近在听",
+            text = title,
             style = MaterialTheme.typography.labelLarge,
             color = if (dark) Color.White.copy(alpha = 0.62f) else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 14.dp, top = 12.dp)
+                .padding(start = 14.dp, top = 12.dp + topInset)
                 .graphicsLayer { alpha = 1f - 0.55f * focus.value },
         )
+
+        if (onOpenAll != null) {
+            Text(
+                text = "全部",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (dark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp, top = 12.dp + topInset)
+                    .clip(RoundedCornerShape(Radius.Sheet))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onOpenAll,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .graphicsLayer { alpha = 1f - 0.55f * focus.value },
+            )
+        }
 
         // 聚焦时才出现的歌名歌手：平时整块画面只有封面
         if (focusIndex in entries.indices) {
@@ -424,6 +509,7 @@ private fun CoverStar(
     motion: GalaxyMotion,
     focus: Animatable<Float, AnimationVector1D>,
     focused: Boolean,
+    playing: Boolean,
     cardSize: Dp,
     focal: Float,
     zAmp: Float,
@@ -431,23 +517,25 @@ private fun CoverStar(
     yAmp: Float,
     focusScale: Float,
     dark: Boolean,
+    requestPx: Int,
     modifier: Modifier,
     onTap: () -> Unit,
 ) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(Radius.Thumb)
-    // 固定请求 420px：卡片平时只有 50dp 左右，但聚焦时会放大三四倍，按布局尺寸取图会糊
-    val request = remember(entry.cover) {
+    // 固定请求尺寸：卡片平时只有三四十 dp，但聚焦时会放大好几倍，按布局尺寸取图会糊
+    val request = remember(entry.cover, requestPx) {
         if (entry.cover.isBlank()) {
             null
         } else {
             coil.request.ImageRequest.Builder(context)
                 .data(entry.cover)
-                .size(420, 420)
+                .size(requestPx, requestPx)
                 .crossfade(false)
                 .build()
         }
     }
+    val marking = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .size(cardSize)
@@ -522,6 +610,23 @@ private fun CoverStar(
                     color = if (dark) Color.White.copy(alpha = 0.6f) else Color(0xFF5B5470),
                 )
             }
+        }
+
+        // 正在播放的那张：一圈主色描边 + 左下角一个小方块，远远也能认出来
+        if (playing) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(1.6.dp, marking, shape),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(3.dp)
+                    .size(cardSize * 0.12f)
+                    .clip(RoundedCornerShape(Radius.Control))
+                    .background(marking),
+            )
         }
     }
 }
@@ -610,7 +715,8 @@ fun CoverWallPreview(
             Canvas(Modifier.matchParentSize()) {
                 val stars = previewStars
                 val yaw = 0.7f
-                val pitch = 0.12f
+                // 缩略图用这套排布自己的俯角，否则银道带会被看成一条线
+                val pitch = shapeOf(style).startPitch
                 val focal = size.height * 2.2f
                 val zAmp = size.height * 0.8f
                 val cy = cos(yaw)
@@ -653,3 +759,60 @@ private val PREVIEW_TINTS = listOf(
     Color(0xFFD1A15E),
     Color(0xFF7D8CB8),
 )
+
+/**
+ * 整面墙：主页里放不下的时候点「全部」进来的全屏页。
+ *
+ * 用 Dialog 而不是塞进主页的滚动列：一整屏的星群本来就不该被父级滚动抢手势，
+ * Dialog 自带独立窗口，拖动、点击都只落在星群上。
+ */
+@Composable
+fun CoverWallFullDialog(
+    entries: List<CoverWallEntry>,
+    nowPlayingId: String?,
+    nowPlayingSource: String?,
+    onPlay: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (entries.isEmpty()) return
+    val topInset = statusBarTopPadding()
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            CoverWall(
+                entries = entries,
+                height = null,
+                title = "最近在听 · ${entries.size} 首",
+                topInset = topInset,
+                nowPlayingId = nowPlayingId,
+                nowPlayingSource = nowPlayingSource,
+                onPlay = onPlay,
+            )
+            Text(
+                text = "关闭",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (dark) Color.White.copy(alpha = 0.86f) else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp, top = 12.dp + topInset)
+                    .clip(RoundedCornerShape(Radius.Sheet))
+                    .background(
+                        if (dark) Color.White.copy(alpha = 0.10f)
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
