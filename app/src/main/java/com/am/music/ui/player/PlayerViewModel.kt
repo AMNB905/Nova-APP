@@ -192,6 +192,9 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
 
     fun togglePlayPause() = container.playbackManager.togglePlayPause()
     fun next() = container.playbackManager.next()
+
+    /** 封面流停在哪张就切到哪首：0.8.14 起左右滑切歌走这里。 */
+    fun playAt(index: Int) = container.playbackManager.playAt(index)
     fun previous() = container.playbackManager.previous()
     fun seekTo(positionMs: Long) = container.playbackManager.seekTo(positionMs)
     fun cyclePlayMode() = container.playbackManager.cyclePlayMode()
