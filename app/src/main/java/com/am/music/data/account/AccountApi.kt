@@ -571,7 +571,7 @@ class AccountApi(
     }
 
     /** 他人的最近在听（未公开时服务端 403，这里返回空表）。 */
-    suspend fun publicHistory(username: String, pageSize: Int = 20): List<PublicHistoryItem> {
+    suspend fun publicHistory(username: String, pageSize: Int = 50): List<PublicHistoryItem> {
         val json = runCatching {
             getJson("$ENDPOINT?action=history-public&username=${encode(username)}&pageSize=$pageSize", null)
         }.getOrNull() ?: return emptyList()

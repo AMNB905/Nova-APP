@@ -6,10 +6,28 @@ import android.net.Uri
 import android.provider.MediaStore
 import com.am.music.data.model.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 class LocalMusicRepository(private val context: Context) {
 
+    private val _library = MutableStateFlow<Map<String, Song>>(emptyMap())
+
+    /**
+     * 最近一次扫到的本地曲库（按 key 索引），进程内常驻。
+     *
+     * 以前每个页面（最近听过 / 我喜欢 / 歌单详情）都各自 await 一次 MediaStore，
+     * 曲库大的机器上一次扫描就要几百毫秒到几秒，页面就一直停在骨架上——「不能秒开」。
+     * 现在扫描只做一次、结果放进这个流：页面先拿空表/旧表立刻出内容，扫完自动补上。
+     */
+    val library: StateFlow<Map<String, Song>> = _library.asStateFlow()
+
+    /** 当前快照，不触发扫描。没扫过就是空表。 */
+    fun snapshot(): Map<String, Song> = _library.value
+
+    /** 扫一遍媒体库并刷新快照。多次调用安全（最后一次结果生效）。 */
     suspend fun loadSongs(): List<Song> = withContext(Dispatchers.IO) {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -56,7 +74,16 @@ class LocalMusicRepository(private val context: Context) {
                 )
             }
         }
+        _library.value = songs.associateBy { it.key }
         songs
+    }
+
+    /** 还没扫过就先扫一次，扫过直接给快照（给必须在协程里拿一份完整表的调用方用）。 */
+    suspend fun ensureLibrary(): Map<String, Song> {
+        val cached = _library.value
+        if (cached.isNotEmpty()) return cached
+        loadSongs()
+        return _library.value
     }
 
     companion object {

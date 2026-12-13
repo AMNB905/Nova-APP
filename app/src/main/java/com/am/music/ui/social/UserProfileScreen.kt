@@ -122,7 +122,8 @@ fun UserProfileScreen(
     }
     var profile by remember(username) { mutableStateOf(initialProfile) }
     var stats by remember(username) { mutableStateOf<UserStats?>(null) }
-    var history by remember(username) { mutableStateOf<List<PublicHistoryItem>>(emptyList()) }
+    // 先摆上次拉到的「最近在听」：进页面就有 40 张封面，网络回来再覆盖
+    var history by remember(username) { mutableStateOf(container.historySnapshot.load(username)) }
     var loading by remember(username) { mutableStateOf(initialProfile == null) }
     var message by remember(username) { mutableStateOf<String?>(null) }
     var liked by remember(username) { mutableStateOf(initialProfile?.isLiked ?: false) }
@@ -162,7 +163,11 @@ fun UserProfileScreen(
             stats = it
             message = null
         }
-        container.accountManager.publicHistoryOf(username).onSuccess { history = it }
+        container.accountManager.publicHistoryOf(username).onSuccess {
+            history = it
+            // 落一份快照：下次进这个主页，封面墙不用等接口
+            container.historySnapshot.save(username, it)
+        }
         // 记访客（未登录也算游客，服务端去重同一访客）
         container.accountManager.visitProfile(username)
         loading = false

@@ -88,6 +88,9 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 主页本地快照：自己的 / 上次看过的，进页先用它铺首帧，网络回来再覆盖。 */
     val profileSnapshot = com.am.music.data.account.ProfileSnapshotCache(context)
 
+    /** 「最近在听」列表快照：封面墙进页先摆上次那 40 张，网络回来再换新。 */
+    val historySnapshot = com.am.music.data.account.HistorySnapshotCache(context)
+
     val onlineMusicRepository: OnlineMusicRepository =
         RemoteOnlineMusicRepository(
             settings = settingsRepository,
@@ -200,6 +203,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
             playbackManager.pauseNow()
             friendsCache.clear()
             profileSnapshot.clear()
+            historySnapshot.clear()
         }
 
         // 秒开预热：好友快照读到内存（不占首帧），缺的头像在后台补进 filesDir，
@@ -209,6 +213,12 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
                 friendsCache.warmUp()
                 avatarCache.prefetchAll(friendsCache.cached())
             }
+        }
+
+        // 本地曲库也在启动时扫一次进内存：「最近听过 / 我喜欢 / 歌单详情」的首帧
+        // 直接拿这份快照解析，不用每个页面各自等一次 MediaStore 全量扫描。
+        appScope.launch {
+            runCatching { localMusicRepository.loadSongs() }
         }
 
         // 自己的头像也提前落一份：账户页 / 我的主页首帧就有图，不用等下载。

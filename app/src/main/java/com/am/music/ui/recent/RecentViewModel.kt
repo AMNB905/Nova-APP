@@ -20,11 +20,16 @@ class RecentViewModel(private val container: AppContainer) : ViewModel() {
     val uiState: StateFlow<RecentUiState> = _uiState.asStateFlow()
 
     init {
+        // 首帧只等数据库：本地曲库还没扫完也照样出列表（在线歌不依赖它，本地歌用库里存的 uri 兜底），
+        // 扫完会再发一遍把封面补齐。以前这里 await 完整媒体库扫描，曲库大就要白等好几秒。
         viewModelScope.launch {
-            val library = container.localMusicRepository.loadSongs().associateBy { it.key }
-            container.recentlyPlayedRepository.observeEntries(library).collect { entries ->
-                _uiState.value = RecentUiState(entries = entries, isLoading = false)
-            }
+            container.recentlyPlayedRepository.observeEntries(container.localMusicRepository.library)
+                .collect { entries ->
+                    _uiState.value = RecentUiState(entries = entries, isLoading = false)
+                }
+        }
+        viewModelScope.launch {
+            runCatching { container.localMusicRepository.loadSongs() }
         }
     }
 

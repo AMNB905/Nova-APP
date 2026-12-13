@@ -448,7 +448,7 @@ class AccountManager(
     }
 
     /** 他人最近在听（未公开返回空表）。 */
-    suspend fun publicHistoryOf(username: String, pageSize: Int = 20): Result<List<PublicHistoryItem>> =
+    suspend fun publicHistoryOf(username: String, pageSize: Int = 50): Result<List<PublicHistoryItem>> =
         withContext(Dispatchers.IO) { runCatching { api.publicHistory(username, pageSize) } }
 
     suspend fun visitProfile(username: String): Result<Int> = withContext(Dispatchers.IO) {

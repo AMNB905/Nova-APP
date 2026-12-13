@@ -61,11 +61,11 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             // 墙上的「N 首」必须和点进去看到的一致：直接数解析后的列表，
             // 不再数库里那些「文件已经不在、列表会静默丢掉」的原始行。
-            val library = container.localMusicRepository.loadSongs().associateBy { it.key }
+            // 曲库用流：媒体库还没扫完也先出数量，扫完自动重算，别为了一次扫描卡住首帧。
             combine(
                 container.playlistRepository.observePlaylists(),
-                container.favoritesRepository.observeSongs(library),
-                container.recentlyPlayedRepository.observeSongs(library),
+                container.favoritesRepository.observeSongs(container.localMusicRepository.library),
+                container.recentlyPlayedRepository.observeSongs(container.localMusicRepository.library),
             ) { playlists, favorites, recent ->
                 PlaylistsUiState(
                     playlists = playlists,
@@ -73,6 +73,9 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
                     recentCount = recent.size,
                 )
             }.collect { _uiState.value = it.copy(isLoading = false) }
+        }
+        viewModelScope.launch {
+            runCatching { container.localMusicRepository.loadSongs() }
         }
     }
 

@@ -32,19 +32,23 @@ class PlaylistDetailViewModel(
 
     init {
         viewModelScope.launch {
-            val library = container.localMusicRepository.loadSongs().associateBy { it.key }
             launch {
                 container.playlistRepository.observePlaylist(playlistId).collect { entity ->
                     _uiState.update { it.copy(name = entity?.name ?: "", isPublic = entity?.isPublic ?: false) }
                 }
             }
-            container.playlistRepository.observeSongs(playlistId, library).collect { songs ->
-                // 歌单里同一首只能一行：重复 key 会让列表与拖动重排都崩（key 必须唯一）
-                _uiState.update { it.copy(songs = songs.distinctBy { it.key }, isLoading = false) }
-            }
+            // 曲库给流：媒体库没扫完也先出歌单内容，扫完自动补齐本地歌的封面
+            container.playlistRepository.observeSongs(playlistId, container.localMusicRepository.library)
+                .collect { songs ->
+                    // 歌单里同一首只能一行：重复 key 会让列表与拖动重排都崩（key 必须唯一）
+                    _uiState.update { it.copy(songs = songs.distinctBy { it.key }, isLoading = false) }
+                }
             container.settingsRepository.playlistNewestFirst.collect { newest ->
                 _uiState.update { it.copy(newestFirst = newest) }
             }
+        }
+        viewModelScope.launch {
+            runCatching { container.localMusicRepository.loadSongs() }
         }
     }
 

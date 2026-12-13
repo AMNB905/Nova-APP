@@ -26,15 +26,18 @@ class FavoritesViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             // 本地曲库用来「刷新」本地曲目的 uri / 封面（文件可能被移动或重新扫描过）；
             // 在线曲目则直接由库里保存的元数据还原，不再依赖本地曲库。
-            val library = container.localMusicRepository.loadSongs().associateBy { it.key }
+            // 曲库给流：没扫完也先出收藏列表，扫完自动补本地歌的封面。
             launch {
-                container.favoritesRepository.observeSongs(library).collect { songs ->
+                container.favoritesRepository.observeSongs(container.localMusicRepository.library).collect { songs ->
                     _uiState.update { it.copy(songs = songs, isLoading = false) }
                 }
             }
             container.settingsRepository.favoritesNewestFirst.collect { newest ->
                 _uiState.update { it.copy(newestFirst = newest) }
             }
+        }
+        viewModelScope.launch {
+            runCatching { container.localMusicRepository.loadSongs() }
         }
     }
 

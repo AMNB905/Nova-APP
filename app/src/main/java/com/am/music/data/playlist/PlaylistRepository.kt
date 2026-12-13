@@ -8,6 +8,8 @@ import com.am.music.data.db.toPlaylistSongEntity
 import com.am.music.data.db.toSong
 import com.am.music.data.model.Song
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class PlaylistRepository(
@@ -25,6 +27,12 @@ class PlaylistRepository(
     /** 歌单曲目（含在线曲目），本地曲目用传入的本地曲库刷新。 */
     fun observeSongs(playlistId: Long, localLibrary: Map<String, Song>): Flow<List<Song>> =
         dao.observeSongs(playlistId).map { rows -> rows.mapNotNull { it.toSong(localLibrary) } }
+
+    /** 同上，曲库给流：曲库没扫完也先出内容，扫完自动补齐本地歌封面。 */
+    fun observeSongs(playlistId: Long, localLibrary: StateFlow<Map<String, Song>>): Flow<List<Song>> =
+        combine(dao.observeSongs(playlistId), localLibrary) { rows, library ->
+            rows.mapNotNull { it.toSong(library) }
+        }
 
     suspend fun create(name: String): Long =
         dao.create(PlaylistEntity(name = uniqueName(name, excludeId = -1L), createdAt = System.currentTimeMillis()))

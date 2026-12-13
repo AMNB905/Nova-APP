@@ -7,6 +7,8 @@ import com.am.music.data.db.toFavoriteEntity
 import com.am.music.data.db.toSong
 import com.am.music.data.model.Song
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class FavoritesRepository(
@@ -20,6 +22,12 @@ class FavoritesRepository(
     /** 收藏列表（含在线曲目）：本地曲目用传入的本地曲库刷新，其余按库里存的元数据还原。 */
     fun observeSongs(localLibrary: Map<String, Song>): Flow<List<Song>> =
         dao.observeAll().map { entries -> entries.mapNotNull { it.toSong(localLibrary) } }
+
+    /** 同上，曲库给流：还没扫完也先出列表，扫完自动补齐本地歌的封面。 */
+    fun observeSongs(localLibrary: StateFlow<Map<String, Song>>): Flow<List<Song>> =
+        combine(dao.observeAll(), localLibrary) { entries, library ->
+            entries.mapNotNull { it.toSong(library) }
+        }
 
     suspend fun isFavorite(songId: String): Boolean = dao.isFavorite(songId)
 

@@ -212,7 +212,7 @@ internal fun AddSongDialog(
                 // 0.7.33：用歌单详情页同款 toSong 解析——本地曲库只兜底本地文件的 uri，
                 // 在线歌（qq/netease/qs/bodian）靠行内元数据直接还原；
                 // 之前只按 library[songId] 映射，在线歌全被过滤成空列表。
-                val library = container.localMusicRepository.loadSongs().associateBy { it.key }
+                val library = container.localMusicRepository.ensureLibrary()
                 container.playlistRepository.songsOnce(entity.id)
                     .mapNotNull { it.toSong(library) }
             }.getOrDefault(emptyList())
@@ -225,7 +225,8 @@ internal fun AddSongDialog(
         favoritesSongs = null
         scope.launch {
             favoritesSongs = runCatching {
-                val library = container.localMusicRepository.loadSongs().associateBy { it.key }
+                // 曲库有缓存就用缓存，没扫过才扫一次：别为了加歌再等一次媒体库全量扫描
+                val library = container.localMusicRepository.ensureLibrary()
                 container.favoritesRepository.observeSongs(library).first()
             }.getOrDefault(emptyList())
         }
