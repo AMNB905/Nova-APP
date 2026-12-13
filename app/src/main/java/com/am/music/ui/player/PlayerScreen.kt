@@ -430,8 +430,8 @@ fun PlayerScreen(
                         val songIndex = state.currentIndex
                         PlayerCoverStage(
                             song = song,
-                            queue = queue,
-                            songIndex = songIndex,
+                            prevSong = if (songIndex >= 1) queue.getOrNull(songIndex - 1) else null,
+                            nextSong = if (songIndex >= 0) queue.getOrNull(songIndex + 1) else null,
                             isPlaying = state.isPlaying,
                             entryProgress = coverEntry.value,
                             customCover = customCover,
@@ -440,7 +440,8 @@ fun PlayerScreen(
                             },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onLongPressCover = { showCoverMenu = true },
-                            onSelect = viewModel::playAt,
+                            onPrevious = viewModel::previous,
+                            onNext = viewModel::next,
                             onDismiss = leave,
                             threeD = cover3D,
                         )
