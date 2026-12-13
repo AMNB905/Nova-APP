@@ -80,7 +80,7 @@ import kotlin.random.Random
  * 为什么不做成一圈圆环：圆环只能左右转，转到侧面就只剩一条窄边；
  * 这里把每张封面当成一颗「各自漂浮的星」，给它们独立的三维坐标和朝向，
  * 整团一起缓慢自转，近大远小、远的淡。想换排布时不必改代码——
- * [CoverWallStyle] 三套配点算法（星云团 / 穿行星河 / 银道带）在主页设置里切换。
+ * [CoverWallStyle] 三套配点算法（样式1/2/3）在主页设置里切换。
  *
  * 三条硬约束：
  * 1. 只用 Compose 自带的 graphicsLayer 做透视，不引第三方 3D 库（构建保持 --offline）；
@@ -89,9 +89,9 @@ import kotlin.random.Random
  * 3. 手指横拖转水平、竖拖改俯仰，到顶到底后不再吃事件，页面还能正常往下滚。
  */
 enum class CoverWallStyle(val key: String, val label: String) {
-    Nebula("nebula", "星云团"),
-    Void("void", "穿行星河"),
-    Stream("stream", "银道带"),
+    Nebula("nebula", "样式1"),
+    Void("void", "样式2"),
+    Stream("stream", "样式3"),
     ;
 
     companion object {
