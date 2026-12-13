@@ -91,6 +91,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.am.music.ui.listen.AddSongDialog
 import kotlinx.coroutines.flow.drop
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -358,6 +359,9 @@ fun AMMusicRoot(container: AppContainer) {
     // 浮岛收起后，页面内容要一直画到屏幕底边，但最后一行/最后一个按钮不能压在手势条上，
     // 留一条「系统手势条 + 一点点缝」的兜底，比直接归零安全。
     val collapsedBottomInset = navigationBarBottomPadding() + BOTTOM_GAP
+    // 一起听：房间在的时候，小播放器上会多一颗「加歌」，任何页面都能给房间挑歌
+    val listenRoom by container.accountManager.listenRoom.collectAsStateWithLifecycle()
+    var showRoomQuickAdd by remember { mutableStateOf(false) }
     val preparing by PlaybackPending.song.collectAsStateWithLifecycle()
     // 播放链路的回执（缓存不完整 / 直链失效 / 正在重连），过几秒自己消失
     val notice by PlaybackNotice.message.collectAsStateWithLifecycle()
@@ -518,6 +522,12 @@ fun AMMusicRoot(container: AppContainer) {
                                     CrashBreadcrumb.action("点播放条队列胶囊")
                                     navController.navigate(Screen.Queue.route)
                                 },
+                                // 一起听中：小播放器上直接给房间加歌
+                                onAddToRoom = if (listenRoom != null) {
+                                    { showRoomQuickAdd = true }
+                                } else {
+                                    null
+                                },
                                 // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
                                 showDivider = false,
                                 progressTrackColor = Color.Transparent,
@@ -565,6 +575,21 @@ fun AMMusicRoot(container: AppContainer) {
             }
         }
         }
+    }
+
+    // 一起听「加歌」弹窗：从小播放器那颗按钮打开，房间没了就自动收起
+    val quickAddRoom = listenRoom
+    // 房间没了（解散/退出）就别让弹窗挂在那里：状态重置放到副作用里，别在组合期写状态
+    if (quickAddRoom == null) {
+        LaunchedEffect(Unit) { showRoomQuickAdd = false }
+    }
+    if (showRoomQuickAdd && quickAddRoom != null) {
+        AddSongDialog(
+            container = container,
+            code = quickAddRoom.code,
+            onDismiss = { showRoomQuickAdd = false },
+            onMessage = { msg -> if (!msg.isNullOrBlank()) PlaybackNotice.brief(msg) },
+        )
     }
 
     val feed = announcementFeed

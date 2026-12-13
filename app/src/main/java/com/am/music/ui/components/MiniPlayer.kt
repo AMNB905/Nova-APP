@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -77,6 +78,8 @@ fun MiniPlayer(
     onPrevious: (() -> Unit)? = null,
     /** 队列追踪：点这颗胶囊上的「12/700」直接打开队列，并落在正在播那首。 */
     onOpenQueue: (() -> Unit)? = null,
+    /** 在一起听时多一颗「加歌」按钮：不管人在哪个页面，点它就能给房间选歌。 */
+    onAddToRoom: (() -> Unit)? = null,
 ) {
     val song = state.currentSong ?: return
     val haptics = LocalHapticFeedback.current
@@ -326,6 +329,17 @@ fun MiniPlayer(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             maxLines = 1,
+                        )
+                    }
+                }
+                // 在一起听时：不管人现在在哪个页面，这颗按钮都在，点开就能给房间挑歌
+                if (onAddToRoom != null) {
+                    MotionIconButton(onClick = { onAddToRoom?.invoke() }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Group,
+                            contentDescription = "给一起听加歌",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.secondary,
                         )
                     }
                 }

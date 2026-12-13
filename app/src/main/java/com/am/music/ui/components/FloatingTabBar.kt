@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.theme.Motion
+import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressFeedback
 import kotlin.math.roundToInt
 
@@ -62,7 +63,8 @@ data class FloatingTabSpec(
 @Composable
 fun FloatingIsland(
     modifier: Modifier = Modifier,
-    shape: Shape = CircleShape,
+    // 默认不用胶囊：整条宽度铺满时，半圆端头会显得很夸张，统一收成小圆角
+    shape: Shape = RoundedCornerShape(Radius.Sheet),
     content: @Composable () -> Unit,
 ) {
     Surface(

@@ -18,14 +18,14 @@ object Radius {
     val Control = 2.dp
 
     /** 封面缩略图、头像占位、小图块。 */
-    val Thumb = 6.dp
+    val Thumb = 4.dp
 
     /** 卡片、列表块、可点整块。 */
-    val Card = 10.dp
+    val Card = 6.dp
 
     /** 面板、浮岛、弹层。 */
-    val Panel = 16.dp
+    val Panel = 10.dp
 
     /** 底部抽屉、大弹层、全屏遮罩里的主体。 */
-    val Sheet = 20.dp
+    val Sheet = 12.dp
 }
