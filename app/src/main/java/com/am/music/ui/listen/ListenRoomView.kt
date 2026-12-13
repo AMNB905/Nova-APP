@@ -268,13 +268,19 @@ internal fun RoomView(
                 // 进度条：本地就是这首、而且真的在放，就用本机位置（更顺）；
                 // 其余情况（本地还没对齐、被暂停、或这首本地根本没有）一律按房主进度外推，
                 // 不然房间里会出现「一直在放、进度条却定住不动」。
-                val shownMs = if (playback.currentSong?.key == song.key && playback.playWhenReady) {
+                val localSong = playback.currentSong?.key == song.key
+                val shownMs = if (localSong && playback.playWhenReady) {
                     playback.positionMs
                 } else {
                     room.projectedPositionMs()
                 }
+                // 房间里的 song 是房主上行时那份元数据，很多曲目本来就带 0；
+                // 本机播放器已经拿到真实长度时先用它兜底，别让总时长一直显示 0。
+                val totalMs = song.durationMs.takeIf { it > 0L }
+                    ?: playback.durationMs.takeIf { localSong && it > 0L }
+                    ?: 0L
                 val fraction = animateFloatAsState(
-                    targetValue = if (song.durationMs > 0) (shownMs.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f,
+                    targetValue = if (totalMs > 0L) (shownMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f,
                     animationSpec = tween(Motion.ENTER),
                     label = "listenProgress",
                 )
@@ -302,7 +308,7 @@ internal fun RoomView(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (song.durationMs > 0) "-${formatMs((song.durationMs - shownMs).coerceAtLeast(0))}" else formatMs(song.durationMs),
+                        text = if (totalMs > 0L) "-${formatMs((totalMs - shownMs).coerceAtLeast(0))}" else formatMs(0L),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

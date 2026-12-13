@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,30 +9,15 @@ android {
     namespace = "com.am.music"
     compileSdk = 36
 
-    // ---- 更新源：GitHub Releases ----
-    // 更新走一个**公开**的 releases 仓库（只放 APK + 版本说明），源码仍留在私有仓库。
-    // 公开仓库匿名就能读，所以正式包里**不带任何 token**；token 只在 debug 构建里注入，
-    // 方便本机直接对着私有仓库调试（来源：local.properties 的 am.githubToken 或 -PAMMUSIC_GH_TOKEN）。
-    val localProps = Properties().also { props ->
-        val file = rootProject.file("local.properties")
-        if (file.exists()) file.inputStream().use { stream -> props.load(stream) }
-    }
-    val ghToken = (project.findProperty("AMMUSIC_GH_TOKEN") as String?)
-        ?.takeIf { it.isNotBlank() }
-        ?: localProps.getProperty("am.githubToken", "").trim()
-
     defaultConfig {
         applicationId = "com.am.music"
         minSdk = 26
         // 故意对齐参考项目（targetSdk 34）：targetSdk 35/36 上 overlay 悬浮窗的触摸行为
         // 与 34 不同（真机上表现为「看得见但点不动」），先回到 34 验证再决定要不要升。
         targetSdk = 34
-        versionCode = 234
-        versionName = "0.8.21"
+        versionCode = 235
+        versionName = "0.8.22"
 
-        // 更新源已并入主仓库：源码仓库本身就是公开的，Release 和代码同仓库同可见性，
-        // 不需要再单独维护一个 releases 仓库（原先那个只剩历史包，已归档不再发新版）。
-        buildConfigField("String", "UPDATE_REPO", "\"AMNB905/AM-music\"")
         // 官方签名证书 SHA-256：下载来的包必须由这把钥匙签过才允许交给系统安装器
         buildConfigField(
             "String",
@@ -69,14 +52,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // 正式包永不内置 token：公开仓库不需要，内置了反而等于把私有仓库的钥匙发出去
-            buildConfigField("String", "UPDATE_TOKEN", "\"\"")
-        }
-
-        debug {
-            // 只有本机 debug 才能直连私有仓库（对着 AMNB905/AM-music 的 releases 试链路）
-            buildConfigField("String", "UPDATE_REPO", "\"AMNB905/AM-music\"")
-            buildConfigField("String", "UPDATE_TOKEN", "\"$ghToken\"")
         }
     }
 

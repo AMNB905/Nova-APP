@@ -20,16 +20,11 @@ import kotlinx.coroutines.withContext
 /**
  * 应用内更新：**自己下载 APK，再交给系统安装器**，全程不出 App、不跳浏览器。
  *
- * 下载地址有两种形态：
- * - **GitHub Releases**（[UpdateInfo.assetId] > 0）：先带 token 请求
- *   `api.github.com/.../releases/assets/{id}`，拿到 302 后再去预签名地址取包。
- *   **重定向那一步必须去掉 Authorization**——S3 预签名只认 query 里的签名，
- *   同时带 Bearer 会被判「两种鉴权机制冲突」直接 400。
- * - **普通直链**：老的 version.json 那条路，直接 GET。
+ * 下载地址只有一种形态：官方更新清单里的直链（自家服务器，必要时由服务器 302 到 CDN）。
  *
  * 下完不直接装，先验三件事：包名、版本比当前大、**签名指纹等于官方那份**。
  * 前两条防下错包，第三条防投毒——更新链路是唯一能把任意代码落到用户机器上的入口，
- * 光靠 HTTPS 不够（仓库 token 泄露、release 被改都会走到这里）。
+ * 光靠 HTTPS 不够。
  */
 object UpdateInstaller {
 
@@ -61,21 +56,13 @@ object UpdateInstaller {
         data class Failed(val message: String) : Install
     }
 
-    /** 一次下载要试的地址：自家服务器优先，GitHub 排后面当兜底。 */
-    private sealed interface Source {
-        data class Direct(val url: String) : Source
-        data class AssetApi(val id: Long, val directUrl: String) : Source
-        data class Blob(val sha: String) : Source
-    }
-
     /** 每个地址最多试这么多次；断流是最常见的失败，重来一遍往往就过了。 */
     private const val ATTEMPTS_PER_SOURCE = 2
 
     /**
      * 下载并写出进度；[onProgress] 的 percent 在长度未知时为 -1。
      *
-     * 多地址 + 重试：主地址（自家服务器）失败就再试一次，还不行换备用地址（GitHub 直链），
-     * 最后才轮到 GitHub API 那几条。以前只有一条路，断一次就直接把「下载不完整」甩给用户。
+     * 只有官方直链，失败就再试一次；断流是最常见的失败，重来一遍往往就过了。
      */
     suspend fun download(
         context: Context,
@@ -92,26 +79,17 @@ object UpdateInstaller {
         val dir = File(context.cacheDir, DIR).apply { if (!exists()) mkdirs() }
         val target = File(dir, FILE)
 
-        val sources = buildList {
-            if (info.blobSha.isNotBlank()) add(Source.Blob(info.blobSha))
-            if (info.url.isNotBlank()) add(Source.Direct(info.url))
-            if (info.fallbackUrl.isNotBlank() && info.fallbackUrl != info.url) {
-                add(Source.Direct(info.fallbackUrl))
-            }
-            if (info.fromGitHub && info.assetId > 0) {
-                add(Source.AssetApi(info.assetId, info.url))
-            }
-        }
-        if (sources.isEmpty()) return@withContext Download.Failed("更新地址是空的，稍后再试")
+        val urls = listOfNotNull(info.url.takeIf { it.isNotBlank() })
+        if (urls.isEmpty()) return@withContext Download.Failed("更新地址是空的，稍后再试")
 
         var lastMessage = ""
         var lastRetryable = false
-        for (source in sources) {
+        for (url in urls) {
             var attempt = 0
             while (attempt < ATTEMPTS_PER_SOURCE) {
                 attempt++
                 runCatching { if (target.exists()) target.delete() }
-                when (val result = downloadOnce(context, info, source, target, onProgress)) {
+                when (val result = downloadOnce(context, info, url, target, onProgress)) {
                     is Download.Done -> {
                         // 记一笔「这份包是这一版的」，返回前台时就能直接复用
                         runCatching { File(dir, MARKER).writeText(info.latestCode.toString()) }
@@ -120,9 +98,9 @@ object UpdateInstaller {
                     is Download.Failed -> {
                         lastMessage = result.message
                         lastRetryable = result.retryable
-                        // 用户关掉弹窗：协程已经取消，别再往下一个地址走
+                        // 用户关掉弹窗：协程已经取消，别再重试
                         if (result.message == "已取消下载") return@withContext result
-                        // 签名 / 包名 / 版本不对：换地址也没意义
+                        // 签名 / 包名 / 版本不对：再试也没意义
                         if (!result.retryable) return@withContext result
                     }
                 }
@@ -171,13 +149,13 @@ object UpdateInstaller {
     private suspend fun downloadOnce(
         context: Context,
         info: UpdateInfo,
-        source: Source,
+        url: String,
         target: File,
         onProgress: (percent: Int, downloaded: Long, total: Long) -> Unit,
     ): Download {
         var connection: HttpURLConnection? = null
         return try {
-            connection = open(source)
+            connection = direct(url)
             if (connection.responseCode !in 200..299) {
                 return Download.Failed("更新源返回 ${connection.responseCode}，稍后再试", retryable = true)
             }
@@ -253,60 +231,6 @@ object UpdateInstaller {
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    /** 按来源打开一条「已经走到 200 响应体入口」的连接。 */
-    private fun open(source: Source): HttpURLConnection = when (source) {
-        is Source.Blob -> (URL(
-            "https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/git/blobs/" + source.sha
-        ).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("Accept", "application/vnd.github.raw")
-            setRequestProperty("User-Agent", UA)
-        }
-
-        is Source.AssetApi -> openAsset(source)
-
-        is Source.Direct -> direct(source.url)
-    }
-
-    private fun openAsset(source: Source.AssetApi): HttpURLConnection {
-        val api = "https://api.github.com/repos/" + BuildConfig.UPDATE_REPO +
-            "/releases/assets/" + source.id
-        val first = (URL(api).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("Accept", "application/octet-stream")
-            setRequestProperty("User-Agent", UA)
-            if (BuildConfig.UPDATE_TOKEN.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer " + BuildConfig.UPDATE_TOKEN)
-            }
-        }
-        val code = first.responseCode
-        // 匿名调 API 每小时只有 60 次，撞上限额这里会拿到 403：
-        // 这时候不能把错误响应当成包体读，直接退回公开的 releases/download 直链
-        if (code !in 200..399 && source.directUrl.isNotBlank()) {
-            first.disconnect()
-            return direct(source.directUrl)
-        }
-        if (code in 300..399) {
-            val location = first.getHeaderField("Location")
-            first.disconnect()
-            if (!location.isNullOrBlank()) {
-                // 预签名地址只认 query 里的签名，再带 Authorization 会被判冲突直接 400
-                return (URL(location).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    setRequestProperty("User-Agent", UA)
-                    setRequestProperty("Accept", "application/vnd.android.package-archive,*/*")
-                }
-            }
-        }
-        return first
     }
 
     private fun direct(url: String): HttpURLConnection =
@@ -389,13 +313,10 @@ object UpdateInstaller {
         }
     }
 
-    /** 兜底：系统安装器实在打不开时，才让用户去浏览器下（私有仓库这条会 404，仅对直链有意义）。 */
+    /** 兜底：系统安装器实在打不开时，才让用户去浏览器用官方直链下。 */
     fun openInBrowser(context: Context, info: UpdateInfo) {
-        val link = if (info.fromGitHub) {
-            "https://github.com/" + BuildConfig.UPDATE_REPO + "/releases"
-        } else {
-            info.url
-        }
+        val link = info.url
+        if (link.isBlank()) return
         runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(link))

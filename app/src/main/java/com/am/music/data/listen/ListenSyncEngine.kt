@@ -331,7 +331,9 @@ class ListenSyncEngine(
         lastPushAt = now
         lastPushedKey = local.key
         lastPushedPlaying = playing
-        runCatching { accounts.listenPush(code, songToPush, state.positionMs, playing) }
+        runCatching {
+            accounts.listenPush(code, songToPush, state.positionMs, playing, state.durationMs)
+        }
     }
 
     /**

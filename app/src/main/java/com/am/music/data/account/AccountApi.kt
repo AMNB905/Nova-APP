@@ -301,7 +301,14 @@ class AccountApi(
         )
     }
 
-    suspend fun listenPush(token: String, code: String, song: JSONObject?, positionMs: Long, playing: Boolean): ListenRoom =
+    suspend fun listenPush(
+        token: String,
+        code: String,
+        song: JSONObject?,
+        positionMs: Long,
+        playing: Boolean,
+        durationMs: Long = 0L,
+    ): ListenRoom =
         ListenRoom.fromJson(
             postJson(
                 "$ENDPOINT?action=listen-push",
@@ -310,6 +317,8 @@ class AccountApi(
                     if (song != null) put("song", song)
                     put("positionMs", positionMs)
                     put("playing", playing)
+                    // 播放器拿到真实时长后补写房间：只靠 song.duration 时，很多曲目上来就是 0。
+                    if (durationMs > 0L) put("durationMs", durationMs)
                 },
                 token,
             ).getJSONObject("room"),

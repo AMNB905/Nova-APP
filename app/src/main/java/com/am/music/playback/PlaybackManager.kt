@@ -291,7 +291,18 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         // 队列里同一首只能有一行：两条相同 key 会让队列列表炸 key 冲突，拖动也会指错行
         val deduped = songs.distinctBy { it.key }
         val base = deduped.indexOfFirst { it.key == songs[safeIndex].key }.coerceAtLeast(0)
-        val prepared = deduped.toMutableList().apply { anchor?.let { this[base] = it } }
+        // 换队列时把已经知道的时长带过去：一起听房间的曲目元数据经常是 0，
+        // 但本机播放器早就从码流里拿到了真实长度，不能被一份新队列又冲掉。
+        val knownDurations = virtual.associate { it.key to it.durationMs }
+        val prepared = deduped.map { s ->
+            val known = knownDurations[s.key] ?: 0L
+            if (known > s.durationMs) s.copy(durationMs = known) else s
+        }.toMutableList().apply {
+            anchor?.let { a ->
+                val kept = this[base].durationMs
+                this[base] = if (a.durationMs <= 0L && kept > 0L) a.copy(durationMs = kept) else a
+            }
+        }
 
         val song = prepared[base]
         // 用户重新点了这首：把它的修复预算清零，允许再抢救一次
@@ -844,11 +855,18 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             playContext(deduped, index)
             return
         }
-        // 已经签好地址的曲目沿用下来，避免「加一首歌就把整队重新签一遍」
+        // 已经签好地址的曲目沿用下来，避免「加一首歌就把整队重新签一遍」；
+        // 时长按「已知值优先」合并——一起听从服务端拿回来的队列经常带 0，不能盖掉本机实测值。
         val merged = deduped.map { fresh ->
-            virtual.firstOrNull { it.key == fresh.key && isPlayable(it) } ?: fresh
+            val playable = virtual.firstOrNull { it.key == fresh.key && isPlayable(it) }
+            val known = virtual.firstOrNull { it.key == fresh.key }?.durationMs ?: 0L
+            val base = playable ?: fresh
+            if (known > base.durationMs) base.copy(durationMs = known) else base
         }
-        if (merged.map { it.key } == virtual.map { it.key } && vIndex == keepIndex) return
+        val sameQueue = merged.size == virtual.size && merged.indices.all {
+            merged[it].key == virtual[it].key && merged[it].durationMs == virtual[it].durationMs
+        }
+        if (sameQueue && vIndex == keepIndex) return
 
         virtual = merged
         vIndex = keepIndex
@@ -1463,19 +1481,44 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
 
     private fun syncState() {
         val connected = controller ?: return
+        val realDuration = connected.duration
+            .takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+        // 播放器真正解码出长度后回填到曲目：一起听房间、歌词对齐都靠 Song.durationMs，
+        // 而在线搜索接口给的时长经常是 0（尤其是汽水/波点）。
+        if (realDuration > 0L && connected.playbackState == Player.STATE_READY) {
+            patchCurrentDuration(connected, realDuration)
+        }
         val currentSong = if (vIndex in virtual.indices) virtual[vIndex] else win.getOrNull(connected.currentMediaItemIndex)?.song
         _state.value = PlaybackState(
             currentSong = currentSong,
             isPlaying = connected.isPlaying,
             playWhenReady = connected.playWhenReady,
             positionMs = connected.currentPosition.coerceAtLeast(0L),
-            durationMs = connected.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L,
+            durationMs = realDuration,
             queue = virtual,
             currentIndex = vIndex,
             playMode = mode,
             speed = speed,
         )
         persistState()
+    }
+
+    /**
+     * 把 ExoPlayer 实测时长补进当前曲目（只补元数据为 0 的）。
+     *
+     * 只在 STATE_READY 且「窗口里这一项就是虚拟队列当前项」时写，切歌瞬间不会把
+     * 上一首的长度挂到新歌上；已经有非 0 时长的曲目保持原样。
+     */
+    private fun patchCurrentDuration(connected: MediaController, durationMs: Long) {
+        if (vIndex !in virtual.indices) return
+        val song = virtual[vIndex]
+        if (song.durationMs > 0L) return
+        val winIndex = win.indexOfFirst { it.vIndex == vIndex }
+        if (winIndex < 0 || connected.currentMediaItemIndex != winIndex) return
+        if (win[winIndex].song.key != song.key) return
+        val fixed = song.copy(durationMs = durationMs)
+        virtual = virtual.toMutableList().also { it[vIndex] = fixed }
+        win[winIndex] = win[winIndex].copy(song = fixed)
     }
 
     private fun persistState() = snapshotter.save(_state.value)

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  应用图标：纯矢量版。
+  108×108 viewport，黑色 20% 圆角方块 + 白色 Nova 字标；
+  字标按原 192px 图标的字形比例重建（N / o / v / a 均为几何路径），
+  这样任意密度都由系统矢量渲染，不再打包五套 PNG。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 黑色底：圆角半径 22 ≈ 20% -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M22,0 H86 A22,22 0 0 1 108,22 V86 A22,22 0 0 1 86,108 H22 A22,22 0 0 1 0,86 V22 A22,22 0 0 1 22,0 Z" />
+
+    <!-- N：左竖 + 右竖 + 斜杠 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.9,41.1 H19.6 V61.3 H16.9 Z M35.0,41.1 H37.7 V61.3 H35.0 Z M16.9,41.1 H19.6 L37.7,61.3 H35.0 Z" />
+
+    <!-- o：外圆 + 内圆（evenOdd 挖空） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M48.4,44.8 A8.6,8.6 0 1 0 48.4,62.0 A8.6,8.6 0 1 0 48.4,44.8 Z M48.4,47.8 A5.6,5.6 0 1 1 48.4,59.0 A5.6,5.6 0 1 1 48.4,47.8 Z" />
+
+    <!-- v -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M56.9,45.6 H60.4 L66.1,57.4 L71.8,45.6 H75.4 L68.1,61.3 H64.1 Z" />
+
+    <!-- a：圆碗 + 右竖 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M82.6,45.2 A8.2,8.2 0 1 0 82.6,61.6 A8.2,8.2 0 1 0 82.6,45.2 Z M82.6,48.0 A5.4,5.4 0 1 1 82.6,58.8 A5.4,5.4 0 1 1 82.6,48.0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M88.2,45.0 H92.3 V61.9 H88.2 Z" />
+</vector>

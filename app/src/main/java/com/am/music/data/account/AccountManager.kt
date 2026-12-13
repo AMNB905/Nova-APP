@@ -248,10 +248,22 @@ class AccountManager(
         api.listenState(it, code).also { snapshot -> _listenRoom.value = snapshot.room }
     }
 
-    suspend fun listenPush(code: String, song: Song?, positionMs: Long, playing: Boolean): Result<ListenRoom> =
+    suspend fun listenPush(
+        code: String,
+        song: Song?,
+        positionMs: Long,
+        playing: Boolean,
+        durationMs: Long = 0L,
+    ): Result<ListenRoom> =
         guarded {
-            api.listenPush(it, code, song?.let { s -> CloudLibraryCodec.songToJson(s) }, positionMs, playing)
-                .also { room -> _listenRoom.value = room }
+            api.listenPush(
+                it,
+                code,
+                song?.let { s -> CloudLibraryCodec.songToJson(s) },
+                positionMs,
+                playing,
+                durationMs,
+            ).also { room -> _listenRoom.value = room }
         }
 
     suspend fun listenAddSong(code: String, song: Song): Result<ListenRoom> = guarded {

@@ -1,51 +1,12 @@
-AMMusic 0.6.66 源码（含 app/ 与构建脚本）
-versionCode 79 / versionName 0.6.66 / targetSdk 34 / 签名 New_Key（SHA-256 33a8bef95a2c25ef003e49ba27a63fd79e136671d58bb405a80c917db301df9c）
+Nova 源码说明（下方保留历史版本记录）
 
-更新源已并入本仓库：`AMNB905/AM-music` 是公开的，Release 和源码同仓库同可见性，
-所以直接在本仓库发 Release，不再维护单独的 releases 仓库（那个已归档，只留历史包）。
-代价是一条硬约束：**本仓库必须保持公开**，改回 Private 后匿名读不到 releases/latest，更新链立刻断。
+构建：JAVA_HOME=C:\toolchain\jdk-17.0.21.1+2  ANDROID_HOME=C:\Android\Sdk
+gradle :app:assembleRelease（R8 minify + shrinkResources 已开）
+签名：zipalign -p -f 4 → apksigner sign --key New_Key_*.pk8 --cert New_Key_*.x509.pem
 
-本次改动（相对 0.6.62）：更新改走 GitHub Releases，安装包由 Releases 托管，装包前验包名/版本/签名
-试过两条弯路，记下来免得以后重踩：
-- 0.6.63 把 APK 提交进公开仓库、客户端读 raw 直链 → 实测这套网络里 github.com 与
-  raw.githubusercontent.com 大面积超时（同一刻 api.github.com 正常）。
-- 于是 0.6.63/0.6.64 中间还试过「清单 + git blob 直链」，能用，但每版给仓库历史加 2.7MB。
-- 最终确认：Release 资产走 `api.github.com/.../releases/assets/{id}` 会 302 到
-  `release-assets.githubusercontent.com`，**这个域名是通的**（2.7MB 实测 2 秒）。
-  真正连不上的是 `github.com/.../releases/download/...` 这个浏览器下载地址。
-
-1) 版本来源：`api.github.com/repos/AMNB905/AM-music/releases/latest`（本仓库即公开仓库，匿名可读）。
-   版本号取正文里的 `versionCode: NN` 标记（发版脚本写入，不靠 tag 猜），下载地址取 assets 里的 .apk。
-   读不到再退自家 version.json；结果缓存 30 分钟（匿名 API 每 IP 每小时 60 次），
-   但设置里手动点「检查更新」会强制刷新（forceRefresh），不受缓存影响。
-2) 下载走资产 API（`Accept: application/octet-stream`）→ 302 → 预签名地址。
-   代码里**绝不用** `browser_download_url`：那个地址是 github.com，这套网络里连不上。
-   重定向那一步要去掉 Authorization（S3 同时见到 query 签名和 Bearer 会判冲突）。
-3) 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…，
-   任一不过就删包并把原因写进弹窗。更新链路是唯一能把任意代码送进手机的入口。
-4) 发版：`C:\toolchain\publish_release.ps1` 建 Release + 上传资产，需要 PAT 写权限。
-   token 只在 PC 上用，**不进 APK**（正式包 UPDATE_TOKEN 恒为空，debug 构建才注入）。
-5) 仓库里只留 `releases/CHANGELOG.md`，二进制全部由 Releases 托管。
-
-本次改动（相对 0.6.62 的旧稿）：更新走公开仓库的清单文件 + git blob 直链，全程不需要任何 token
-
-本次改动（相对 0.6.61）：更新改走 GitHub Releases，装包前先验签名
-1) 版本来源从自家 version.json 换成 GitHub：读公开更新仓库
-   AMNB905/AM-music-releases 的 releases/latest，版本号取正文里的 `versionCode: NN`
-   （由发版脚本写入，不靠 tag 猜），下载地址取 assets 里那个 .apk。
-   GitHub 不通时仍回落到老的 version.json，能力不丢。
-   GitHub 结果缓存 30 分钟：匿名 API 每 IP 每小时只有 60 次，启动就查容易撞限额。
-2) 为什么另开一个公开仓库：私有仓库 AMNB905/AM-music 的 releases API 匿名访问是 404，
-   要匿名读就得把 token 打进包里——token 被逆向等于源码可读。所以源码留在私有仓库，
-   只把签好名的 APK 放到公开的 releases 仓库。正式包 UPDATE_TOKEN 恒为空；
-   token 只在 debug 构建注入（local.properties 的 am.githubToken 或 -PAMMUSIC_GH_TOKEN），
-   供本机对着私有仓库调试。
-3) 资产下载走 API：带 Bearer 请求 releases/assets/{id}，收到 302 后**去掉 Authorization**
-   再取预签名地址——S3 同时见到 query 签名和 Bearer 会判「两种鉴权机制冲突」直接 400。
-4) 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
-   任何一条不过就删包并把原因写进弹窗。更新链路是唯一能把任意代码送进用户手机的入口，
-   光有 HTTPS 不够（token 泄露、release 被改都会走到这里）。
-5) 「稍后」24 小时、强制更新阈值、系统安装器兜底三条原样保留。
+更新：只走官方更新源 https://music.xiaorou.top/update.json，安装包由同一台服务器 /dl/ 提供；
+客户端不内置任何第三方仓库地址或访问令牌。
+落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
 
 本次改动（相对 0.6.60）
 1) 识曲那句「音轨解不开（可能加密），换一条」拆成三句，各自带上具体原因：
