@@ -58,15 +58,21 @@ fun ArtistSearchScreen(
     onOpenArtist: (OnlinePlatform, String, String) -> Unit,
     initialQuery: String = "",
     initialPlatform: OnlinePlatform? = null,
+    /** 名字自动命中时的打开方式：默认和手动点选一样，导航层可以在这里把搜索页摘出返回栈。 */
+    onAutoOpenArtist: ((OnlinePlatform, String, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: ArtistSearchViewModel = viewModel { ArtistSearchViewModel(container) },
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
-    // 从歌名进来的「自动落到主页」只做一次：用户返回搜索页时不该再被弹走
-    val autoResolved = remember { mutableStateOf(false) }
+    val openAuto = onAutoOpenArtist ?: onOpenArtist
 
+    // 首搜与「自动落到主页」各只做一次。两个标记都放在 ViewModel 里：
+    // 从主页返回时这一页会重新组合，remember 早没了，之前就是因为这个又被弹回主页，
+    // 表现就是「进了歌手页出不来」。
     LaunchedEffect(Unit) {
+        if (viewModel.entered) return@LaunchedEffect
+        viewModel.markEntered()
         if (initialQuery.isNotBlank()) {
             viewModel.searchNow(initialQuery)
         } else {
@@ -77,14 +83,15 @@ fun ArtistSearchScreen(
 
     // 唯一定位：同名（去空格标点后相等）或全场只有一个人，就直接进主页；否则让用户选
     LaunchedEffect(ui.searched, ui.total) {
-        if (autoResolved.value || !ui.searched || ui.total == 0) return@LaunchedEffect
+        if (viewModel.autoOpenDone || !ui.searched || ui.total == 0) return@LaunchedEffect
+        if (initialQuery.isBlank()) return@LaunchedEffect
         val all = ui.qq + ui.netease
         val best = all.firstOrNull { it.name.normalize() == initialQuery.normalize() }
             ?: all.singleOrNull()
             ?: all.firstOrNull { initialPlatform != null && it.platform == initialPlatform && all.count { s -> s.name == it.name } == 1 }
-        if (best != null && initialQuery.isNotBlank()) {
-            autoResolved.value = true
-            onOpenArtist(best.platform, best.id, best.name)
+        if (best != null) {
+            viewModel.markAutoOpenDone()
+            openAuto(best.platform, best.id, best.name)
         }
     }
 

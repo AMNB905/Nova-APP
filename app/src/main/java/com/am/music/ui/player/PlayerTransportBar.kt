@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.data.model.Song
 import com.am.music.playback.PlayMode
-import com.am.music.ui.artist.ArtistNavigator
+import com.am.music.ui.artist.ArtistNames
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.PlaybackProgress
 import com.am.music.ui.components.rememberSmoothPosition
@@ -210,25 +210,15 @@ internal fun PlayerSongMeta(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
-            // 歌手名可点：点一下进歌手主页，专辑名留在后面当上下文
-            val artistClickable = ArtistNavigator.canOpen(current.platform, current.artist)
+            // 歌手名可点：点一下进歌手主页；合作曲逐个可点；专辑名留在后面当上下文
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (current.artist.isNotBlank()) {
-                    Text(
-                        text = current.artist,
+                    ArtistNames(
+                        artist = current.artist,
+                        platform = current.platform,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .then(
-                                if (artistClickable) {
-                                    Modifier.clickable { ArtistNavigator.open(current.platform, current.artist) }
-                                } else {
-                                    Modifier
-                                }
-                            ),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 if (current.album.isNotBlank()) {

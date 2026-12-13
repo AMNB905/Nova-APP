@@ -57,7 +57,17 @@ fun UpdateDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var phase by remember { mutableStateOf<Phase>(Phase.Idle) }
+    // 上一轮已经下好（甚至已经拉起过安装器）时，回到前台不该从头再下一遍：
+    // 先看缓存里那份包还认不认这一版，认就直接接上原来的阶段
+    val resume = remember(info.latestCode) {
+        val file = UpdateInstaller.cachedReady(context, info)
+        when {
+            file == null -> null
+            UpdateInstaller.wasHandedOff(context, info.latestCode) -> Phase.HandedOff(file)
+            else -> Phase.Ready(file)
+        }
+    }
+    var phase by remember { mutableStateOf<Phase>(resume ?: Phase.Idle) }
     var job by remember { mutableStateOf<Job?>(null) }
 
     fun startDownload() {
@@ -75,7 +85,10 @@ fun UpdateDialog(
 
     fun handOff(file: File) {
         when (val result = UpdateInstaller.install(context, file)) {
-            UpdateInstaller.Install.Launched -> phase = Phase.HandedOff
+            UpdateInstaller.Install.Launched -> {
+                UpdateInstaller.markHandedOff(context, info.latestCode)
+                phase = Phase.HandedOff(file)
+            }
             UpdateInstaller.Install.NeedPermission -> phase = Phase.Ready(file, needPermission = true)
             is UpdateInstaller.Install.Failed -> phase = Phase.Failed(result.message)
         }
@@ -191,7 +204,7 @@ fun UpdateDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    Phase.HandedOff -> Text(
+                    is Phase.HandedOff -> Text(
                         text = "装完重开即生效。",
                         modifier = Modifier.padding(top = 12.dp),
                         style = MaterialTheme.typography.bodySmall,
@@ -220,7 +233,7 @@ fun UpdateDialog(
                     DialogAction("继续安装") { handOff(current.file) }
                 }
 
-                Phase.HandedOff -> DialogAction("关闭") { onFinish() }
+                is Phase.HandedOff -> DialogAction("重新安装") { handOff(current.file) }
 
                 is Phase.Failed -> DialogAction("重试") { startDownload() }
             }
@@ -304,5 +317,5 @@ private sealed interface Phase {
 
     data class Failed(val message: String) : Phase
 
-    data object HandedOff : Phase
+    data class HandedOff(val file: File) : Phase
 }

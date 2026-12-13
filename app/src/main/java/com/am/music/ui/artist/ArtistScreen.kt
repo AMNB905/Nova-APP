@@ -1,5 +1,7 @@
 package com.am.music.ui.artist
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +54,7 @@ import com.am.music.ui.components.SongListSkeleton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.components.SkeletonBlock
 import com.am.music.ui.theme.animateListItem
@@ -152,13 +155,19 @@ fun ArtistScreen(
 
                                 if (singer.brief.isNotBlank()) {
                                     Spacer(Modifier.height(12.dp))
+                                    // 展开/收起时高度跟着字数走：没有这一步，三行直接跳成十行，
+                                    // 下面的歌曲列表会在一帧里被顶走
                                     Text(
                                         text = singer.brief,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = if (briefExpanded) Int.MAX_VALUE else 3,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.clickable { briefExpanded = !briefExpanded },
+                                        modifier = Modifier
+                                            .animateContentSize(
+                                                animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
+                                            )
+                                            .clickable { briefExpanded = !briefExpanded },
                                     )
                                 }
 

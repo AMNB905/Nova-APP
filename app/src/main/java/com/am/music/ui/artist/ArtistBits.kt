@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,11 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.online.Singer
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressScale
@@ -173,5 +177,54 @@ fun ArtistSearchShortcut(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
         )
+    }
+}
+
+/**
+ * 一行歌手名。
+ *
+ * 合作曲（`A/B`）拆开逐个显示、逐个可点：点谁就进谁的主页。整串显示的话，
+ * 点下去只能搜到「A/B」这个不存在的名字。超过三个只显示前三个 + 「等 N 人」，
+ * 单行放不下时也不会把时长挤出屏幕。
+ */
+@Composable
+fun RowScope.ArtistNames(
+    artist: String,
+    platform: OnlinePlatform?,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxShown: Int = 3,
+) {
+    val names = ArtistNavigator.splitArtists(artist)
+    if (names.isEmpty()) return
+    val shown = names.take(maxShown)
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        shown.forEachIndexed { index, name ->
+            if (index > 0) {
+                Text(text = "/", style = style, color = color, maxLines = 1)
+            }
+            val clickable = ArtistNavigator.canOpen(platform, name)
+            Text(
+                text = name,
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (clickable) {
+                    Modifier.clickable { ArtistNavigator.open(platform, name) }
+                } else {
+                    Modifier
+                },
+            )
+        }
+        if (names.size > shown.size) {
+            Text(
+                text = " 等 ${names.size} 人",
+                style = style,
+                color = color,
+                maxLines = 1,
+            )
+        }
     }
 }

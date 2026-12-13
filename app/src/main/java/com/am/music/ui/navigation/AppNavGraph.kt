@@ -238,6 +238,14 @@ fun AppNavGraph(
                         launchSingleTop = true
                     }
                 },
+                // 名字自动命中：把搜索页从返回栈里摘掉，退回一步就该回到「点歌手名之前」那一页，
+                // 而不是回到一个已经自动跳走的搜索页
+                onAutoOpenArtist = { platform, id, name ->
+                    navController.navigate(Screen.Artist.routeFor(platform.key, id, name)) {
+                        popUpTo(Screen.ArtistSearch.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
                 initialQuery = entry.arguments?.getString("q").orEmpty(),
                 initialPlatform = OnlinePlatform.fromKey(entry.arguments?.getString("platform")),
             )

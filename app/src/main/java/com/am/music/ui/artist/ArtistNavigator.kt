@@ -31,4 +31,19 @@ object ArtistNavigator {
         opener?.invoke(platform!!, artist!!.trim())
         return true
     }
+
+    /**
+     * 合作曲的歌手字段拆成一个个名字。
+     *
+     * 两个音源都用「/」「、」拼多位歌手（`周杰伦/费玉清`），拿整串去搜歌手页是搜不到的。
+     * 只认这两个分隔符：`Simon & Garfunkel`、`Earth, Wind & Fire` 这类本身带符号的组合名
+     * 不能被拆坏，所以 `&`「,」都留着不切。
+     */
+    fun splitArtists(artist: String?): List<String> {
+        if (artist.isNullOrBlank()) return emptyList()
+        return artist.split('/', '、', '，', '；', ';', '|')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
 }

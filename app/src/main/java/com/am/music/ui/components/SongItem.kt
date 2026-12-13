@@ -37,7 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.data.model.Song
-import com.am.music.ui.artist.ArtistNavigator
+import com.am.music.ui.artist.ArtistNames
 import com.am.music.ui.theme.pressScale
 import com.am.music.util.formatDuration
 import com.am.music.ui.components.IconAppear
@@ -143,25 +143,15 @@ fun SongItem(
             )
             Spacer(Modifier.height(2.dp))
             // 歌手名点得动：在线歌直接进歌手主页（QQ / 网易云才有歌手接口）。
-            // 时长单独一段，别跟着歌手名一起变成可点区域。
-            val artistClickable = ArtistNavigator.canOpen(song.platform, song.artist)
+            // 合作曲的「A/B」拆开逐个可点；时长单独一段，不跟着变成可点区域。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.artist.isNotBlank()) {
-                    Text(
-                        text = song.artist,
+                    ArtistNames(
+                        artist = song.artist,
+                        platform = song.platform,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .then(
-                                if (artistClickable) {
-                                    Modifier.clickable { ArtistNavigator.open(song.platform, song.artist) }
-                                } else {
-                                    Modifier
-                                }
-                            ),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 val duration = formatDuration(song.durationMs)

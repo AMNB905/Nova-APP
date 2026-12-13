@@ -35,6 +35,9 @@ object UpdateInstaller {
 
     private const val DIR = "update"
     private const val FILE = "AMMusic-update.apk"
+    /** 记下「缓存里这份包是哪个版本下好的」，换版本要重下，同版本不必重下。 */
+    private const val MARKER = "ready.code"
+    private const val PREFS = "am_update"
     private const val UA = "AMMusic/0.6.61 (Android)"
     private const val MIN_APK_BYTES = 1_000_000L
 
@@ -79,6 +82,13 @@ object UpdateInstaller {
         info: UpdateInfo,
         onProgress: (percent: Int, downloaded: Long, total: Long) -> Unit,
     ): Download = withContext(Dispatchers.IO) {
+        // 上一轮已经下好、还完整的那份直接复用：用户去系统安装器里转了一圈再回来，
+        // 不该看到进度条从 0 重新爬一遍（那份文件本来就在 cacheDir 里躺着）
+        cachedReady(context, info)?.let { ready ->
+            val size = ready.length()
+            onProgress(100, size, size)
+            return@withContext Download.Done(ready)
+        }
         val dir = File(context.cacheDir, DIR).apply { if (!exists()) mkdirs() }
         val target = File(dir, FILE)
 
@@ -102,7 +112,11 @@ object UpdateInstaller {
                 attempt++
                 runCatching { if (target.exists()) target.delete() }
                 when (val result = downloadOnce(context, info, source, target, onProgress)) {
-                    is Download.Done -> return@withContext result
+                    is Download.Done -> {
+                        // 记一笔「这份包是这一版的」，返回前台时就能直接复用
+                        runCatching { File(dir, MARKER).writeText(info.latestCode.toString()) }
+                        return@withContext result
+                    }
                     is Download.Failed -> {
                         lastMessage = result.message
                         lastRetryable = result.retryable
@@ -115,10 +129,43 @@ object UpdateInstaller {
             }
         }
         runCatching { if (target.exists()) target.delete() }
+        runCatching { File(dir, MARKER).delete() }
         Download.Failed(
             lastMessage.ifBlank { "下载失败，检查网络后再试" },
             retryable = lastRetryable,
         )
+    }
+
+    /**
+     * 缓存里有没有「这一版」已经下好、且仍然完整的包。
+     *
+     * 三个条件全过才算数：标记版本对得上、大小/校验值对得上、包本身能被 verify 认下来。
+     * 版本已经升上去之后 verify 会失败，旧的包顺手删掉，不占用户的缓存空间。
+     */
+    fun cachedReady(context: Context, info: UpdateInfo): File? {
+        val dir = File(context.cacheDir, DIR)
+        val apk = File(dir, FILE)
+        if (!apk.exists()) return null
+        val marked = runCatching { File(dir, MARKER).readText().trim().toInt() }.getOrNull()
+        if (marked != info.latestCode) {
+            runCatching { apk.delete() }
+            runCatching { File(dir, MARKER).delete() }
+            return null
+        }
+        if (info.assetSize > 0 && apk.length() != info.assetSize) return null
+        if (info.sha256.isNotBlank() && !sha256Of(apk).equals(info.sha256, ignoreCase = true)) return null
+        if (verify(context, apk, info) != null) return null
+        return apk
+    }
+
+    /** 已经把这版交给系统安装器了吗：再回前台时不该又自动弹一次安装。 */
+    fun wasHandedOff(context: Context, code: Int): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("handed_off_$code", false)
+
+    fun markHandedOff(context: Context, code: Int) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean("handed_off_$code", true).apply()
     }
 
     private suspend fun downloadOnce(

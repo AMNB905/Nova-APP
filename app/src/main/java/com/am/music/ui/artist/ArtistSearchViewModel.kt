@@ -41,6 +41,22 @@ class ArtistSearchViewModel(private val container: AppContainer) : ViewModel() {
 
     private var job: Job? = null
 
+    /** 页面第一次进来做过首搜了吗（返回本页时不再重发一遍）。 */
+    var entered: Boolean = false
+        private set
+
+    /** 「按名字自动落到主页」是不是已经用掉了。 */
+    var autoOpenDone: Boolean = false
+        private set
+
+    fun markEntered() {
+        entered = true
+    }
+
+    fun markAutoOpenDone() {
+        autoOpenDone = true
+    }
+
     /** 边输边搜：320ms 到顶再发，别一个字一个请求。 */
     fun setQuery(text: String) {
         _ui.value = _ui.value.copy(query = text)
