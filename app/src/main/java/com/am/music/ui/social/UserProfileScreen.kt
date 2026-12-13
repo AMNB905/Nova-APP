@@ -424,25 +424,29 @@ fun UserProfileScreen(
                 }
             }
 
-            // 最近在听（受对方开关约束）
+            // 最近在听：三维星群封面墙（受对方开关约束；排布样式在「主页设置 → 主页封面墙」里挑）
             if (history.isNotEmpty()) {
                 Spacer(Modifier.height(ProfileSpace.Section))
-                ProfileSection(title = "最近在听", trailing = "近 ${history.size} 首") {
-                    val songs = history.mapNotNull { it.toPlayableSong() }
-                    ProfileCard {
-                        history.take(5).forEachIndexed { index, item ->
-                            if (index > 0) ProfileDivider()
-                            val playIndex = songs.indexOfFirst { it.id == item.id && it.platform?.key == item.source }
-                            ProfileRow(
-                                title = item.name,
-                                subtitle = item.artist,
-                                cover = item.cover.takeIf { it.isNotBlank() },
-                                fallback = item.name,
-                                onClick = if (playIndex >= 0) ({ container.playbackManager.playContext(songs, playIndex) }) else null,
-                            )
-                        }
+                val wallEntries = remember(history) {
+                    history.take(18).map {
+                        CoverWallEntry(id = it.id, name = it.name, artist = it.artist, cover = it.cover)
                     }
                 }
+                val wallSongs = remember(history) { history.mapNotNull { it.toPlayableSong() } }
+                CoverWall(
+                    entries = wallEntries,
+                    onPlay = { index ->
+                        val item = history.getOrNull(index)
+                        if (item != null) {
+                            val playIndex = wallSongs.indexOfFirst {
+                                it.id == item.id && it.platform?.key == item.source
+                            }
+                            if (playIndex >= 0) {
+                                container.playbackManager.playContext(wallSongs, playIndex)
+                            }
+                        }
+                    },
+                )
             }
 
             // 访客墙：一人一格（头像在上、名字在下），最多 5 个，多的折成「+N」

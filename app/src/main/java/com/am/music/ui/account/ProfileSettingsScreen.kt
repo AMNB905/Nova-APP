@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,9 @@ import com.am.music.data.account.ProfilePrivacy
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.social.CoverWallPrefs
+import com.am.music.ui.social.CoverWallPreview
+import com.am.music.ui.social.CoverWallStyle
 import com.am.music.ui.social.ProfileAvatar
 import com.am.music.ui.social.ProfileCard
 import com.am.music.ui.social.ProfileDivider
@@ -125,6 +129,7 @@ fun ProfileSettingsScreen(
     }
 
     val context = LocalContext.current
+    val wallStyle by CoverWallPrefs.styleFlow(context).collectAsStateWithLifecycle()
     val pickAvatar = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -285,6 +290,26 @@ fun ProfileSettingsScreen(
                             }
                         },
                     )
+                }
+            }
+
+            // 主页封面墙：三套排布，选了立刻生效（最近在听那一块）
+            Spacer(Modifier.height(ProfileSpace.Section))
+            ProfileSection(title = "主页封面墙") {
+                ProfileCard(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CoverWallStyle.entries.forEach { style ->
+                            CoverWallPreview(
+                                style = style,
+                                selected = wallStyle == style,
+                                onClick = { CoverWallPrefs.set(context, style) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
 
