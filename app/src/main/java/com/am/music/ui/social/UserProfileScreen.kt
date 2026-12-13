@@ -140,7 +140,6 @@ fun UserProfileScreen(
     val loggedIn = container.accountManager.isLoggedIn
     // 封面墙要标出「正在播放」的那张，跟着播放状态走
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
-    var showAllWall by remember(username) { mutableStateOf(false) }
     val isSelf = remember(username) {
         container.accountManager.session.value?.username?.equals(username, ignoreCase = true) == true
     }
@@ -428,10 +427,10 @@ fun UserProfileScreen(
                 }
             }
 
-            // 最近在听：三维星群封面墙（受对方开关约束；排布样式在「主页设置 → 主页封面墙」里挑）
+            // 最近在听：三维星群封面墙（受对方开关约束）
             if (history.isNotEmpty()) {
                 Spacer(Modifier.height(ProfileSpace.Section))
-                // 主页只放 18 张，点右上角「全部」看完整一面；全屏页最多 40 张，再多内存和眼睛都吃不消
+                // 一屏摆 40 张，不再单独设「全部」页
                 val wallEntries = remember(history) {
                     history.take(40).map {
                         CoverWallEntry(
@@ -454,22 +453,11 @@ fun UserProfileScreen(
                 val nowSource = playback.currentSong?.platform?.key
 
                 CoverWall(
-                    entries = wallEntries.take(18),
+                    entries = wallEntries,
                     nowPlayingId = nowId,
                     nowPlayingSource = nowSource,
-                    onOpenAll = if (wallEntries.size > 18) ({ showAllWall = true }) else null,
                     onPlay = { index -> wallEntries.getOrNull(index)?.let { playEntry(it) } },
                 )
-
-                if (showAllWall) {
-                    CoverWallFullDialog(
-                        entries = wallEntries,
-                        nowPlayingId = nowId,
-                        nowPlayingSource = nowSource,
-                        onPlay = { index -> wallEntries.getOrNull(index)?.let { playEntry(it) } },
-                        onDismiss = { showAllWall = false },
-                    )
-                }
             }
 
             // 访客墙：一人一格（头像在上、名字在下），最多 5 个，多的折成「+N」

@@ -567,7 +567,8 @@ private fun RowScope.SearchColumnPane(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    // 搜索板会画到屏幕底边，底部要留出浮岛 tab 和迷你播放器的高度，不然最后几行点不到
+                    contentPadding = PaddingValues(bottom = 24.dp + bottomBarInset()),
                 ) {
                     itemsIndexed(
                         column.songs,

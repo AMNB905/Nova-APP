@@ -698,7 +698,15 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
     }
 
     fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs)
+        val total = _state.value.durationMs
+        // 拖到最末尾时别把目标压在 duration 上：那等于「立刻播完」，
+        // 会被当成一首歌结束直接切歌，表现就是「拖一下进度条就跳下一首」。
+        val headroom = if (total > SEEK_TAIL_GUARD_MS * 2) total - SEEK_TAIL_GUARD_MS else total
+        val target = positionMs.coerceIn(0L, headroom.coerceAtLeast(0L))
+        // 先乐观写回位置：MediaController 的 seekTo 是异步的，等回调回来之前
+        // 进度条会短暂回跳到旧值，看起来就是「拖完又弹回去」。
+        _state.update { it.copy(positionMs = target) }
+        controller?.seekTo(target)
         syncState()
     }
 
@@ -1077,6 +1085,17 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             requestRepair(song, "这首没播出来")
             return
         }
+        // 音源被截断（服务端只给了前几秒）：别当这首正常播完。
+        // 否则单曲循环会把 3 秒的流重来一遍（听感就是「第 3 秒跳回第 1 秒」），
+        // 列表循环则会莫名其妙跳下一首。这种按坏流原地重连一条新直链。
+        if (song != null) {
+            val played = _state.value.durationMs
+            val declared = song.durationMs
+            if (declared >= EARLY_END_MIN_MS && played in 1..(declared * 60 / 100)) {
+                requestRepair(song, "音源不完整")
+                return
+            }
+        }
         when (mode) {
             PlayMode.SINGLE_LOOP -> {
                 controller?.seekTo(0L)
@@ -1200,8 +1219,10 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         val aheadMs = connected.bufferedPosition - pos
         val stuckMs = now - lastHealthMoveAt
 
-        // 2) 时长 0 + 进度不走：音频信息根本没解析出来（进度条全 0），最该抓的一种
-        if (duration <= 0L && stuckMs >= STALL_TRIGGER_MS) {
+        // 2) 时长 0 + 进度不走：音频信息根本没解析出来（进度条全 0），最该抓的一种。
+        //    pos 必须还在 0：播放中 duration 偶尔会短暂回到 UNKNOWN，这时候重连
+        //    会把位置拽回开头，用户看到的就是「放到第 3 秒又回到第 1 秒」。
+        if (duration <= 0L && pos == 0L && stuckMs >= STALL_TRIGGER_MS) {
             onUnplayable(song, "拿不到音频信息", now)
             return
         }
@@ -1475,6 +1496,12 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
     companion object {
         private const val KEY_PLAY_MODE = "play_mode"
         private const val KEY_SPEED = "speed"
+
+        /** 拖进度条时离歌尾留的余量：压到 duration 上等于「立刻播完」，会被当成结束去切歌。 */
+        private const val SEEK_TAIL_GUARD_MS = 800L
+
+        /** 判定「音源被截断」的最短声明时长：太短的片段（铃声、试听）本来就这样，不修。 */
+        private const val EARLY_END_MIN_MS = 30_000L
 
         /** 五档倍速，顺序就是循环顺序。 */
         private val SPEED_STEPS = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
