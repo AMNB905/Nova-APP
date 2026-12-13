@@ -822,6 +822,10 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             }
         }
         reindexWindowByKey()
+        // 顺序也变了：把播放器窗口就地挪成新顺序（moveMediaItem，不重建、不打断当前这首）。
+        // 以前这里只摘掉被删的歌、不重排窗口，队列看着变了，下一首仍按旧顺序走——
+        // 一起听拖动排序「不生效」就是这么来的。
+        realignWindowToQueue()
         if (controllerIndexOf(vIndex) < 0) {
             // 窗口被摘空了 / 当前这首丢了：围着它重建（会短暂重拉一次码流）
             rebuildAt(vIndex)

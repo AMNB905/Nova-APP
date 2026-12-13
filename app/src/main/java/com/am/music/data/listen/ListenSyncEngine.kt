@@ -67,6 +67,8 @@ class ListenSyncEngine(
     private var lastHeartbeatTickAt = 0L
     private var lastHeartbeatSentAt = 0L
     private var pendingListenMs = 0L
+    /** 本地刚拖完队列：这段时间内不拿服务端旧快照把本地顺序盖回去。 */
+    private var queueOrderHoldUntil = 0L
 
     init {
         scope.launch {
@@ -95,6 +97,20 @@ class ListenSyncEngine(
     fun pokeNow() {
         poke.tryEmit(Unit)
         fastUntil = System.currentTimeMillis() + FAST_WINDOW_MS
+    }
+
+    /**
+     * 房主刚拖完队列：请求还没落地时，轮询拿回来的还是旧顺序。
+     * 这段时间内先按本地新顺序放，别被旧快照盖回去（超时兜底，防止请求挂了永远不放行）。
+     */
+    fun holdLocalQueue(ms: Long = QUEUE_HOLD_MS) {
+        queueOrderHoldUntil = System.currentTimeMillis() + ms
+    }
+
+    /** 重排请求已回来（成功或失败）：放行，下一轮以服务端为准。 */
+    fun releaseLocalQueue() {
+        queueOrderHoldUntil = 0L
+        pokeNow()
     }
 
     private fun start(code: String) {
@@ -327,6 +343,8 @@ class ListenSyncEngine(
     private fun syncPlaybackQueue(room: ListenRoom) {
         val queue = room.queue
         if (queue.isEmpty()) return
+        // 本地刚拖完排序、服务端还没确认：先别用旧顺序盖回去
+        if (System.currentTimeMillis() < queueOrderHoldUntil) return
         val state = playback.state.value
         val current = state.currentSong ?: return
         if (room.currentSong?.key != current.key) return
@@ -365,5 +383,7 @@ class ListenSyncEngine(
         const val AUTO_ADVANCE_GAP_MS = 12_000L
         /** 收听心跳上报间隔（攒够这么久报一次）。 */
         const val HEARTBEAT_MS = 8_000L
+        /** 拖完排序后最多按住本地顺序多久（请求回来会提前放行）。 */
+        const val QUEUE_HOLD_MS = 6_000L
     }
 }
