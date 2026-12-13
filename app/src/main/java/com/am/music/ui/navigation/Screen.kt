@@ -1,6 +1,13 @@
 package com.am.music.ui.navigation
 
 sealed class Screen(val route: String) {
+    /**
+     * 真正拿去 navigate 的地址。
+     * 绝大多数页面就是 [route]；带可选参数的页面（歌手搜索）在这里给一份「全默认」的写法，
+     * 否则把带 `{q}` 占位的模板串交给导航器，参数会被当成字面量塞进去。
+     */
+    open val navRoute: String get() = route
+
     data object Local : Screen("local")
     data object Playlists : Screen("playlists")
     data object Online : Screen("online")
@@ -30,5 +37,21 @@ sealed class Screen(val route: String) {
     }
     data object AddSongs : Screen("playlist/{playlistId}/add") {
         fun routeFor(playlistId: Long) = "playlist/$playlistId/add"
+    }
+    /**
+     * 歌手主页：platform 是音源 key（qq / netease），artistId 是该源自己的歌手标识
+     * （QQ 是 singer_mid 字符串，网易云是数字 id）。name 只为给首帧占位和
+     * 「QQ 歌曲接口偶尔漏 artist」时兜底，不作为身份。
+     */
+    data object Artist : Screen("artist/{platform}/{artistId}?name={name}") {
+        fun routeFor(platform: String, artistId: String, name: String): String =
+            "artist/$platform/${android.net.Uri.encode(artistId)}?name=${android.net.Uri.encode(name)}"
+    }
+    /** 歌手搜索：从侧边栏进来 q 为空；点歌里的歌手名进来带着名字，能唯一定位就直接进主页。 */
+    data object ArtistSearch : Screen("artist-search?q={q}&platform={platform}") {
+        override val navRoute: String get() = routeFor()
+
+        fun routeFor(q: String = "", platform: String = ""): String =
+            "artist-search?q=${android.net.Uri.encode(q)}&platform=${android.net.Uri.encode(platform)}"
     }
 }

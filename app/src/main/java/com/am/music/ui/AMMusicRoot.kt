@@ -126,6 +126,7 @@ import com.am.music.ui.components.PlaybackPending
 import com.am.music.ui.components.NoticeBar
 import com.am.music.ui.components.PreparingBar
 import com.am.music.ui.components.navigationBarBottomPadding
+import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.navigation.Screen
 
 /** 浮岛导航栏的胶囊高度（不含离底留白与系统手势条）。 */
@@ -167,6 +168,9 @@ private val BOTTOM_BARS_HIDDEN_ROUTES = setOf(
     Screen.Chat.route,
     Screen.UserProfile.route,
     Screen.LyricsCache.route,
+    // 歌手主页 / 歌手搜索同样是整页内容，浮岛会压住列表尾部
+    Screen.Artist.route,
+    Screen.ArtistSearch.route,
 )
 
 @Composable
@@ -184,7 +188,17 @@ fun AMMusicRoot(container: AppContainer) {
     // 灵动岛点「封面/歌名」时把用户送回播放页：App 在前台走这里，不闪 Activity
     DisposableEffect(navController) {
         IslandNavigator.inAppOpenPlayer = { navController.navigate(Screen.Player.route) { launchSingleTop = true } }
-        onDispose { IslandNavigator.inAppOpenPlayer = null }
+        // 「看歌手」：任何列表行 / 播放页 / ⋮ 菜单点歌手名都走这里。
+        // 只拿得到名字时先去搜索页定位（能唯一定位就自动跳主页），拿到 mid / id 时直接进主页。
+        ArtistNavigator.bind { platform, name ->
+            navController.navigate(Screen.ArtistSearch.routeFor(name, platform.key)) {
+                launchSingleTop = true
+            }
+        }
+        onDispose {
+            IslandNavigator.inAppOpenPlayer = null
+            ArtistNavigator.bind(null)
+        }
     }
     // 岛先拉起 Activity、再要求跳播放页的情况：这里一次性消费
     LaunchedEffect(navController) {
@@ -426,7 +440,7 @@ fun AMMusicRoot(container: AppContainer) {
                         container = container,
                         onNavigate = { screen ->
                             drawerScope.launch { drawerState.close() }
-                            navController.navigate(screen.route) { launchSingleTop = true }
+                            navController.navigate(screen.navRoute) { launchSingleTop = true }
                         },
                         onOpenProfile = { username ->
                             drawerScope.launch { drawerState.close() }

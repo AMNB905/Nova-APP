@@ -178,6 +178,35 @@ interface OnlineMusicRepository {
      */
     suspend fun playableVariant(song: Song): PlayableVariant
 
+    // ---------------------------------------------------------------- 歌手
+
+    /** 搜索歌手；汽水 / 波点没有歌手接口，返回空。 */
+    suspend fun searchSingers(
+        keyword: String,
+        platform: OnlinePlatform,
+        page: Int = 0,
+        limit: Int = 20,
+    ): List<Singer>
+
+    /** 歌手主页聚合（头像 / 简介 / 统计 / 专辑 / 热门歌曲）。 */
+    suspend fun singerPage(platform: OnlinePlatform, id: String): SingerPage?
+
+    /** 歌手全部歌曲（分页）。 */
+    suspend fun singerSongs(
+        platform: OnlinePlatform,
+        id: String,
+        name: String = "",
+        page: Int = 0,
+        limit: Int = 30,
+    ): SingerSongPage
+
+    /** 歌手全部专辑（分页）。 */
+    suspend fun singerAlbums(
+        platform: OnlinePlatform,
+        id: String,
+        page: Int = 0,
+        limit: Int = 20,
+    ): SingerAlbumPage
     /** 清空直链缓存（切换音质 / 手动清理时用）。 */
     fun clearStreamCache()
 }
@@ -211,6 +240,33 @@ class RemoteOnlineMusicRepository(
     override suspend fun search(keyword: String, platform: OnlinePlatform): List<Song> =
         api.search(keyword, platform)
 
+    /** 歌手客户端按需创建：只有真的点了歌手才需要它。 */
+    private val singerApi: SingerApi by lazy { SingerApi(api) }
+
+    override suspend fun searchSingers(
+        keyword: String,
+        platform: OnlinePlatform,
+        page: Int,
+        limit: Int,
+    ): List<Singer> = singerApi.search(keyword, platform, page, limit)
+
+    override suspend fun singerPage(platform: OnlinePlatform, id: String): SingerPage? =
+        singerApi.page(platform, id)
+
+    override suspend fun singerSongs(
+        platform: OnlinePlatform,
+        id: String,
+        name: String,
+        page: Int,
+        limit: Int,
+    ): SingerSongPage = singerApi.songs(platform, id, name, page, limit)
+
+    override suspend fun singerAlbums(
+        platform: OnlinePlatform,
+        id: String,
+        page: Int,
+        limit: Int,
+    ): SingerAlbumPage = singerApi.albums(platform, id, page, limit)
     override suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
         api.feedSongs(playedIds, session)
 

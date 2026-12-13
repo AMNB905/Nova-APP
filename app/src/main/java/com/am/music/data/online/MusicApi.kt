@@ -894,6 +894,14 @@ class MusicApi(
         }
     }
 
+    /**
+     * 给同包下的其它客户端（SingerApi 等）复用的取数入口。
+     *
+     * 传 Secrets 的短 ID（p42…），路径解析仍然留在 MusicApi 里，
+     * 免得每个新客户端都各自去碰路径表。
+     */
+    internal suspend fun getBody(id: String, params: Map<String, String>): String? =
+        request(p(id), params)
     private suspend fun post(path: String, params: Map<String, String>, body: ByteArray): String? =
         execute("POST", path, buildQuery(params), body)
 

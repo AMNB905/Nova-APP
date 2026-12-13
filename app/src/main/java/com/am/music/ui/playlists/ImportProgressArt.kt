@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.am.music.ui.theme.Radius
 import coil.compose.AsyncImage
 import com.am.music.ui.components.rememberCoverModel
 import com.am.music.ui.theme.Layout
@@ -151,7 +152,7 @@ private fun ArtCard(
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(Radius.Panel))
                     .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {

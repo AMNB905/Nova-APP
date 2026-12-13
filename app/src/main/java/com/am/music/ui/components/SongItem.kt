@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.data.model.Song
+import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.theme.pressScale
 import com.am.music.util.formatDuration
 import com.am.music.ui.components.IconAppear
@@ -141,15 +142,45 @@ fun SongItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = listOf(song.artist, formatDuration(song.durationMs))
-                    .filter { it.isNotBlank() && it != "0:00" }
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 歌手名点得动：在线歌直接进歌手主页（QQ / 网易云才有歌手接口）。
+            // 时长单独一段，别跟着歌手名一起变成可点区域。
+            val artistClickable = ArtistNavigator.canOpen(song.platform, song.artist)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song.artist.isNotBlank()) {
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (artistClickable) {
+                                    Modifier.clickable { ArtistNavigator.open(song.platform, song.artist) }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    )
+                }
+                val duration = formatDuration(song.durationMs)
+                if (duration != "0:00") {
+                    if (song.artist.isNotBlank()) {
+                        Text(
+                            text = " · ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = duration,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         badge?.let { text ->
             Text(

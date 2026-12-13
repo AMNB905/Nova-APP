@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -44,6 +45,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.listen.rememberListenQuickAdd
 import com.am.music.ui.listen.rememberListenRoom
 import com.am.music.ui.theme.pressFeedback
@@ -91,6 +93,17 @@ fun SongActionsDialog(
                         icon = Icons.Default.Search,
                         label = "相似歌曲",
                         onClick = { overlay = 1 },
+                    )
+                }
+                // 看歌手：覆盖所有带 ⋮ 菜单的列表（榜单 / 歌单 / 搜索结果 / 队列…）
+                if (ArtistNavigator.canOpen(song.platform, song.artist)) {
+                    ActionRow(
+                        icon = Icons.Default.Person,
+                        label = "查看歌手",
+                        onClick = {
+                            onDismiss()
+                            ArtistNavigator.open(song.platform, song.artist)
+                        },
                     )
                 }
                 // 正在一起听：不用先回房间页，任何列表里点开一首歌都能直接进房间队列

@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.data.model.Song
 import com.am.music.playback.PlayMode
+import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.PlaybackProgress
 import com.am.music.ui.components.rememberSmoothPosition
@@ -208,15 +210,37 @@ internal fun PlayerSongMeta(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = listOf(current.artist, current.album)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 歌手名可点：点一下进歌手主页，专辑名留在后面当上下文
+            val artistClickable = ArtistNavigator.canOpen(current.platform, current.artist)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (current.artist.isNotBlank()) {
+                    Text(
+                        text = current.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (artistClickable) {
+                                    Modifier.clickable { ArtistNavigator.open(current.platform, current.artist) }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    )
+                }
+                if (current.album.isNotBlank()) {
+                    Text(
+                        text = if (current.artist.isNotBlank()) " · ${current.album}" else current.album,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

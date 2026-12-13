@@ -21,8 +21,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.am.music.AppContainer
+import com.am.music.data.model.OnlinePlatform
 import com.am.music.ui.account.AccountScreen
 import com.am.music.ui.account.ProfileSettingsScreen
+import com.am.music.ui.artist.ArtistScreen
+import com.am.music.ui.artist.ArtistSearchScreen
 import com.am.music.ui.favorites.FavoritesScreen
 import com.am.music.ui.friends.FriendsScreen
 import com.am.music.ui.listen.ListenTogetherScreen
@@ -218,6 +221,46 @@ fun AppNavGraph(
                 playlistId = playlistId,
                 onBack = { navController.popBackStack() },
             )
+        }
+        // 歌手搜索：侧边栏进来是空白搜索，点歌里的歌手名进来带着名字自动定位
+        composable(
+            route = Screen.ArtistSearch.route,
+            arguments = listOf(
+                navArgument("q") { type = NavType.StringType; defaultValue = "" },
+                navArgument("platform") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            ArtistSearchScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+                onOpenArtist = { platform, id, name ->
+                    navController.navigate(Screen.Artist.routeFor(platform.key, id, name)) {
+                        launchSingleTop = true
+                    }
+                },
+                initialQuery = entry.arguments?.getString("q").orEmpty(),
+                initialPlatform = OnlinePlatform.fromKey(entry.arguments?.getString("platform")),
+            )
+        }
+        composable(
+            route = Screen.Artist.route,
+            arguments = listOf(
+                navArgument("platform") { type = NavType.StringType },
+                navArgument("artistId") { type = NavType.StringType },
+                navArgument("name") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            val platform = OnlinePlatform.fromKey(entry.arguments?.getString("platform"))
+            val artistId = entry.arguments?.getString("artistId").orEmpty()
+            if (platform != null && artistId.isNotBlank()) {
+                ArtistScreen(
+                    container = container,
+                    platform = platform,
+                    singerId = artistId,
+                    singerName = entry.arguments?.getString("name").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
         composable(Screen.Messages.route) {
             MessagesScreen(

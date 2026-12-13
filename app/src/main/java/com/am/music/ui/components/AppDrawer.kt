@@ -123,6 +123,14 @@ fun AppDrawerContent(
             )
 
             DividerLine()
+            // 歌手：不登录也能看，放在社交入口之前
+            DrawerEntryRow(
+                label = "歌手",
+                subtitle = "搜歌手，看主页、专辑和全部歌曲",
+                onClick = { onNavigate(Screen.ArtistSearch) },
+            )
+
+            DividerLine()
             DrawerEntryRow(
                 label = "好友",
                 subtitle = user?.let { "${it.friendsCount} 位好友" },

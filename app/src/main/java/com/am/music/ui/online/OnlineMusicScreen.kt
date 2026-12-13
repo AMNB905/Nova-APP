@@ -1,6 +1,9 @@
 package com.am.music.ui.online
 import com.am.music.ui.theme.Radius
 
+import com.am.music.ui.artist.ArtistNavigator
+import com.am.music.ui.artist.ArtistSearchShortcut
+import com.am.music.ui.artist.hasSingerApi
 import com.am.music.ui.components.SearchField
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -107,6 +110,15 @@ fun OnlineMusicScreen(
                     keyboard = keyboard,
                     onRecognize = onRecognize,
                 )
+                if (uiState.platform.hasSingerApi) {
+                    ArtistSearchShortcut(
+                        query = uiState.query,
+                        onClick = {
+                            keyboard?.hide()
+                            ArtistNavigator.open(uiState.platform, uiState.query)
+                        },
+                    )
+                }
                 SearchBoard(
                     columns = uiState.searchColumns,
                     currentPlatform = uiState.platform,
