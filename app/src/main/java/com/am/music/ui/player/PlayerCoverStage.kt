@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -66,15 +68,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-// 数字照抄 Coda 的 CoverFlowGeometry：那一套是拿 iPod 时代的比例试出来的，
-// 侧边转 66°、缩到 0.9、重心间距 0.62 个封面宽、往外每格 0.25——手感和「像唱片架」都在这几个数里。
-private const val SIDE_ANGLE = 66f
-private const val SIDE_SCALE = 0.9f
-private const val FIRST_GAP = 0.62f
-private const val STEP = 0.25f
-private const val REFLECT_RATIO = 0.42f
-/** m34 = -0.24 / side，换算到 Compose 的 cameraDistance（dp）就是 side / 0.24。 */
-private const val PERSPECTIVE = 0.24f
+// 原型是 Coda 的 CoverFlowGeometry（66° / 0.9 / 0.62 / 0.25 / 42%），但那套是横屏的：
+// 竖屏宽度只有 360dp 上下，照抄会让两侧封面只剩一条竖缝。这里的数按竖屏重调过——
+// 转角收到 52°、间距放到 0.68、缩到 0.86，两侧能露出三分之一张脸，又不至于挤掉中间那张。
+private const val SIDE_ANGLE = 52f
+private const val SIDE_SCALE = 0.86f
+private const val FIRST_GAP = 0.68f
+private const val STEP = 0.28f
+private const val REFLECT_RATIO = 0.30f
+/** m34 = -0.30 / side；竖屏用更小的透视，边缘不会被拉得太夸张。 */
+private const val PERSPECTIVE = 0.30f
 /** 手指横向走 0.42 个封面宽，正好换一张。 */
 private const val DRAG_STEP = 0.42f
 /** 屏幕内最多画到第几张（两侧各 3 张，再多也看不清）。 */
@@ -84,7 +87,7 @@ private const val REACH = 3
  * 播放页的封面舞台（0.8.14 起是 iPod 式 3D 封面流）。
  *
  * 以前左右拖是「一张封面跟手滑走、隔壁那张滑进来」；现在是整排封面在空间里一起走：
- * 中间那张正对镜头，两侧各转 66°、缩到 0.9、互相压叠，每张下面带 42% 高的倒影。
+ * 中间那张正对镜头，两侧各转 52°、缩到 0.86、互相压叠，每张下面带 30% 高的倒影。
  * 拖动时整排连续跟手（每 0.42 个封面宽过一张），松手弹到最近的一张；
  * 停在哪张，就切到哪首歌——这就是「滑动切歌」的新形态。
  *
@@ -150,12 +153,11 @@ internal fun PlayerCoverStage(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        // 封面尺寸：Coda 横屏用 min(0.66 高, 0.46 宽)，竖屏播放页宽度更紧，
-        // 取 0.66 宽 / 0.54 高、封顶 300dp：中间那张够大，两侧又刚好各露出一条斜脸。
-        val sideDp = minOf(maxWidth * 0.66f, 300.dp, maxHeight * 0.54f).coerceAtLeast(148.dp)
+        // 封面尺寸：竖屏按屏宽取 0.70、封顶 300dp；高度只当兜底，免得横屏时顶到歌词区。
+        val sideDp = minOf(maxWidth * 0.70f, 300.dp, maxHeight * 0.44f).coerceAtLeast(148.dp)
         val sidePx = with(density) { sideDp.toPx() }
-        val reflectionPx = sidePx * REFLECT_RATIO
-        val gapPx = with(density) { 6.dp.toPx() }
+        val reflectionPx = if (threeD) sidePx * REFLECT_RATIO else 0f
+        val gapPx = if (threeD) with(density) { 4.dp.toPx() } else 0f
         val blockPx = sidePx + gapPx + reflectionPx
         val dragStepPx = sidePx * DRAG_STEP
         val cameraDp = (sidePx / PERSPECTIVE) / density.density
@@ -362,11 +364,8 @@ private fun CoverFlowCard(
                 val x = (near * FIRST_GAP + (d - near) * STEP) * sidePx
                 val angle = if (threeD) -near * SIDE_ANGLE else 0f
                 val baseScale = 1f - abs(near) * (1f - SIDE_SCALE)
-                // 明暗：越靠边越暗，超过一张之后再压一档（Coda 的 dimming）
-                val dim = 1f - minOf(
-                    0.6f,
-                    minOf(1f, abs(d)) * 0.16f + (abs(d) - 1f).coerceAtLeast(0f) * 0.05f,
-                )
+                // 明暗：越靠边越暗，让中间那张真正成为视觉中心（Coda 的 dimming）
+                val dim = 1f - minOf(0.5f, abs(d) * 0.34f)
                 translationX = x
                 rotationY = angle
                 scaleX = baseScale
@@ -400,26 +399,32 @@ private fun CoverFlowCard(
     }
 }
 
-/** 42% 高的倒影：把封面上下翻过来，裁掉剩下的部分，再从上到下淡出去。 */
+/**
+ * 倒影：把封面原地上下翻过来，只露出最上面那 30%，再从上到下淡出去。
+ *
+ * 这里不用平移——不同版本对 translation 和 scale 的先后处理并不一致，
+ * 平移一错整块倒影就跑到裁剪区外面，只剩一层黑色渐变（0.8.14 的竖屏就是这样）。
+ * 只翻不挪，倒影的顶部天然就是封面的底边。
+ */
 @Composable
 private fun Reflection(
     art: @Composable (Dp) -> Unit,
     side: Dp,
     height: Dp,
 ) {
-    val sidePx = with(LocalDensity.current) { side.toPx() }
     Box(
         modifier = Modifier
             .width(side)
             .height(height)
             .clipToBounds()
-            .graphicsLayer()
+            // DstIn 需要一块独立的离屏层，否则渐变会直接盖成一条黑条
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.34f),
-                        0.45f to Color.Black.copy(alpha = 0.12f),
+                        0f to Color.Black.copy(alpha = 0.30f),
+                        0.40f to Color.Black.copy(alpha = 0.10f),
                         1f to Color.Transparent,
                     ),
                     blendMode = BlendMode.DstIn,
@@ -427,14 +432,10 @@ private fun Reflection(
             },
     ) {
         Box(
+            // 必须 requiredSize：父容器只有 30% 高，普通 height 会被约束压扁
             modifier = Modifier
-                .width(side)
-                .height(side)
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                    scaleY = -1f
-                    translationY = -sidePx
-                },
+                .requiredSize(side)
+                .graphicsLayer { scaleY = -1f },
         ) {
             art(side)
         }
