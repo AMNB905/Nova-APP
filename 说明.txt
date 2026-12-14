@@ -8,6 +8,12 @@ gradle :app:assembleRelease（R8 minify + shrinkResources 已开）
 客户端不内置任何第三方仓库地址或访问令牌。
 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
 
+本次改动（0.8.24）
+1) 构建侧整理：签名材料从仓库里挪到本机 local.properties（已 gitignore），仓库不再出现密钥路径与口令；
+   补上 Gradle Wrapper（gradlew.bat / gradle-wrapper.properties），换机器直接 ./gradlew assembleRelease 就能构建。
+2) 界面与功能跟 0.8.23 完全一致，没有改逻辑；这一版是拿新构建流程一路跑通（编译 → 签名 → 上传更新源）的产物。
+   签名身份不变：仍是那把 33a8be… 的正式证书，可直接覆盖安装。
+
 本次改动（0.8.23）
 1) 启动图标重新画了一版矢量：按原图逐个字母量出形状（N 的斜杠、o 和 a 的正圆与内孔、v 的尖角），
    字重、间距、位置都与旧版对齐，边缘是平滑曲线，放大缩小都不糊。
