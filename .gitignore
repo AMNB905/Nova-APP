@@ -40,6 +40,10 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# Python（工具脚本的编译缓存）
+__pycache__/
+*.pyc
+
 # Kotlin 编译器会话临时文件
 .kotlin/
 releases/*.bak*

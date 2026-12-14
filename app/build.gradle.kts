@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+// 签名材料只放本机：local.properties（已 gitignore），其次 Gradle 属性 / ORG_GRADLE_PROJECT_* 环境变量
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun signingProp(name: String): String? =
+    (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.am.music"
@@ -28,13 +40,12 @@ android {
 
     signingConfigs {
         create("release") {
-            val storePath = (project.findProperty("AMMUSIC_STORE_FILE") as String?)
-                ?.takeIf { it.isNotBlank() }
+            val storePath = signingProp("AMMUSIC_STORE_FILE")
             if (storePath != null) {
                 storeFile = rootProject.file(storePath)
-                storePassword = project.findProperty("AMMUSIC_STORE_PASSWORD") as String?
-                keyAlias = project.findProperty("AMMUSIC_KEY_ALIAS") as String?
-                keyPassword = project.findProperty("AMMUSIC_KEY_PASSWORD") as String?
+                storePassword = signingProp("AMMUSIC_STORE_PASSWORD")
+                keyAlias = signingProp("AMMUSIC_KEY_ALIAS")
+                keyPassword = signingProp("AMMUSIC_KEY_PASSWORD")
             }
         }
     }
