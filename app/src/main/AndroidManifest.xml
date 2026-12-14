@@ -38,6 +38,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AMMusic">
 
+        <!-- Tinker：补丁加载时与本机 APK 的这个值比对，补丁必须由同一 TINKER_ID 的基线生成 -->
+        <meta-data
+            android:name="TINKER_ID"
+            android:value="${TINKER_ID}" />
+
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"
@@ -47,6 +52,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Tinker 补丁结果回执：默认实现会在补丁成功后杀掉主进程，这里换成「不杀」的版本 -->
+        <service
+            android:name=".data.update.HotfixResultService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".playback.PlaybackService"

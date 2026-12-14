@@ -27,8 +27,16 @@ android {
         // 故意对齐参考项目（targetSdk 34）：targetSdk 35/36 上 overlay 悬浮窗的触摸行为
         // 与 34 不同（真机上表现为「看得见但点不动」），先回到 34 验证再决定要不要升。
         targetSdk = 34
-        versionCode = 238
-        versionName = "0.8.25"
+        versionCode = 239
+        versionName = "0.8.26"
+
+        // Tinker 基线标识：补丁只能打在同一个 TINKER_ID 的 APK 上。
+        // 每个正式版本一个值，同一版本的热修复包共用它（补丁版本靠 APK 的 MD5 区分）。
+        manifestPlaceholders["TINKER_ID"] = versionCode.toString()
+
+        // Tinker 壳 Application 用类名字符串加载代理类，D8 看不到这条引用；
+        // 代理必须钉进主 dex，否则补丁加载器启动时找不到它。
+        multiDexKeepProguard = file("multidex-keep.pro")
 
         // 官方签名证书 SHA-256：下载来的包必须由这把钥匙签过才允许交给系统安装器
         buildConfigField(
@@ -107,6 +115,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.reorderable)
+    implementation(libs.tinker.android.lib)
 
 
     implementation(libs.androidx.room.runtime)
