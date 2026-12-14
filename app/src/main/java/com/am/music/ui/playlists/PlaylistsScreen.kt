@@ -126,6 +126,10 @@ fun PlaylistsScreen(
     val playlistViewMode by container.settingsRepository.playlistViewMode
         .collectAsStateWithLifecycle()
     val shelfMode = playlistViewMode == PlaylistViewMode.SHELF
+    // 「最近播放」是可以收起来的：设置里关掉后入口从两种视图里一起消失，
+    // 听歌记录照常累积，重新打开还会在原位。
+    val recentVisible by container.settingsRepository.recentEntryVisible
+        .collectAsStateWithLifecycle()
 
     // 选封面：自建选择器（图片/视频）→ 裁成 1:1 → 存私有目录 → 写库。
     // 比系统相册选择器多两步，换来的是「视频抽帧」和「统一方版」这两件它做不到的事。
@@ -176,8 +180,10 @@ fun PlaylistsScreen(
             PlaylistsShelfView(
                 uiState = uiState,
                 container = container,
+                showRecent = recentVisible,
                 onFavoritesClick = onFavoritesClick,
                 onRecentClick = onRecentClick,
+                onShowRecent = { container.settingsRepository.setRecentEntryVisible(true) },
                 onPlaylistClick = onPlaylistClick,
                 onImport = {
                     viewModel.dismissImport()
@@ -269,14 +275,25 @@ fun PlaylistsScreen(
                 onClick = onFavoritesClick,
             )
         }
-        if (!uiState.isLoading) item(key = "recent") {
+        if (!uiState.isLoading && recentVisible) item(key = "recent") {
             PosterTile(
                 modifier = posterEnter(1),
                 title = "最近播放",
                 subtitle = "${uiState.recentCount} 首",
                 placeholder = Icons.Default.History,
                 onClick = onRecentClick,
+                // 角落的 ⋮ 里挂一条「隐藏」：不给最近播放改名/删封面，
+                // 但允许把它从墙上收起来（记录还在，随时能从同一处、设置里放回来）
+                onHide = {
+                    container.settingsRepository.setRecentEntryVisible(false)
+                    PlaybackNotice.brief("已隐藏「最近播放」，听歌记录照常保留")
+                },
             )
+        }
+        if (!uiState.isLoading && !recentVisible) {
+            item(key = "recent-hidden", span = { GridItemSpan(maxLineSpan) }) {
+                RecentHiddenHint(onShow = { container.settingsRepository.setRecentEntryVisible(true) })
+            }
         }
         if (!uiState.isLoading) item(key = "create") {
             NewPlaylistTile(modifier = posterEnter(2), onClick = { showCreateDialog = true })

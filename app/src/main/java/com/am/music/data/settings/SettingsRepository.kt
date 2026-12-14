@@ -120,6 +120,16 @@ class SettingsRepository(context: Context) {
     val cover3D: StateFlow<Boolean> = _cover3D.asStateFlow()
 
     /**
+     * 歌单页「最近播放」入口是否显示。
+     *
+     * 有人把最近播放当隐私（不想让人一眼看到在听什么），也有人嫌它占一格；
+     * 默认显示，关掉之后只是把入口从海报墙/唱片架里摘掉，听歌记录本身照常累积，
+     * 哪天想开回来还在。
+     */
+    private val _recentEntryVisible = MutableStateFlow(prefs.getBoolean(KEY_RECENT_ENTRY, true))
+    val recentEntryVisible: StateFlow<Boolean> = _recentEntryVisible.asStateFlow()
+
+    /**
      * 「保存到手机」的目录名（相对 Music/）。
      *
      * 只记相对路径：绝对路径在每台机器上都不同，用户也不需要看到 /storage/emulated/0 这种前缀。
@@ -210,6 +220,12 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_COVER_3D, value).apply()
     }
 
+    fun setRecentEntryVisible(value: Boolean) {
+        if (_recentEntryVisible.value == value) return
+        _recentEntryVisible.value = value
+        prefs.edit().putBoolean(KEY_RECENT_ENTRY, value).apply()
+    }
+
     fun setSoundEffect(profile: SoundEffectProfile) {
         if (_soundEffect.value == profile) return
         previewSoundEffect(profile)
@@ -242,6 +258,7 @@ class SettingsRepository(context: Context) {
         const val KEY_ACCENT = "theme_accent"
         const val KEY_PLAYLIST_VIEW = "playlist_view_mode"
         const val KEY_COVER_3D = "player_cover_3d"
+        const val KEY_RECENT_ENTRY = "recent_entry_visible"
         const val KEY_SOUND_ON = "sound_effect_enabled"
         const val KEY_SOUND_PRESET = "sound_effect_preset"
         const val KEY_SOUND_CUSTOM = "sound_effect_custom"

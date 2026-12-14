@@ -160,8 +160,10 @@ internal fun PosterSkeleton(index: Int, modifier: Modifier = Modifier) {
 internal fun PlaylistsShelfView(
     uiState: PlaylistsUiState,
     container: AppContainer,
+    showRecent: Boolean,
     onFavoritesClick: () -> Unit,
     onRecentClick: () -> Unit,
+    onShowRecent: () -> Unit,
     onPlaylistClick: (Long) -> Unit,
     onImport: () -> Unit,
     onCreate: () -> Unit,
@@ -169,7 +171,7 @@ internal fun PlaylistsShelfView(
 ) {
     val favoriteTint = MaterialTheme.colorScheme.onPrimary
     val favoriteBackground = MaterialTheme.colorScheme.primary
-    val entries = remember(uiState, favoriteTint, favoriteBackground) {
+    val entries = remember(uiState, showRecent, favoriteTint, favoriteBackground) {
         buildList {
             add(
                 ShelfEntry(
@@ -182,15 +184,17 @@ internal fun PlaylistsShelfView(
                     placeholderBackground = favoriteBackground,
                 ),
             )
-            add(
-                ShelfEntry(
-                    key = "recent",
-                    title = "最近播放",
-                    subtitle = "${uiState.recentCount} 首",
-                    onOpen = onRecentClick,
-                    placeholder = Icons.Default.History,
-                ),
-            )
+            if (showRecent) {
+                add(
+                    ShelfEntry(
+                        key = "recent",
+                        title = "最近播放",
+                        subtitle = "${uiState.recentCount} 首",
+                        onOpen = onRecentClick,
+                        placeholder = Icons.Default.History,
+                    ),
+                )
+            }
             uiState.playlists.forEach { playlist ->
                 add(
                     ShelfEntry(
@@ -235,6 +239,12 @@ internal fun PlaylistsShelfView(
             }
             DrawerOpenButton(container)
         }
+        if (!uiState.isLoading && !showRecent) {
+            RecentHiddenHint(
+                onShow = onShowRecent,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
         if (uiState.isLoading) {
             // 架子是从库里读出来的，读之前先给一句话，别让人对着一片空白滑
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -270,6 +280,8 @@ internal fun PosterTile(
     onClearCover: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    // 「最近播放」这类固定入口没有改名/删除，但可以收起：给角上的 ⋮ 一条自己的菜单项
+    onHide: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -334,7 +346,7 @@ internal fun PosterTile(
                     maxLines = 1,
                 )
             }
-            if (onPickCover != null || onRename != null || onDelete != null) {
+            if (onPickCover != null || onRename != null || onDelete != null || onHide != null) {
                 Box {
                     MotionIconButton(
                         onClick = { menuExpanded = true },
@@ -384,9 +396,39 @@ internal fun PosterTile(
                                 },
                             )
                         }
+                        if (onHide != null) {
+                            DropdownMenuItem(
+                                text = { Text("隐藏「最近播放」") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onHide()
+                                },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** 「最近播放」被收起时的一行提示：入口不见了但记录还在，顺手给一条恢复的路。 */
+@Composable
+internal fun RecentHiddenHint(onShow: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "「最近播放」已隐藏，听歌记录照常保留",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onShow) {
+            Text("恢复显示", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

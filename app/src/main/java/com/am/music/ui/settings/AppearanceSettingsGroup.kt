@@ -38,6 +38,7 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
     val accentArgb by container.settingsRepository.accentColor.collectAsStateWithLifecycle()
     val playlistView by container.settingsRepository.playlistViewMode.collectAsStateWithLifecycle()
     val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
+    val recentVisible by container.settingsRepository.recentEntryVisible.collectAsStateWithLifecycle()
 
     SettingGroup(title = "外观与界面", summary = themeMode.label) {
         Row(
@@ -116,6 +117,31 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
                     onClick = { container.settingsRepository.setPlaylistViewMode(mode) },
                 )
             }
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+
+        Text(
+            text = "歌单页显示「最近播放」",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Text(
+            text = "关掉只是把入口收起来，听歌记录照常保留；也可以点歌单页那张海报角上的 ⋮ 直接隐藏。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp),
+        )
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Chip("显示", recentVisible) { container.settingsRepository.setRecentEntryVisible(true) }
+            Chip("隐藏", !recentVisible) { container.settingsRepository.setRecentEntryVisible(false) }
         }
 
         HorizontalDivider(
