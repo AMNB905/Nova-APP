@@ -112,6 +112,9 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
     /** 队列补料：同一时刻只跑一条，避免并发 append 把顺序打乱。 */
     private var fillJob: Job? = null
 
+    /** 「下一首」补位（见 [ensureNextReady]）：拖动排序后单独一条，不和补料抢锁。 */
+    private var nextReadyJob: Job? = null
+
     /**
      * 重新解析直链的出口，由 AppContainer 在仓库建好后注入（播放器不认识网络层）。
      * 传 null 表示这一轮没法自救，只能如实告诉用户失败了。
@@ -425,7 +428,13 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         val to = (vIndex + AHEAD).coerceAtMost(virtual.lastIndex)
         if (from > to) return false
         val present = win.map { it.vIndex }.toSet()
-        val missing = (from..to).firstOrNull { it !in present } ?: return false
+        // 缺位按「离当前这首多远」排：先把下一首补出来，再往前补。
+        // 以前从最靠前的缺位开始补，排序后最要紧的「下一首」排在最后一个签，
+        // 歌短一点就来不及，播完还是跳了别的歌。
+        val missing = (from..to)
+            .filter { it !in present }
+            .minByOrNull { kotlin.math.abs(it - vIndex) * 2 + if (it < vIndex) 1 else 0 }
+            ?: return false
         val candidate = virtual.getOrNull(missing) ?: return false
         val resolved = withContext(Dispatchers.IO) { resolveForQueue(candidate) }
         return when (resolved) {
@@ -831,10 +840,18 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         publishQueueOnly()
     }
 
-    /** 松手时收尾：把播放器窗口的顺序对齐到新队列，只同步一次。 */
+    /**
+     * 松手时收尾：把播放器窗口的顺序对齐到新队列。
+     *
+     * 只「重排窗口里已有的几首」是不够的：窗口只缓存当前上下几首，把窗外的歌拖到
+     * 下一首时它根本没在播放器里，播完照样跳原来的下一首（听感就是「排序没生效」）。
+     * 所以这里先补「下一首」，再让补料把窗口铺满。
+     */
     fun commitQueueOrder() {
         realignWindowToQueue()
+        ensureNextReady()
         syncState()
+        kickFill()
     }
 
     /**
@@ -886,6 +903,8 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             // 窗口被摘空了 / 当前这首丢了：围着它重建（会短暂重拉一次码流）
             rebuildAt(vIndex)
         } else {
+            // 新顺序里的「下一首」可能刚才根本不在这段窗口里：先把它补进来
+            ensureNextReady()
             syncState()
             kickFill()
         }
@@ -917,6 +936,43 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
             }
         }
         return true
+    }
+
+    /**
+     * 保证「播完当前这首之后该放的那首」真的躺在播放器里。
+     *
+     * ExoPlayer 只会顺着它自己的播放列表往下走，而播放列表（[win]）只缓存当前附近几首。
+     * 拖动排序把一首窗外的歌拖成「下一首」时，[realignWindowToQueue] 只能在已有项里排序，
+     * 播放器根本不知道这首的存在，播完仍旧跳回原来的顺序——用户看到队列 UI 变了、
+     * 实际播放顺序没变，就是这么来的。
+     *
+     * 这里按虚拟顺序取 [vIndex] + 1：不在窗口里就签好它、插到当前项后面（不重建、不断播），
+     * 插进去以后它就是播放器眼里的「下一首」。
+     */
+    private fun ensureNextReady() {
+        val connected = controller ?: return
+        if (vIndex < 0) return
+        val next = virtual.getOrNull(vIndex + 1) ?: return
+        // 已经在窗口里：排好序之后它本来就紧挨着当前这首，不用管
+        if (win.any { it.song.key == next.key }) return
+        if (controllerIndexOf(vIndex) < 0) return
+        nextReadyJob?.cancel()
+        nextReadyJob = scope.launch {
+            val resolved = withContext(Dispatchers.IO) { resolveForQueue(next) }
+            if (resolved !is ResolveResult.Ready) return@launch
+            // 签的过程中队列可能又变了：重新按 key 定位，确认它还是「下一首」
+            val at = virtual.indexOfFirst { it.key == next.key }
+            if (at < 0 || at != vIndex + 1) return@launch
+            if (win.any { it.song.key == next.key }) return@launch
+            val current = controllerIndexOf(vIndex)
+            if (current < 0) return@launch
+            win.add(current + 1, WinItem(at, resolved.song))
+            runCatching {
+                connected.addMediaItems(current + 1, listOf(resolved.song.toMediaItem(settings.qualityValue)))
+            }
+            syncState()
+            kickFill()
+        }
     }
 
     fun moveInQueue(from: Int, to: Int) {

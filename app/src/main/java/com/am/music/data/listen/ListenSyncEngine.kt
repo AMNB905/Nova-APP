@@ -386,6 +386,6 @@ class ListenSyncEngine(
         /** 收听心跳上报间隔（攒够这么久报一次）。 */
         const val HEARTBEAT_MS = 8_000L
         /** 拖完排序后最多按住本地顺序多久（请求回来会提前放行）。 */
-        const val QUEUE_HOLD_MS = 6_000L
+        const val QUEUE_HOLD_MS = 15_000L
     }
 }
