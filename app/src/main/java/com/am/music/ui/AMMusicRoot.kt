@@ -100,8 +100,6 @@ import com.am.music.AppContainer
 import com.am.music.BuildConfig
 import com.am.music.data.announce.AnnouncementFeed
 import com.am.music.data.model.Song
-import com.am.music.data.update.HotfixInfo
-import com.am.music.data.update.HotfixStartupReport
 import com.am.music.data.update.UpdateInfo
 import com.am.music.data.update.UpdateVerdict
 import com.am.music.util.CrashBreadcrumb
@@ -286,19 +284,9 @@ fun AMMusicRoot(container: AppContainer) {
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateForced by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
-    // 热修复：下载验签后交给 Tinker，重启生效；重启后由 startupReport 核对是否真的加载了。
-    var hotfixReady by remember { mutableStateOf<HotfixInfo?>(null) }
     LaunchedEffect(Unit) {
-        // 先结算上一轮补丁：加载成功 / 失败都在这里说一句。
-        when (val report = container.hotfixManager.startupReport()) {
-            is HotfixStartupReport.Applied -> PlaybackNotice.brief("修复已生效：${report.name}")
-            is HotfixStartupReport.Failed -> PlaybackNotice.brief("上次的修复没应用成功")
-            null -> Unit
-        }
-
-        val info = container.updateChecker.load()
-        val verdict = info?.let { container.updateChecker.verdict(it, BuildConfig.VERSION_CODE) }
-        when (verdict) {
+        val info = container.updateChecker.load() ?: return@LaunchedEffect
+        when (container.updateChecker.verdict(info, BuildConfig.VERSION_CODE)) {
             UpdateVerdict.FORCE -> {
                 updateInfo = info
                 updateForced = true
@@ -311,15 +299,7 @@ fun AMMusicRoot(container: AppContainer) {
                 showUpdate = true
             }
 
-            else -> Unit
-        }
-
-        // 有整包更新在等时先不装补丁：补丁只对当前基线有效，装完更新就白下了。
-        val hasUpdate = verdict == UpdateVerdict.FORCE || verdict == UpdateVerdict.SOFT
-        if (hasUpdate || BuildConfig.DEBUG) return@LaunchedEffect
-        val hotfix = container.hotfixManager.check() ?: return@LaunchedEffect
-        if (container.hotfixManager.downloadAndApply(hotfix).isSuccess) {
-            hotfixReady = hotfix
+            UpdateVerdict.NONE -> Unit
         }
     }
 
@@ -652,31 +632,6 @@ fun AMMusicRoot(container: AppContainer) {
                     container.updateChecker.snooze(pendingUpdate)
                     showUpdate = false
                 }
-            },
-        )
-    }
-
-    val pendingHotfix = hotfixReady
-    if (pendingHotfix != null) {
-        AmAlertDialog(
-            onDismissRequest = { hotfixReady = null },
-            title = { Text("修复已准备好", style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Text(
-                    (pendingHotfix.notes.ifBlank { "一些小问题已修好。" }) + "\n重启 App 后生效。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        hotfixReady = null
-                        container.hotfixManager.restartApp()
-                    }
-                ) { Text("立即重启") }
-            },
-            dismissButton = {
-                TextButton(onClick = { hotfixReady = null }) { Text("稍后") }
             },
         )
     }

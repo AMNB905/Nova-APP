@@ -1,14 +1,10 @@
 package com.am.music
 
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Process
-import coil.Coil
 import coil.ImageLoader
+import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import com.am.music.data.announce.AnnouncementRepository
 import com.am.music.data.cache.AppCacheRepository
@@ -32,15 +28,6 @@ import com.am.music.data.security.SecuritySession
 import com.am.music.data.settings.SettingsRepository
 import com.am.music.data.update.UpdateChecker
 import com.am.music.playback.PlaybackManager
-import com.tencent.tinker.entry.DefaultApplicationLike
-import com.tencent.tinker.lib.listener.DefaultPatchListener
-import com.tencent.tinker.lib.patch.UpgradePatch
-import com.tencent.tinker.lib.reporter.DefaultLoadReporter
-import com.tencent.tinker.lib.reporter.DefaultPatchReporter
-import com.tencent.tinker.lib.tinker.TinkerInstaller
-import com.tencent.tinker.loader.TinkerLoader
-import com.tencent.tinker.loader.app.TinkerApplication
-import com.tencent.tinker.loader.shareutil.ShareConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,9 +63,6 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */
     val updateChecker = UpdateChecker(context)
-
-    /** 热修复：查补丁清单、下载验签、交给 Tinker，重启后核对结果。 */
-    val hotfixManager = com.am.music.data.update.HotfixManager(context)
 
     /** 榜单 / 每日推荐 / 推荐歌单的磁盘快照，口径是「每个进程启动只真正拉一次」。 */
     val feedCache = FeedCache(context)
@@ -355,58 +339,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     }
 }
 
-/**
- * Tinker 壳 Application。
- *
- * 补丁系统要求在真实 Application 之前先装好自己的 ClassLoader，所以这里只能是最薄的壳：
- * 真正的逻辑全在 [AMMusicAppLike]（Tinker 的 ApplicationLike 代理）。
- * 壳类本身不能被补丁替换，也**不要**在这里引用任何业务类。
- */
-class AMMusicApp : TinkerApplication(
-    // 只开 dex 补丁：代码修复是热更新的主场景，资源/so 热替换风险大收益小
-    ShareConstants.TINKER_DEX_MASK,
-    // 代理类名必须是纯字符串（官方约定），R8 侧靠 proguard 规则保留
-    "com.am.music.AMMusicAppLike",
-    TinkerLoader::class.java.name,
-    // 加载时不逐文件校验 md5；校验放在下载侧（sha256 + 官方签名指纹）
-    false,
-) {
-    /**
-     * 老代码都从 `(application as AMMusicApp).container` 取容器。
-     * 壳保持不变，转发给真正持有一切的 [AMMusicAppLike]。
-     */
-    val container: AppContainer
-        get() = AMMusicAppLike.current?.container ?: error("AppContainer 尚未初始化")
-}
-
-/**
- * 真正的 Application 逻辑。实例由 Tinker 壳创建，生命周期回调由壳转发。
- */
-class AMMusicAppLike(
-    application: Application,
-    tinkerFlags: Int,
-    tinkerLoadVerifyFlag: Boolean,
-    applicationStartElapsedTime: Long,
-    applicationStartMillisTime: Long,
-    tinkerResultIntent: Intent?,
-) : DefaultApplicationLike(
-    application,
-    tinkerFlags,
-    tinkerLoadVerifyFlag,
-    applicationStartElapsedTime,
-    applicationStartMillisTime,
-    tinkerResultIntent,
-) {
-
-    companion object {
-        /** 壳 Application 通过它取容器；每个进程各一份，未初始化时为 null。 */
-        @Volatile
-        var current: AMMusicAppLike? = null
-            private set
-
-        /** 封面磁盘缓存上限：512 MB，按 LRU 淘汰。 */
-        private const val IMAGE_CACHE_BYTES = 512L * 1024 * 1024
-    }
+class AMMusicApp : Application(), ImageLoaderFactory {
 
     lateinit var container: AppContainer
         private set
@@ -418,18 +351,20 @@ class AMMusicAppLike(
      * **不要再开 `respectCacheHeaders(false)`**——0.6.18 之前就是它让封面一张都不出来
      * （详见 `AMMusic-回滚恢复说明.md` 第二十二节）。
      *
-     * 实例在 [onCreate] 里一次性建好并交给 [AppCacheRepository]：设置页清理封面缓存时
-     * 要同时清内存与磁盘，拿不到同一个实例就清不掉。`filesDir/covers` 那层另算，由 [CoverCache] 管。
+     * 实例在这里一次性建好并交给 [AppCacheRepository]：设置页清理封面缓存时要同时清
+     * 内存与磁盘，拿不到同一个实例就清不掉。`filesDir/covers` 那层另算，由 [CoverCache] 管。
      */
+    override fun newImageLoader(): ImageLoader = imageLoader
+
     private val imageDiskCache: DiskCache by lazy {
         DiskCache.Builder()
-            .directory(application.cacheDir.resolve("image_cache"))
+            .directory(cacheDir.resolve("image_cache"))
             .maxSizeBytes(IMAGE_CACHE_BYTES)
             .build()
     }
 
     private val imageLoader: ImageLoader by lazy {
-        ImageLoader.Builder(application)
+        ImageLoader.Builder(this)
             .crossfade(220)
             // 以前这里开过 respectCacheHeaders(false)：图床爱回 no-store，尊重它就等于每次重下。
             // 但那会把请求退化成「只读缓存」，封面反而经常一张都不出来。
@@ -462,47 +397,17 @@ class AMMusicAppLike(
             .build()
     }
 
-    override fun onBaseContextAttached(base: Context) {
-        super.onBaseContextAttached(base)
-        current = this
-        // 必须早于任何业务类：Tinker 在这里装自己的 ClassLoader 并加载已生效的补丁。
-        // 结果回执换成 HotfixResultService —— 默认那个会在补丁成功后直接杀掉主进程。
-        TinkerInstaller.install(
-            this,
-            DefaultLoadReporter(application),
-            DefaultPatchReporter(application),
-            DefaultPatchListener(application),
-            com.am.music.data.update.HotfixResultService::class.java,
-            UpgradePatch(),
-        )
-    }
-
     override fun onCreate() {
         super.onCreate()
-        // Tinker 的补丁服务跑在 :patch 进程，那里不该把整个 App 容器（轮询、闹钟、播放器）再建一遍
-        if (!isMainProcess()) return
         // 崩溃落盘：装得越早越好，AppContainer 构造里出的问题也要能记下来
-        com.am.music.util.CrashLog.install(application)
-        // 全局图片加载器（原来靠 Application 实现 ImageLoaderFactory，壳类不能再实现）
-        Coil.setImageLoader(imageLoader)
+        com.am.music.util.CrashLog.install(this)
         // 提前触发一次，保证 container 建好时封面缓存已经就位
         imageLoader
-        container = AppContainer(application, imageLoader)
+        container = AppContainer(this, imageLoader)
     }
 
-    /** API 28+ 直接问系统；26/27 从进程列表里找自己。 */
-    private fun isMainProcess(): Boolean {
-        val ctx = application
-        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Application.getProcessName()
-        } else {
-            runCatching {
-                ctx.getSystemService(ActivityManager::class.java)
-                    ?.runningAppProcesses
-                    ?.firstOrNull { it.pid == Process.myPid() }
-                    ?.processName
-            }.getOrNull()
-        }
-        return name == null || name == ctx.packageName
+    private companion object {
+        /** 封面磁盘缓存上限：512 MB，按 LRU 淘汰。 */
+        const val IMAGE_CACHE_BYTES = 512L * 1024 * 1024
     }
 }

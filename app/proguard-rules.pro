@@ -15,12 +15,5 @@
     public static final android.os.Parcelable$Creator CREATOR;
 }
 
-# Tinker：壳 Application 通过类名字符串创建代理，R8 看不到这条引用。
-# 被改名或删掉 = release 包一启动就 ClassNotFoundException。
--keep class com.am.music.AMMusicApp { *; }
--keep class com.am.music.AMMusicAppLike { *; }
-# 补丁结果回执：由 :patch 进程按类名启动，清单里也引用了，别改名
--keep class com.am.music.data.update.HotfixResultService { *; }
-
 # 反射探测（de.robv.android.xposed.*）只 forName 外部类，目标不在包内，
 # 不需要 keep；Kotlin 元数据不需要保留（无 kotlin-reflect 使用）

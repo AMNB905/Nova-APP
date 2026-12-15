@@ -8,21 +8,6 @@ gradle :app:assembleRelease（R8 minify + shrinkResources 已开）
 客户端不内置任何第三方仓库地址或访问令牌。
 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
 
-本次改动（0.8.26）
-1) 接入 Tinker 的 dex 热修复：Application 换成壳（AMMusicApp）+ 代理（AMMusicAppLike），
-   壳只负责装载补丁，业务逻辑全在代理里；TINKER_ID 跟随 versionCode（manifestPlaceholders）。
-   只开 dex 补丁（TINKER_DEX_MASK），资源/so 不走热更新。
-2) 新增 HotfixManager：启动查 patch.json → 下载 → 校验（同域、大小、SHA-256、包名、
-   versionCode 必须等于基线、签名指纹必须是官方证书）→ 交给 Tinker，下次启动加载。
-   startupReport 用 Tinker 实际加载的版本号核对成败，失败最多重试 3 次；
-   有整包更新在等时不装补丁（补丁只对当前基线有效）。
-3) 补丁结果回执换成 HotfixResultService：Tinker 自带的 DefaultTinkerResultService
-   在补丁成功后直接 Process.killProcess，会把「立即重启 / 稍后」这个弹窗变成废纸，
-   这里只收掉 :patch 进程、清掉原始补丁文件，重启时机交给界面。
-4) 更新包与补丁共用 ApkVerifier 读包名 / versionCode / 签名指纹，去掉两套重复逻辑。
-5) 工具：tools/make_hotfix.ps1 用 Tinker 官方 CLI 生成补丁（两侧 versionCode、TINKER_ID
-   必须一致，补丁必须用同一把钥匙签），并直接打印 patch.json 片段。
-
 本次改动（0.8.25）
 1) 一起听里拖动排序「UI 变了、播放顺序不变」的根因修掉：播放器的播放列表只缓存当前附近几首，
    以前松手后只把列表里已有的几首重新排了序；被拖到「下一首」的那首若原本在缓存之外，

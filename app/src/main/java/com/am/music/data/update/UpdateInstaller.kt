@@ -2,6 +2,7 @@ package com.am.music.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -247,15 +248,31 @@ object UpdateInstaller {
      * 任何一项不对都把文件删掉，宁可不更新，也不让来路不明的包进安装器。
      */
     private fun verify(context: Context, file: File, info: UpdateInfo): String? {
-        val apk = ApkVerifier.inspect(context, file) ?: return "下载到的不是可安装的包"
-        if (apk.packageName != context.packageName) {
-            return "包名对不上（${apk.packageName}）"
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
         }
-        if (apk.versionCode <= BuildConfig.VERSION_CODE.toLong()) {
-            return "下载到的不是更新版本（${apk.versionCode}）"
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: return "下载到的不是可安装的包"
+        if (archive.packageName != context.packageName) {
+            return "包名对不上（${archive.packageName}）"
         }
-        if (apk.signerSha256 == null) return "安装包没有签名"
-        if (!apk.signerSha256.equals(BuildConfig.UPDATE_SIGN_SHA256, ignoreCase = true)) {
+        if (archive.longVersionCode <= BuildConfig.VERSION_CODE.toLong()) {
+            return "下载到的不是更新版本（${archive.longVersionCode}）"
+        }
+        val certs: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION")
+            archive.signatures?.map { it.toByteArray() } ?: emptyList()
+        }
+        if (certs.isEmpty()) return "安装包没有签名"
+        val digest = MessageDigest.getInstance("SHA-256").digest(certs[0])
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        if (!hex.equals(BuildConfig.UPDATE_SIGN_SHA256, ignoreCase = true)) {
             return "签名不是官方那份，已拦下"
         }
         return null
