@@ -96,26 +96,46 @@ fun FloatingTabBar(
             .fillMaxWidth()
             .height(64.dp),
     ) {
-        Box(
+        FloatingTabBarContent(
+            selectedIndex = selectedIndex,
+            onTabSelected = onTabSelected,
+            items = items,
+        )
+    }
+}
+
+/**
+ * 五格导航的内容本体（不含外面那层浮岛）。
+ *
+ * 抽出来是因为底部浮岛会「整条收成一个圆钮」：收拢过程中浮岛的宽度和形状是连续变的，
+ * 外壳得由外层按动画进度画；这里只负责五格 + 滑动光片本身。
+ */
+@Composable
+fun FloatingTabBarContent(
+    selectedIndex: Int,
+    onTabSelected: (Int) -> Unit,
+    items: List<FloatingTabSpec>,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(64.dp),
+    ) {
+        // 选中格背后那枚会滑动的光片：换 tab 时它从一格滑到另一格（弹簧，带一点过冲），
+        // 不再是「这边暗下去、那边亮起来」两个互不相干的局部变化
+        TabGlowIndicator(selectedIndex = selectedIndex, count = items.size)
+
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(64.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 选中格背后那枚会滑动的光片：换 tab 时它从一格滑到另一格（弹簧，带一点过冲），
-            // 不再是「这边暗下去、那边亮起来」两个互不相干的局部变化
-            TabGlowIndicator(selectedIndex = selectedIndex, count = items.size)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEachIndexed { index, item ->
-                    TabCell(onClick = { onTabSelected(index) }) {
-                        TabContent(item = item, selected = index == selectedIndex)
-                    }
+            items.forEachIndexed { index, item ->
+                TabCell(onClick = { onTabSelected(index) }) {
+                    TabContent(item = item, selected = index == selectedIndex)
                 }
             }
         }

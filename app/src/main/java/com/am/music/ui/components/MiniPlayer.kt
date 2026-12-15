@@ -2,6 +2,7 @@ package com.am.music.ui.components
 import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,7 +13,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -80,6 +83,12 @@ fun MiniPlayer(
     onOpenQueue: (() -> Unit)? = null,
     /** 在一起听时多一颗「加歌」按钮：不管人在哪个页面，点它就能给房间选歌。 */
     onAddToRoom: (() -> Unit)? = null,
+    /**
+     * 紧凑排版：底部收拢成「圆钮 + 播放器」一行时宽度少了一截，
+     * 这时把队列序号胶囊收起来、封面和留白也各让一点，给歌名留出能读的宽度。
+     * 队列入口没丢——整条照样能点进播放页。
+     */
+    compact: Boolean = false,
 ) {
     val song = state.currentSong ?: return
     val haptics = LocalHapticFeedback.current
@@ -247,7 +256,12 @@ fun MiniPlayer(
                     }
                     .pressFeedback(scale = 0.98f, haptic = true)
                     .clickable(onClick = onClick)
-                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(
+                        start = if (compact) 14.dp else 20.dp,
+                        end = if (compact) 6.dp else 8.dp,
+                        top = 8.dp,
+                        bottom = 8.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 封面和标题一起换：之前封面在这层 AnimatedContent 外面，
@@ -267,10 +281,10 @@ fun MiniPlayer(
                         AlbumArt(
                             uri = current.artworkUri,
                             songKey = current.key,
-                            size = 38.dp,
+                            size = if (compact) 34.dp else 38.dp,
                             shape = RoundedCornerShape(Radius.Control),
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = current.title,
@@ -292,44 +306,55 @@ fun MiniPlayer(
                 // 切歌时序号是「翻牌」而不是跳数字：旧数字往上滑走、新数字从下滑上来，
                 // 700 这种总数不变的地方就不动，眼睛只跟着变化的那一位
                 if (onOpenQueue != null && state.queue.isNotEmpty()) {
-                    val position = (state.currentIndex + 1).coerceAtLeast(1)
-                    Row(
-                        modifier = Modifier
-                            .pressFeedback(scale = 0.94f)
-                            .clickable(onClick = onOpenQueue)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // 收拢成一行时这一颗横向抽走：不是「刷地消失」，而是让出宽度给歌名
+                    AnimatedVisibility(
+                        visible = !compact,
+                        enter = expandHorizontally(
+                            animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
+                        ) + fadeIn(tween(Motion.FAST)),
+                        exit = shrinkHorizontally(
+                            animationSpec = tween(Motion.FAST, easing = Motion.EmphasizedAccel),
+                        ) + fadeOut(tween(Motion.MICRO)),
                     ) {
-                        AnimatedContent(
-                            targetState = position,
-                            transitionSpec = {
-                                if (targetState > initialState) {
-                                    (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
-                                        slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it }) togetherWith
-                                        (fadeOut(tween(Motion.FAST)) +
-                                            slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it })
-                                } else {
-                                    (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
-                                        slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { -it }) togetherWith
-                                        (fadeOut(tween(Motion.FAST)) +
-                                            slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it })
-                                }
-                            },
-                            label = "miniQueuePos",
-                        ) { pos ->
+                        val position = (state.currentIndex + 1).coerceAtLeast(1)
+                        Row(
+                            modifier = Modifier
+                                .pressFeedback(scale = 0.94f)
+                                .clickable(onClick = onOpenQueue)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AnimatedContent(
+                                targetState = position,
+                                transitionSpec = {
+                                    if (targetState > initialState) {
+                                        (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
+                                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it }) togetherWith
+                                            (fadeOut(tween(Motion.FAST)) +
+                                                slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it })
+                                    } else {
+                                        (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
+                                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { -it }) togetherWith
+                                            (fadeOut(tween(Motion.FAST)) +
+                                                slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it })
+                                    }
+                                },
+                                label = "miniQueuePos",
+                            ) { pos ->
+                                Text(
+                                    text = "$pos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                             Text(
-                                text = "$pos",
+                                text = "/${state.queue.size}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 maxLines = 1,
                             )
                         }
-                        Text(
-                            text = "/${state.queue.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
-                        )
                     }
                 }
                 // 在一起听时：不管人现在在哪个页面，这颗按钮都在，点开就能给房间挑歌

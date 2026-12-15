@@ -81,7 +81,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -92,7 +97,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.ui.listen.AddSongDialog
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlin.math.abs
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.animation.core.spring
@@ -109,6 +118,7 @@ import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
 import com.am.music.ui.components.FloatingIsland
+import com.am.music.ui.components.FloatingDock
 import com.am.music.ui.components.FloatingTabBar
 import com.am.music.ui.components.FloatingTabSpec
 import com.am.music.ui.components.UpdateDialog
@@ -137,6 +147,9 @@ private val MINI_PLAYER_HEIGHT = 62.dp
 
 /** 浮岛离屏幕底边的留白，以及小播放器与浮岛之间的缝。 */
 private val BOTTOM_GAP = 10.dp
+
+/** 停止滚动多久后把收拢的导航放回来。 */
+private const val DOCK_IDLE_RESTORE_MS = 1_500L
 
 /**
  * 底部浮岛（小播放器 + 导航胶囊）整块让位的页面。
@@ -373,6 +386,63 @@ fun AMMusicRoot(container: AppContainer) {
     // 浮岛收起后，页面内容要一直画到屏幕底边，但最后一行/最后一个按钮不能压在手势条上，
     // 留一条「系统手势条 + 一点点缝」的兜底，比直接归零安全。
     val collapsedBottomInset = navigationBarBottomPadding() + BOTTOM_GAP
+
+    // ------------------------------------------------------- 底部浮岛随滚动收拢
+    // 滚一下：五格栏缩成左端一颗圆钮，小播放器顺势落进它原来那一行；
+    // 停止滚动 1.5 秒：自己还原（collectLatest 每次滚动都打断上一次的倒计时）。
+    // 只在这一层接线：五个 tab 页各自的 LazyColumn / LazyGrid 会通过 nestedScroll 把滚动量递上来，
+    // 页面一行都不用改，也顺带覆盖了它们下面那些共用同一套浮岛的浏览页。
+    var dockCollapsed by remember { mutableStateOf(false) }
+    val dockScroll = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 32) }
+    LaunchedEffect(Unit) {
+        dockScroll.collectLatest {
+            dockCollapsed = true
+            delay(DOCK_IDLE_RESTORE_MS)
+            dockCollapsed = false
+        }
+    }
+    val dockDensity = LocalDensity.current
+    val dockScrollConnection = remember(dockDensity) {
+        object : NestedScrollConnection {
+            // 一丁点抖动不算滚动：累计到 6dp 才认，免得手指按住不动也把栏收起来
+            private var travelled = 0f
+            private val threshold = with(dockDensity) { 6.dp.toPx() }
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                val dy = consumed.y
+                if (dy != 0f) {
+                    travelled += abs(dy)
+                    if (travelled >= threshold) {
+                        travelled = 0f
+                        dockScroll.tryEmit(Unit)
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    // 换页就先把导航放回来：从二级页回来时不该还挂着上一次的收拢态
+    LaunchedEffect(currentRoute) { dockCollapsed = false }
+
+    val selectedTabIndex = when (currentRoute) {
+        Screen.Ranking.route -> 1
+        Screen.Local.route -> 2
+        Screen.Playlists.route -> 3
+        Screen.Settings.route -> 4
+        else -> 0
+    }
+    val tabItems = remember {
+        listOf(
+            FloatingTabSpec(Icons.Default.Radio, "在线"),
+            FloatingTabSpec(Icons.Default.Leaderboard, "榜单"),
+            FloatingTabSpec(Icons.Default.LibraryMusic, "本地"),
+            FloatingTabSpec(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),
+            FloatingTabSpec(Icons.Default.Tune, "设置"),
+        )
+    }
     // 一起听：房间在的时候，小播放器上会多一颗「加歌」，任何页面都能给房间挑歌
     val listenRoom by container.accountManager.listenRoom.collectAsStateWithLifecycle()
     var showRoomQuickAdd by remember { mutableStateOf(false) }
@@ -449,12 +519,20 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 },
             ) {
-                AppNavGraph(
-                    navController = navController,
-                    container = container,
-                    hasAudioPermission = hasAudioPermission,
-                    onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
-                )
+                // 这里挂一层嵌套滚动：页面自己的 LazyColumn / LazyGrid 滚了多少会递上来，
+                // 底部浮岛据此决定要不要收拢。只旁观、不消费，滚动照旧归列表自己。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(dockScrollConnection),
+                ) {
+                    AppNavGraph(
+                        navController = navController,
+                        container = container,
+                        hasAudioPermission = hasAudioPermission,
+                        onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
+                    )
+                }
             }
         }
 
@@ -470,98 +548,52 @@ fun AMMusicRoot(container: AppContainer) {
                 animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
             ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
         ) {
-            // 浮岛：不再是一条贴满屏宽的栏，而是离底边、左右留白的两颗胶囊（小播放器一颗、导航一颗）。
+            // 浮岛：不再是贴屏宽的栏，而是离底边、左右留白的两颗胶囊（小播放器一颗、导航一颗）。
             // 内容一直画到屏幕底边，从浮岛下面滚过去；底部该让多少由页面按 LocalBottomBarInset 自己留。
+            // 页面一滚，整块会收拢：五格栏缩成左端一颗圆钮、小播放器顺势落进它原来那一行（见 FloatingDock）。
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = navigationBarBottomPadding() + BOTTOM_GAP),
-            ) {
-                // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
-                // 进出都给一段收缩动画——它是临时状态，不该在浮岛上硬生生顶出一块空隙
-                AnimatedVisibility(
-                    visible = notice != null,
-                    enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                        expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(Motion.EXIT)),
-                    exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Bottom) +
-                        fadeOut(tween(Motion.FAST)),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = navigationBarBottomPadding() + BOTTOM_GAP),
                 ) {
-                    NoticeBar(text = lastNotice)
-                }
-                // 点歌到出声之间的空档：显式告诉用户在准备哪首，别让人以为点了没反应
-                AnimatedVisibility(
-                    visible = preparing != null,
-                    enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                        expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(Motion.EXIT)),
-                    exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Bottom) +
-                        fadeOut(tween(Motion.FAST)),
-                ) {
-                    PreparingBar(title = lastPreparing)
-                }
-                // 迷你播放器：第一次点歌时从下面顶上来，清空播放后缩回去。
-                // 以前是 if (hasMiniPlayer) 硬插一块，浮岛会「啪」地长高一截
-                AnimatedVisibility(
-                    visible = hasMiniPlayer,
-                    // 从底部弹性撑开：第一次点歌时整块浮岛会「弹一下」再稳住，
-                    // 比匀速 tween 更有实体感。
-                    enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 240f),
-                        expandFrom = Alignment.Bottom,
-                    ) + fadeIn(tween(Motion.SWAP)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
-                        shrinkTowards = Alignment.Bottom,
-                    ) + fadeOut(tween(Motion.LIST_EXIT)),
-                ) {
-                    Column {
-                        FloatingIsland(
-                            shape = RoundedCornerShape(Radius.Sheet),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            MiniPlayer(
-                                state = playbackState,
-                                onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                onNext = container.playbackManager::next,
-                                // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
-                                onPrevious = container.playbackManager::previous,
-                                onClick = { navController.navigate(Screen.Player.route) },
-                                // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
-                                onOpenQueue = {
-                                    CrashBreadcrumb.action("点播放条队列胶囊")
-                                    navController.navigate(Screen.Queue.route)
-                                },
-                                // 一起听中：小播放器上直接给房间加歌
-                                onAddToRoom = if (listenRoom != null) {
-                                    { showRoomQuickAdd = true }
-                                } else {
-                                    null
-                                },
-                                // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
-                                showDivider = false,
-                                progressTrackColor = Color.Transparent,
-                            )
-                        }
-                        Spacer(Modifier.height(BOTTOM_GAP))
+                    // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
+                    // 进出都给一段收缩动画——它是临时状态，不该在浮岛上硬生生顶出一块空隙
+                    AnimatedVisibility(
+                        visible = notice != null,
+                        enter = expandVertically(
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                            expandFrom = Alignment.Bottom,
+                        ) + fadeIn(tween(Motion.EXIT)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(Motion.EXIT),
+                            shrinkTowards = Alignment.Bottom,
+                        ) + fadeOut(tween(Motion.FAST)),
+                    ) {
+                        NoticeBar(text = lastNotice)
                     }
-                }
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    FloatingTabBar(
-                        selectedIndex = when (currentRoute) {
-                            Screen.Ranking.route -> 1
-                            Screen.Local.route -> 2
-                            Screen.Playlists.route -> 3
-                            Screen.Settings.route -> 4
-                            else -> 0
-                        },
+                    // 点歌到出声之间的空档：显式告诉用户在准备哪首，别让人以为点了没反应
+                    AnimatedVisibility(
+                        visible = preparing != null,
+                        enter = expandVertically(
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                            expandFrom = Alignment.Bottom,
+                        ) + fadeIn(tween(Motion.EXIT)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(Motion.EXIT),
+                            shrinkTowards = Alignment.Bottom,
+                        ) + fadeOut(tween(Motion.FAST)),
+                    ) {
+                        PreparingBar(title = lastPreparing)
+                    }
+                    FloatingDock(
+                        collapsed = dockCollapsed,
+                        selectedIndex = selectedTabIndex,
+                        items = tabItems,
                         onTabSelected = { index ->
+                            // 换 tab 一定是「要用导航」：先把它放回来，再切页
+                            dockCollapsed = false
                             val target = when (index) {
                                 1 -> Screen.Ranking
                                 2 -> Screen.Local
@@ -577,17 +609,43 @@ fun AMMusicRoot(container: AppContainer) {
                                 restoreState = true
                             }
                         },
-                        items = listOf(
-                            FloatingTabSpec(Icons.Default.Radio, "在线"),
-                            FloatingTabSpec(Icons.Default.Leaderboard, "榜单"),
-                            FloatingTabSpec(Icons.Default.LibraryMusic, "本地"),
-                            FloatingTabSpec(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),
-                            FloatingTabSpec(Icons.Default.Tune, "设置"),
-                        ),
+                        onExpand = { dockCollapsed = false },
+                        // 没歌时这一格整体淡走，浮岛高度自己收回一条导航，不会留空槽
+                        miniVisible = hasMiniPlayer,
+                        miniPlayer = { inner ->
+                            FloatingIsland(
+                                shape = RoundedCornerShape(Radius.Sheet),
+                                modifier = inner.fillMaxWidth(),
+                            ) {
+                                MiniPlayer(
+                                    state = playbackState,
+                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                    onNext = container.playbackManager::next,
+                                    // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
+                                    onPrevious = container.playbackManager::previous,
+                                    onClick = { navController.navigate(Screen.Player.route) },
+                                    // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
+                                    onOpenQueue = {
+                                        CrashBreadcrumb.action("点播放条队列胶囊")
+                                        navController.navigate(Screen.Queue.route)
+                                    },
+                                    // 一起听中：小播放器上直接给房间加歌
+                                    onAddToRoom = if (listenRoom != null) {
+                                        { showRoomQuickAdd = true }
+                                    } else {
+                                        null
+                                    },
+                                    // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
+                                    showDivider = false,
+                                    progressTrackColor = Color.Transparent,
+                                    // 收拢成一行后宽度少一截：换成紧凑排版（收起队列序号）
+                                    compact = dockCollapsed,
+                                )
+                            }
+                        },
                     )
                 }
             }
-        }
         }
     }
 
