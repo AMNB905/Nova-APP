@@ -8,6 +8,13 @@ gradle :app:assembleRelease（R8 minify + shrinkResources 已开）
 客户端不内置任何第三方仓库地址或访问令牌。
 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
 
+本次改动（0.8.27）
+1) 回滚 0.8.26 的 Tinker 热修复接入：壳 Application + ApplicationLike 代理、HotfixManager、
+   补丁结果服务、make_hotfix 工具、ApkVerifier 拆分一并撤掉，Application 恢复成普通的
+   Application（仍实现 ImageLoaderFactory），依赖里的 tinker-android-lib 也去掉。
+2) 功能与 0.8.25 完全一致。0.8.26 已从更新通道撤下，latest 指回这条线；
+   装过 0.8.26（239）的设备也能直接覆盖升级到本版。
+
 本次改动（0.8.25）
 1) 一起听里拖动排序「UI 变了、播放顺序不变」的根因修掉：播放器的播放列表只缓存当前附近几首，
    以前松手后只把列表里已有的几首重新排了序；被拖到「下一首」的那首若原本在缓存之外，
