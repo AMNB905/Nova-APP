@@ -152,7 +152,7 @@ fun UpdateDialog(
                     targetState = phase,
                     transitionSpec = {
                         (fadeIn(tween(Motion.SWAP, delayMillis = 30)) +
-                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it / 20 }) togetherWith
+                            slideInVertically(Motion.bouncy()) { it / 20 }) togetherWith
                             fadeOut(tween(Motion.FAST))
                     },
                     label = "updatePhase",

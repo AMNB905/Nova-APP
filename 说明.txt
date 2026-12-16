@@ -8,6 +8,25 @@ gradle :app:assembleRelease（R8 minify + shrinkResources 已开）
 客户端不内置任何第三方仓库地址或访问令牌。
 落装前三道闸：包名一致、versionCode 比当前大、签名证书 SHA-256 == 33a8be…。
 
+动效统一补弹簧（0.8.29）——把「到位就停」的缓动换成带一点过冲的弹簧，落位时轻轻回弹再坐正：
+1) 新增 Motion.bouncy()：阻尼 0.64 / 刚度 480（过冲约 7%），专给「形态变化」类动效用；
+   大画面元素用已有的 Motion.settle()（过冲约 2%），避免大面积晃动。
+2) 底部浮岛（0.8.28 那套）全部换成弹簧：收拢进度 t 用过冲弹簧，收拢时浮岛矮下去又被顶回一点、
+   小播放器多沉一点再被拉回、圆钮轻压一下、图标跟着鼓一下；展开时整块略长高一点再坐正。
+   过冲量做了钳制：纵向 -0.03～1.06，横向收紧到 -0.02～1.02（圆钮始终近圆、小播放器和圆钮之间
+   的缝最多从 8dp 张到约 15dp，且不会顶出左右留白）；「有没有歌」的存在感也换成弹簧。
+   MiniPlayer 的紧凑排版（封面 38↔34、间距 12↔10、左右留白）由硬切改成 animateDpAsState 弹簧；
+   队列序号胶囊的抽出/缩回、切歌位移、序号翻牌都换成弹簧；父层浮岛的进出与
+   NoticeBar / PreparingBar 的展开收起也一并换成弹簧。
+3) 全 App 的位移 / 缩放 / 展开收起类过渡统一换弹簧（透明度淡入淡出、颜色过渡、无限循环动画、
+   进度条与限时粒子效果保持 tween 不动）：AppNavGraph 页面切换与播放页升降、PhaseTransition、
+   DownloadDialog / UpdateDialog / SettingsScreen / FavoritesScreen / ListenRoomView /
+   LyricsCacheScreen / MessagesScreen / UserProfileScreen / RecognizeScreen / PlaylistsScreen /
+   PlayerScreen / PlayerTransportBar / PlayerLyricsStage / PlayerCoverStage / ArtistScreen 的
+   animateContentSize，以及 MotionIcons / IconAppear / 播放进度胶囊等图标缩放；
+   播放页封面入场、海报墙入场、空态与主页浮现、封面/高亮切换的 slide 也都改成弹簧；
+   整屏升降（播放页）用 Motion.travel() 只做弹性收尾不做过大过冲。
+
 本次改动（0.8.28）
 1) 底部浮岛随滚动收拢：页面一滚，五格导航条缩成左端一颗圆钮（圆钮里是当前所在 tab 的图标），
    小播放器顺势下沉、落进导航原来那一行，并向右让出圆钮的位置；整块浮岛同时矮下 72dp，

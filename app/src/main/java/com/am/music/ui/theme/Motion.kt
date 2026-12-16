@@ -70,6 +70,13 @@ object Motion {
 
     /** 屏幕整体切换：横向位移用弹簧收尾，比 tween 更「活」。 */
     fun <T> travel() = spring<T>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+
+    /**
+     * 带一点过冲的弹性（阻尼 0.64，收尾时会冲过目标约 7% 再弹回来）：
+     * 给「形态变化」类动画用——浮岛收拢成圆钮、胶囊让位、面板滑入这些。
+     * 比 pop() 稳、比 settle() 有手感。
+     */
+    fun <T> bouncy() = spring<T>(dampingRatio = 0.64f, stiffness = 480f)
 }
 
 /**

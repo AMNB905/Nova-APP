@@ -133,7 +133,7 @@ internal fun PlayerLyricsStage(
             targetState = songKey,
             transitionSpec = {
                 (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
-                    slideInVertically(tween(Motion.ENTER)) { it / 8 }) togetherWith
+                    slideInVertically(Motion.bouncy()) { it / 8 }) togetherWith
                     fadeOut(tween(Motion.LIST_EXIT))
             },
             modifier = Modifier.fillMaxSize(),

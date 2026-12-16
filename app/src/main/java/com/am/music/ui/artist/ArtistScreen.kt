@@ -165,7 +165,7 @@ fun ArtistScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .animateContentSize(
-                                                animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
+                                                animationSpec = Motion.settle(),
                                             )
                                             .clickable { briefExpanded = !briefExpanded },
                                     )

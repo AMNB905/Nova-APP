@@ -40,7 +40,7 @@ fun PhaseTransition(
         transitionSpec = {
             (
                 fadeIn(tween(Motion.SWAP, delayMillis = 26)) +
-                    slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 14 }
+                    slideInVertically(Motion.bouncy()) { it / 14 }
                 ) togetherWith
                 fadeOut(tween(Motion.EXIT - 50, easing = Motion.EmphasizedAccel)) using
                 SizeTransform(clip = false) { _, _ -> Motion.settle() }

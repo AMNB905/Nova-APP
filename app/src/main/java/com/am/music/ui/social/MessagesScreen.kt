@@ -1,7 +1,6 @@
 package com.am.music.ui.social
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -130,9 +129,9 @@ fun MessagesScreen(
         AnimatedVisibility(
             visible = message != null,
             enter = expandVertically(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
+                animationSpec = Motion.bouncy(), expandFrom = Alignment.Top,
             ) + fadeIn(tween(Motion.EXIT)),
-            exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Top) +
+            exit = shrinkVertically(animationSpec = Motion.bouncy(), shrinkTowards = Alignment.Top) +
                 fadeOut(tween(Motion.FAST)),
         ) {
             Text(

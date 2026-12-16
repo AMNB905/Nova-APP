@@ -142,7 +142,7 @@ fun RecognizeScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
-                    slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 }) togetherWith
+                    slideInVertically(Motion.bouncy()) { it / 12 }) togetherWith
                     fadeOut(tween(Motion.FAST, easing = Motion.EmphasizedAccel))
             },
             label = "recognizeStage",
@@ -494,7 +494,7 @@ private fun RecordButton(
                 AnimatedContent(
                     targetState = if (phase == RecognizePhase.RECORDING) elapsedSeconds else null,
                     transitionSpec = {
-                        (fadeIn(tween(Motion.FAST, delayMillis = 30)) + scaleIn(tween(Motion.EXIT), initialScale = 0.8f)) togetherWith
+                        (fadeIn(tween(Motion.FAST, delayMillis = 30)) + scaleIn(Motion.pop(), initialScale = 0.8f)) togetherWith
                             fadeOut(tween(Motion.MICRO))
                     },
                     label = "recordSeconds",

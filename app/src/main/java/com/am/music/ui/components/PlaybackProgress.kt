@@ -228,7 +228,7 @@ fun PlaybackProgress(
         AnimatedVisibility(
             visible = dragging,
             enter = fadeIn(tween(Motion.MICRO)) + scaleIn(Motion.pop(), initialScale = 0.8f),
-            exit = fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.92f),
+            exit = fadeOut(tween(Motion.MICRO)) + scaleOut(Motion.pop(), targetScale = 0.92f),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset {

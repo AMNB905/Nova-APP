@@ -6,10 +6,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -91,6 +91,27 @@ fun MiniPlayer(
     compact: Boolean = false,
 ) {
     val song = state.currentSong ?: return
+    // 紧凑排版与展开排版之间：封面、间距、左右留白都跟着弹簧走，不是「到点咔一下」变过去
+    val artSize by animateDpAsState(
+        targetValue = if (compact) 34.dp else 38.dp,
+        animationSpec = Motion.bouncy(),
+        label = "miniArtSize",
+    )
+    val artGap by animateDpAsState(
+        targetValue = if (compact) 10.dp else 12.dp,
+        animationSpec = Motion.bouncy(),
+        label = "miniArtGap",
+    )
+    val padStart by animateDpAsState(
+        targetValue = if (compact) 14.dp else 20.dp,
+        animationSpec = Motion.bouncy(),
+        label = "miniPadStart",
+    )
+    val padEnd by animateDpAsState(
+        targetValue = if (compact) 6.dp else 8.dp,
+        animationSpec = Motion.bouncy(),
+        label = "miniPadEnd",
+    )
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     // 横滑时整块内容跟着手指走，松手过 36dp 就换歌，否则弹回去
@@ -257,8 +278,8 @@ fun MiniPlayer(
                     .pressFeedback(scale = 0.98f, haptic = true)
                     .clickable(onClick = onClick)
                     .padding(
-                        start = if (compact) 14.dp else 20.dp,
-                        end = if (compact) 6.dp else 8.dp,
+                        start = padStart,
+                        end = padEnd,
                         top = 8.dp,
                         bottom = 8.dp,
                     ),
@@ -271,7 +292,7 @@ fun MiniPlayer(
                     transitionSpec = {
                         // 位移加厚一档（1/10 → 1/6），换歌在迷你条上也能看出来
                         (fadeIn(tween(Motion.SWAP, delayMillis = 50)) +
-                            slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 6 }) togetherWith
+                            slideInVertically(Motion.bouncy()) { it / 6 }) togetherWith
                             fadeOut(tween(Motion.LIST_EXIT))
                     },
                     modifier = Modifier.weight(1f),
@@ -281,10 +302,10 @@ fun MiniPlayer(
                         AlbumArt(
                             uri = current.artworkUri,
                             songKey = current.key,
-                            size = if (compact) 34.dp else 38.dp,
+                            size = artSize,
                             shape = RoundedCornerShape(Radius.Control),
                         )
-                        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+                        Spacer(Modifier.width(artGap))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = current.title,
@@ -306,14 +327,15 @@ fun MiniPlayer(
                 // 切歌时序号是「翻牌」而不是跳数字：旧数字往上滑走、新数字从下滑上来，
                 // 700 这种总数不变的地方就不动，眼睛只跟着变化的那一位
                 if (onOpenQueue != null && state.queue.isNotEmpty()) {
-                    // 收拢成一行时这一颗横向抽走：不是「刷地消失」，而是让出宽度给歌名
+                    // 收拢成一行时这一颗横向抽走：不是「刷地消失」，而是让出宽度给歌名。
+                    // 抽出 / 缩回都走带过冲的弹簧：抽走时先多让一点再回来，回位时先撑宽一点再坐正
                     AnimatedVisibility(
                         visible = !compact,
                         enter = expandHorizontally(
-                            animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
+                            animationSpec = Motion.bouncy(),
                         ) + fadeIn(tween(Motion.FAST)),
                         exit = shrinkHorizontally(
-                            animationSpec = tween(Motion.FAST, easing = Motion.EmphasizedAccel),
+                            animationSpec = Motion.bouncy(),
                         ) + fadeOut(tween(Motion.MICRO)),
                     ) {
                         val position = (state.currentIndex + 1).coerceAtLeast(1)
@@ -329,14 +351,14 @@ fun MiniPlayer(
                                 transitionSpec = {
                                     if (targetState > initialState) {
                                         (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
-                                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { it }) togetherWith
+                                            slideInVertically(Motion.bouncy()) { it }) togetherWith
                                             (fadeOut(tween(Motion.FAST)) +
-                                                slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it })
+                                                slideOutVertically(Motion.bouncy()) { -it })
                                     } else {
                                         (fadeIn(tween(Motion.FAST, delayMillis = 40)) +
-                                            slideInVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { -it }) togetherWith
+                                            slideInVertically(Motion.bouncy()) { -it }) togetherWith
                                             (fadeOut(tween(Motion.FAST)) +
-                                                slideOutVertically(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it })
+                                                slideOutVertically(Motion.bouncy()) { it })
                                     }
                                 },
                                 label = "miniQueuePos",
