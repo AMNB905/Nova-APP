@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.am.music.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,9 +34,10 @@ internal interface PlaybackHealthHost {
  * 从 [PlaybackManager] 拆出来的原因：这里只有「播放器现在到底好不好」的判断与补救，
  * 不参与正常的切歌 / 队列编辑；放在单独文件里，健康阈值和修复预算的推进一眼能看全。
  *
- * 播放修复（0.7.49 重构）：**每首歌一份预算，只往前走，不走回头路**。
- * 每首歌最多同源重取一次；再不行就 GIVE_UP，本次会话再也不自动动它，只提示一句。
- * 不再去别的音源找同款、不再弹窗问要不要换——用户明确要求移除自动换源。
+ * 播放修复（0.8.32 恢复自动换源，但收紧触发）：只有当前音源确实放不出来时才换源。
+ * 每首歌最多同源重取一次；仍不行（或原音源根本签不出地址）就去其他音源找
+ * **歌名 + 作者完全一致**的同款原地续播。换源后新音源重新计算修复预算，
+ * 已经失败过的音源由 [PlaybackResolver] 记住，绝不会来回换回坏源。
  */
 internal class PlaybackHealth(
     private val host: PlaybackHealthHost,
@@ -86,6 +88,8 @@ internal class PlaybackHealth(
         bufferJob?.cancel()
         resetRepair(songKey)
         resetHealthTracking()
+        // 真正换歌 / 重新点歌了：上一首的换源尝试记录不再适用
+        resolver.clearSourceAttempts()
     }
 
     /**
@@ -255,6 +259,10 @@ internal class PlaybackHealth(
                 repairStage = STAGE_RERESOLVED
                 repairJob = host.healthScope.launch { repairOnce(song, reason) }
             }
+            STAGE_RERESOLVED -> {
+                // 同源重取已经没救回来：到这一步才去别的音源找歌名 + 作者完全一致的同款
+                repairJob = host.healthScope.launch { switchSource(song, reason) }
+            }
             else -> {
                 repairStage = STAGE_GIVE_UP
                 host.healthToast(giveUpMessage(reason, lastErrorDetail))
@@ -287,13 +295,14 @@ internal class PlaybackHealth(
     /**
      * 同源重取：用新签的直链替换当前曲目，回到原来的位置。
      *
-     * 只做**一次**。失败不会自己再来一遍，下一步由 [requestRepair] 的预算决定。
+     * 只做**一次**。原音源签不出地址，或重取之后仍然播不出来，才进入 [switchSource]。
      */
     private suspend fun repairOnce(song: Song, reason: String) {
         val connected = host.healthController ?: return
         bufferJob?.cancel()
         // 修复本身要花时间：这段时间看门狗别再判死，否则就是自己打断自己
         healthMuteUntil = SystemClock.elapsedRealtime() + HEALTH_MUTE_AFTER_REPAIR_MS
+        val vIndex = host.healthIndex
 
         val position = connected.currentPosition.coerceAtLeast(0L)
         val wasPlaying = connected.playWhenReady
@@ -308,9 +317,7 @@ internal class PlaybackHealth(
         }
 
         if (repairResolver == null) {
-            // 没有网络层可用（比如纯本地场景）：没得修，直接收手
-            repairStage = STAGE_GIVE_UP
-            host.healthToast(giveUpMessage(reason, lastErrorDetail))
+            switchSource(song, reason)
             return
         }
 
@@ -327,11 +334,18 @@ internal class PlaybackHealth(
             )
         }
 
-        val url = runCatching { repairResolver(song) }.getOrNull()
+        val url = try {
+            repairResolver(song)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        // 等网络期间用户可能已经切歌：这首不再是当前曲目，这次修复直接作废
+        if (host.healthState.currentSong?.key != song.key || host.healthIndex != vIndex) return
         if (url.isNullOrBlank()) {
-            // 原音源签不出地址：到此为止，不再重试、不再找别的音源
-            repairStage = STAGE_GIVE_UP
-            host.healthToast(giveUpMessage(reason, lastErrorDetail))
+            // 原音源签不出地址：原音源确实放不出来，尝试去别的音源找完全一致的同款
+            switchSource(song, reason)
             return
         }
 
@@ -342,7 +356,6 @@ internal class PlaybackHealth(
             localPath = null,
             downloadedQuality = null,
         )
-        val vIndex = host.healthIndex
         val cIndex = host.healthControllerIndexOf(vIndex)
         if (cIndex >= 0) {
             host.healthReplaceWindowItem(cIndex, fresh)
@@ -360,6 +373,66 @@ internal class PlaybackHealth(
             runCatching { connected.play() }
             host.healthToast(if (song.cachedQuality != null) "已改联网播" else "已重连，继续播")
         }
+        host.healthSyncState()
+    }
+
+    /**
+     * 自动换源：**只在原音源确实无法播放时**调用。
+     *
+     * 去其他音源找歌名、作者完全一致的同款（由注入的查找器保证），找到后把当前曲目
+     * 原地换成新音源、从当前位置续播；找不到就照旧提示放弃。
+     * 等待搜索期间用户可能已经切歌或暂停，落地前会再确认一次当前曲目。
+     */
+    private suspend fun switchSource(song: Song, reason: String) {
+        if (song.platform == null || resolver.sourceFinder == null || !resolver.allowSourceSwitch()) {
+            repairStage = STAGE_GIVE_UP
+            host.healthToast(giveUpMessage(reason, lastErrorDetail))
+            return
+        }
+        val vIndex = host.healthIndex
+        host.healthToast("原音源放不出来，正在找其他音源…")
+        val candidate = try {
+            resolver.findExactOtherSource(song)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        // 搜索期间用户可能切了歌：当前已经不是这首就作废，别把新歌替换掉
+        if (host.healthState.currentSong?.key != song.key || host.healthIndex != vIndex) return
+        val connected = host.healthController ?: return
+        if (candidate == null || !candidate.isPlayable()) {
+            repairStage = STAGE_GIVE_UP
+            host.healthToast(giveUpMessage(reason, lastErrorDetail))
+            return
+        }
+
+        val position = connected.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = connected.playWhenReady
+        val cIndex = host.healthControllerIndexOf(vIndex)
+        if (cIndex < 0) {
+            repairStage = STAGE_GIVE_UP
+            host.healthToast(giveUpMessage(reason, lastErrorDetail))
+            return
+        }
+        host.healthReplaceWindowItem(cIndex, candidate)
+        runCatching { connected.replaceMediaItem(cIndex, candidate.toMediaItem(host.healthQualityValue())) }
+        runCatching { connected.seekTo(cIndex, position) }
+        if (host.healthSongAt(vIndex) != null) {
+            host.healthReplaceVirtualItem(vIndex, candidate)
+        }
+
+        // 新音源是一份刚签好的地址：预算从「已重取」开始，再失败就直接换下一个未试过的音源；
+        // 已失败的音源记在 resolver 里，不会换回原音源。播满 15 秒后预算照旧回满。
+        repairJob = null
+        repairKey = candidate.key
+        repairStage = STAGE_RERESOLVED
+        lastErrorDetail = null
+        resetHealthTracking()
+        healthMuteUntil = SystemClock.elapsedRealtime() + HEALTH_MUTE_AFTER_REPAIR_MS
+        runCatching { connected.prepare() }
+        if (wasPlaying) runCatching { connected.play() }
+        host.healthToast("原音源放不出来，已自动换到${candidate.platform?.label ?: "其他音源"}")
         host.healthSyncState()
     }
 
@@ -382,7 +455,7 @@ internal class PlaybackHealth(
         /** 刚重取 / 刚换源后的观察期：这段时间不做健康判定。 */
         const val HEALTH_MUTE_AFTER_REPAIR_MS = 8_000L
 
-        /** 修复预算的三级：没修过 → 重取过一次 → 给过换源提示（含用户拒绝），到此为止。 */
+        /** 修复预算的三级：没修过 → 重取过一次（下一步换源）→ 已放弃，到此为止。 */
         const val STAGE_NONE = 0
         const val STAGE_RERESOLVED = 1
         const val STAGE_GIVE_UP = 2

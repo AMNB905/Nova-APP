@@ -3,6 +3,7 @@ package com.am.music.playback
 import androidx.media3.session.MediaController
 import com.am.music.data.model.Song
 import com.am.music.ui.components.PlaybackPending
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -44,6 +45,12 @@ internal class PlaybackStarter(
      * 列表里的其它曲目可以没有地址，需要时再签——队列因此一开始就是完整的。
      */
     fun playContext(songs: List<Song>, index: Int, anchor: Song? = null) {
+        // 用户主动起播 / 切队列：换源尝试记录清零
+        resolver.clearSourceAttempts()
+        startContext(songs, index, anchor)
+    }
+
+    private fun startContext(songs: List<Song>, index: Int, anchor: Song? = null) {
         host.starterGate()?.let { PlaybackNotice.brief(it); return }
         if (songs.isEmpty()) return
         val safeIndex = index.coerceIn(0, songs.lastIndex)
@@ -75,12 +82,28 @@ internal class PlaybackStarter(
                 val resolved = resolver.resolveOne(song)
                 if (token != jumpToken) return@launch
                 if (resolved == null) {
-                    PlaybackNotice.brief(
-                        if (song.isOnline) "连不上服务器，检查下网络" else "没可播地址：离线只能放缓存/本地的歌"
-                    )
+                    // 原音源连地址都签不出来：同样算「原音源无法播放」，自动去别的音源找完全一致的同款
+                    PlaybackNotice.brief("原音源放不出来，正在找其他音源…")
+                    val alt = try {
+                        resolver.findExactOtherSource(song)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (token != jumpToken) return@launch
+                    if (alt != null && alt.isPlayable()) {
+                        PlaybackNotice.brief("原音源放不出来，已自动换到${alt.platform?.label ?: "其他音源"}")
+                        val switched = prepared.toMutableList().apply { set(anchorIndex, alt) }
+                        startContext(switched, anchorIndex, alt)
+                    } else {
+                        PlaybackNotice.brief(
+                            if (song.isOnline) "连不上服务器，检查下网络" else "没可播地址：离线只能放缓存/本地的歌"
+                        )
+                    }
                     return@launch
                 }
-                playContext(prepared, anchorIndex, resolved)
+                startContext(prepared, anchorIndex, resolved)
             }
             return
         }
@@ -165,11 +188,31 @@ internal class PlaybackStarter(
         host.starterScope.launch {
             val resolved = resolver.resolveOne(target)
             // 期间用户又按了别的：这一次作废，别把画面拽回去
-            if (token != jumpToken) {
+            if (token != jumpToken || queue.index != index) {
                 PlaybackPending.clearIf(target)
                 return@launch
             }
-            if (resolved == null) {
+            var chosen = resolved
+            if (chosen == null) {
+                // 原音源签不出地址 → 找其他音源上歌名、作者完全一致的同款
+                PlaybackNotice.brief("原音源放不出来，正在找其他音源…")
+                val alt = try {
+                    resolver.findExactOtherSource(target)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (token != jumpToken || queue.index != index) {
+                    PlaybackPending.clearIf(target)
+                    return@launch
+                }
+                if (alt != null && alt.isPlayable()) {
+                    chosen = alt
+                    PlaybackNotice.brief("原音源放不出来，已自动换到${alt.platform?.label ?: "其他音源"}")
+                }
+            }
+            if (chosen == null) {
                 queue.index = prevIndex
                 host.starterSyncState()
                 PlaybackPending.clearIf(target)
@@ -178,7 +221,11 @@ internal class PlaybackStarter(
                 )
                 return@launch
             }
-            rebuildWindow(index, resolved, play = true)
+            if (chosen.key != target.key && index in queue.virtual.indices) {
+                // 队列里这首换成可播的同款，后续队列、落盘和界面都按新音源走
+                queue.virtual = queue.virtual.toMutableList().apply { set(index, chosen) }
+            }
+            rebuildWindow(index, chosen, play = true)
             PlaybackPending.clearIf(target)
         }
     }

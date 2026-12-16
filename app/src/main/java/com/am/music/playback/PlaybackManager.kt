@@ -236,11 +236,23 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
      *
      * 只在「当前是 FLAC 直链、又放不出来」时用。QQ 的 FLAC 地址体积大（一首 30MB 起）、
      * 个别机器的解码/解封装对它不友好，这时候换成同源的 mp3 比继续在坏容器上重试有用得多。
-     * 不是换音源（用户明确拒绝自动换源），所以不给用户任何选择弹窗，静默降档。
      */
     var fallbackResolver: (suspend (Song) -> String?)?
         get() = resolver.fallbackResolver
         set(value) { resolver.fallbackResolver = value }
+
+    /**
+     * 自动换源的同款查找出口（0.8.32）：原音源确实放不出来时，去其他音源找
+     * 歌名 + 作者完全一致的同款。正常播放不会调用。
+     */
+    var sourceFinder: (suspend (Song, Set<com.am.music.data.model.OnlinePlatform>) -> Song?)?
+        get() = resolver.sourceFinder
+        set(value) { resolver.sourceFinder = value }
+
+    /** 是否允许自动换源（一起听普通成员等跟随场景由上层关掉）。 */
+    var allowSourceSwitch: () -> Boolean
+        get() = resolver.allowSourceSwitch
+        set(value) { resolver.allowSourceSwitch = value }
 
     /** 队列补料的解析出口：把一首「还没有地址」的候选曲解析成可入队的曲目。 */
     var queueResolver: (suspend (Song) -> Song?)?

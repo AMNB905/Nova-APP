@@ -2,99 +2,131 @@ package com.am.music.data.online
 
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongExactMatch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlin.math.abs
 
 /**
- * 「这首在别的音源也有」的兜底探测（0.7.45）。
+ * 「原音源放不出来时，别的音源有没有同一首」的兜底探测。
  *
- * 场景：歌单/队列里存的都是 QQ 音源，QQ 的直链断了（版权下架、接口抽风、会员到期），
- * 以前只能提示「这首放不了」，用户得自己跑去搜索再换一首加进队列。
+ * 触发时机只有一个：当前这首歌在原音源上确实无法播放（起播时解析不出地址，
+ * 或播放失败后同源重取仍未救回来）。正常切歌 / 预加载绝不会走到这里。
  *
- * 现在：按「歌名 + 主歌手」去其余三个音源搜，挑标题一模一样、歌手对得上的那一首，
- * 解析出能播的地址，交给播放器弹窗问用户要不要切过去（**不自动切**，
- * 因为不同平台的码率/版本可能不同，替用户决定容易挨骂）。
+ * 匹配口径（0.8.32 收紧）：**歌名和作者都要完全一致**（见 [SongExactMatch]），
+ * 不接受「同名不同歌手」「去掉版本后缀后相同」「歌手包含就算」这类近似匹配。
+ * 宁可找不到，也不替用户换成另一个版本。
  *
  * 几个刻意的取舍：
- * - 只搜前 [SEARCH_PLATFORMS] 个平台、每个平台只看前几条：这是播放失败时的补救，
- *   不能让用户为了听下一首等上十几秒；
- * - 结果按 songKey 缓存 [CACHE_TTL_MS]：一首歌连着失败两次不必再搜一遍；
- * - 匹配宁缺毋滥：标题必须全等（去掉括号里的 Live/伴奏等后缀后），
- *   歌手只要有一方包含另一方就算对上——避免把翻唱/同名不同曲塞给用户。
+ * - 只搜其余音源、每个平台只看前 [MAX_CANDIDATES_PER_PLATFORM] 条，控制等待时间；
+ * - 调用方可以传 [exclude]（已经试过并失败的平台），避免在原音源之间来回换；
+ * - 结果按 songKey 缓存 [CACHE_TTL_MS]：同一首连着失败两次不必重新搜一遍。
  */
-class SongFallbackFinder(private val repository: OnlineMusicRepository) {
+class SongFallbackFinder(
+    private val search: suspend (keyword: String, platform: OnlinePlatform) -> List<Song>,
+    private val resolve: suspend (Song) -> Song?,
+) {
+
+    constructor(repository: OnlineMusicRepository) : this(repository::search, repository::resolve)
 
     private companion object {
-        /** 什么时候按「同名但版本不同」算同一首：标题归一化后必须全等。 */
         const val CACHE_TTL_MS = 10 * 60 * 1000L
-        const val MAX_CANDIDATES_PER_PLATFORM = 8
+        const val MAX_CANDIDATES_PER_PLATFORM = 10
     }
 
-    private data class Hit(val candidate: Song, val at: Long)
+    private data class Hit(val candidate: Song?, val at: Long)
 
-    private val cache = HashMap<String, Hit?>()
+    private val cache = HashMap<String, Hit>()
 
-    /** 找到并解析好一首可播的同款；找不到返回 null。 */
-    suspend fun find(song: Song): Song? {
-        if (song.platform == null) return null
-        cache[song.key]?.let { hit ->
-            if (System.currentTimeMillis() - hit.at < CACHE_TTL_MS) return hit.candidate
+    /**
+     * 在其余音源里找歌名、作者完全一致且能解析出播放地址的同款；找不到返回 null。
+     * [exclude] 里的音源（通常包含原音源和本次播放已经失败过的音源）不会再被搜到。
+     */
+    suspend fun find(song: Song, exclude: Set<OnlinePlatform> = emptySet()): Song? {
+        val origin = song.platform ?: return null
+        if (song.title.isBlank() || song.artist.isBlank()) return null
+        val excluded = exclude + origin
+        val now = System.currentTimeMillis()
+
+        synchronized(cache) {
+            cache[song.key]?.let { hit ->
+                if (now - hit.at < CACHE_TTL_MS) {
+                    val cached = hit.candidate
+                    if (cached == null) return null
+                    if (cached.platform !in excluded) return cached
+                }
+            }
         }
-        val keyword = "${cleanTitle(song.title)} ${primaryArtist(song.artist)}".trim()
-        if (keyword.isBlank()) return null
 
+        val keyword = "${song.title} ${song.artist}".trim()
+        if (keyword.isBlank()) return null
         val platforms = OnlinePlatform.entries
-            .filter { it != song.platform }
-            .sortedBy { order(it, song.platform) }
+            .filter { it !in excluded }
+            .sortedBy { order(it) }
 
         val found = coroutineScope {
-            platforms.map { platform ->
-                async {
-                    val list = runCatching { repository.search(keyword, platform) }
-                        .getOrDefault(emptyList())
-                    bestMatch(song, list)?.let { runCatching { repository.resolve(it) }.getOrNull() }
+            val jobs = platforms.map { platform ->
+                async { searchPlatform(song, platform) }
+            }
+            try {
+                var result: Song? = null
+                // 按固定偏好顺序取结果：并行发起省时间，但优先级高的平台先落地就用它
+                for (job in jobs) {
+                    val hit = job.await()
+                    if (hit != null) {
+                        result = hit
+                        break
+                    }
                 }
-            }.awaitAll().firstOrNull { it != null }
+                result
+            } finally {
+                jobs.forEach { it.cancel() }
+            }
         }
-        cache[song.key] = found?.let { Hit(it, System.currentTimeMillis()) }
+        synchronized(cache) { cache[song.key] = Hit(found, System.currentTimeMillis()) }
         return found
     }
 
-    /** 优先顺序：网易 → 汽水 → 波点（QQ 是常见默认源，通常已经失败）。 */
-    private fun order(platform: OnlinePlatform, origin: OnlinePlatform?): Int = when {
-        platform == origin -> 99
-        platform == OnlinePlatform.NETEASE -> 0
-        platform == OnlinePlatform.QISHUI -> 1
-        platform == OnlinePlatform.BODIAN -> 2
-        else -> 3
+    /** 优先顺序：网易 → QQ → 汽水 → 波点。 */
+    private fun order(platform: OnlinePlatform): Int = when (platform) {
+        OnlinePlatform.NETEASE -> 0
+        OnlinePlatform.QQ -> 1
+        OnlinePlatform.QISHUI -> 2
+        OnlinePlatform.BODIAN -> 3
     }
 
-    private fun bestMatch(song: Song, candidates: List<Song>): Song? {
-        val targetTitle = cleanTitle(song.title)
-        val targetArtist = primaryArtist(song.artist)
-        return candidates
+    private suspend fun searchPlatform(song: Song, platform: OnlinePlatform): Song? {
+        val candidates = try {
+            search("${song.title} ${song.artist}".trim(), platform)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val exact = candidates.asSequence()
             .take(MAX_CANDIDATES_PER_PLATFORM)
-            .filter { cleanTitle(it.title) == targetTitle }
-            .filter { artistMatches(targetArtist, primaryArtist(it.artist)) }
-            .maxByOrNull { if (it.durationMs > 0 && song.durationMs > 0) -kotlin.math.abs(it.durationMs - song.durationMs) else 0L }
+            .filter { it.platform == platform && SongExactMatch.sameSong(song, it) }
+            .sortedBy { durationDistance(song, it) }
+            .toList()
+        for (candidate in exact) {
+            val resolved = try {
+                resolve(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (resolved != null) return resolved
+        }
+        return null
     }
 
-    private fun artistMatches(a: String, b: String): Boolean {
-        if (a.isBlank() || b.isBlank()) return true
-        return a.contains(b, ignoreCase = true) || b.contains(a, ignoreCase = true)
-    }
-
-    private fun primaryArtist(raw: String): String =
-        raw.split("/", "、", ",", "&", "feat.", "Feat.").firstOrNull()?.trim().orEmpty()
-
-    /** 去掉「(Live)」「【伴奏】」「- Remix」这类版本后缀与全部空白标点，只留主体歌名。 */
-    private fun cleanTitle(raw: String): String {
-        var text = raw
-        listOf(
-            Regex("[(（\\[【].*?[)）\\]】]"),
-            Regex("\\s-\\s.*$"),
-        ).forEach { text = text.replace(it, "") }
-        return text.replace(Regex("[\\s\\p{Punct}·、，。！？!?.,'\"“”‘’]"), "").lowercase()
-    }
+    /** 同歌名同作者偶尔有多个条目（不同专辑），时长相符的那条更可信。 */
+    private fun durationDistance(song: Song, candidate: Song): Long =
+        if (song.durationMs > 0L && candidate.durationMs > 0L) {
+            abs(song.durationMs - candidate.durationMs)
+        } else {
+            Long.MAX_VALUE / 2
+        }
 }

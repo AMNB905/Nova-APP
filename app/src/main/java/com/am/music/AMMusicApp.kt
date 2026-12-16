@@ -192,6 +192,24 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         playbackManager.fallbackResolver = { song ->
             onlineMusicRepository.freshStreamUrl(song, "320")
         }
+        // 0.8.32 自动换源：只在原音源确实播不出来时，去其他音源找歌名+作者完全一致的同款
+        val fallbackFinder = com.am.music.data.online.SongFallbackFinder(onlineMusicRepository)
+        playbackManager.sourceFinder = { song, excluded ->
+            fallbackFinder.find(song, excluded)
+        }
+        // 一起听房间里普通成员不自行换源（房间队列按原曲目 key 同步，成员单方面换源会被拉回原歌造成抖动）；
+        // 房主可以换源，播完这一段后把队列重新同步出去。
+        playbackManager.allowSourceSwitch = {
+            val room = accountManager.listenRoom.value
+            if (room == null) {
+                true
+            } else {
+                val controller = room.controllerUid.ifBlank { room.hostUid }
+                    .ifBlank { room.members.firstOrNull()?.id.orEmpty() }
+                val me = accountManager.session.value?.id.orEmpty()
+                controller.isNotBlank() && me == controller
+            }
+        }
 
         // 0.7.34 未登录禁止播放：所有起播/切歌/继续播都要过这道闸；
         // 登出时立刻暂停，不让声音在登出后继续。

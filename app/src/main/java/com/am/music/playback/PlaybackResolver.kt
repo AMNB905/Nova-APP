@@ -2,7 +2,10 @@ package com.am.music.playback
 
 import android.net.Uri
 import android.os.SystemClock
+import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongExactMatch
+import kotlinx.coroutines.CancellationException
 
 /** 这首歌现在就能播吗：有缓存/下载文件，或者已经带着可用地址。 */
 internal fun Song.isPlayable(): Boolean =
@@ -50,6 +53,57 @@ internal class PlaybackResolver {
      * 个别机器的解码/解封装对它不友好，这时候换成同源的 mp3 比继续在坏容器上重试有用得多。
      */
     var fallbackResolver: (suspend (Song) -> String?)? = null
+
+    /**
+     * 自动换源的同款查找出口（0.8.32）：原音源确实放不出来时，去其他音源找
+     * 歌名 + 作者完全一致、并且已经解析好播放地址的同款。
+     * 入参第二个是本次播放已经试过（失败过）的音源集合，避免来回换回坏源。
+     */
+    var sourceFinder: (suspend (Song, Set<OnlinePlatform>) -> Song?)? = null
+
+    /**
+     * 是否允许自动换源。一起听里的普通成员始终跟随房间曲目，本地换源会立刻被
+     * 同步引擎拉回去，所以由上层在这类场景关掉，避免反复搜索和跳动。
+     */
+    var allowSourceSwitch: () -> Boolean = { true }
+
+    /** 本次播放已经尝试过的音源；同一首歌内部换源会继续累计，换歌 / 重新点歌清零。 */
+    private var switchIdentity: String? = null
+    private val triedPlatforms = mutableSetOf<OnlinePlatform>()
+
+    /** 用户切歌 / 重新点了一首：换源链重新开始。 */
+    fun clearSourceAttempts() {
+        switchIdentity = null
+        triedPlatforms.clear()
+    }
+
+    /**
+     * 原音源失败后调用：找另一音源上歌名、作者完全一致的同款。
+     * 同一首歌连续换源时自动排除已经失败过的平台，不会在音源之间来回跳。
+     */
+    suspend fun findExactOtherSource(song: Song): Song? {
+        val platform = song.platform ?: return null
+        val finder = sourceFinder ?: return null
+        if (!allowSourceSwitch()) return null
+        val identity = SongExactMatch.identity(song)
+        if (identity != switchIdentity) {
+            switchIdentity = identity
+            triedPlatforms.clear()
+        }
+        triedPlatforms.add(platform)
+        val excluded = triedPlatforms.toSet()
+        val found = try {
+            finder(song, excluded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        // 双保险：匹配器只返回其他平台的同款，这里再挡一次「换回刚失败过的源」
+        val foundPlatform = found.platform ?: return null
+        if (foundPlatform == platform || foundPlatform in excluded) return null
+        return found
+    }
 
     /**
      * 签出来的直链按曲目缓存一小段时间：来回切、拖动排序、跳回去听同一首都不再重签。
