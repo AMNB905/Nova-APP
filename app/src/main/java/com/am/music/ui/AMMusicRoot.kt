@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -103,6 +104,7 @@ import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.animation.core.spring
 import com.am.music.AppContainer
 import com.am.music.BuildConfig
 import com.am.music.data.announce.AnnouncementFeed
@@ -536,15 +538,14 @@ fun AMMusicRoot(container: AppContainer) {
 
         AnimatedVisibility(
             visible = showBottomBars,
-            // 底部浮岛跟随页面进出：滑上来/滑下去，而不是突然出现。
-            // 进出都走带一点过冲的弹簧：浮上来时先多顶一点再落回，滑走时也带一点回弹感
+            // 底部浮岛跟随页面进出：滑上来/滑下去，而不是突然出现
             enter = slideInVertically(
-                animationSpec = Motion.bouncy(),
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
             ) { it } + fadeIn(tween(Motion.SWAP)),
             // 从上滑手势进播放页时，浮岛不能慢慢淡出去——它会飘在已经出现的播放页上面，
             // 一眼就看出「两页在打架」。这一种情况让它直接消失（封面飞行层已经盖在上面了）。
             exit = slideOutVertically(
-                animationSpec = Motion.bouncy(),
+                animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
             ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
         ) {
             // 浮岛：不再是贴屏宽的栏，而是离底边、左右留白的两颗胶囊（小播放器一颗、导航一颗）。
@@ -562,11 +563,11 @@ fun AMMusicRoot(container: AppContainer) {
                     AnimatedVisibility(
                         visible = notice != null,
                         enter = expandVertically(
-                            animationSpec = Motion.bouncy(),
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                             expandFrom = Alignment.Bottom,
                         ) + fadeIn(tween(Motion.EXIT)),
                         exit = shrinkVertically(
-                            animationSpec = Motion.bouncy(),
+                            animationSpec = tween(Motion.EXIT),
                             shrinkTowards = Alignment.Bottom,
                         ) + fadeOut(tween(Motion.FAST)),
                     ) {
@@ -576,11 +577,11 @@ fun AMMusicRoot(container: AppContainer) {
                     AnimatedVisibility(
                         visible = preparing != null,
                         enter = expandVertically(
-                            animationSpec = Motion.bouncy(),
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
                             expandFrom = Alignment.Bottom,
                         ) + fadeIn(tween(Motion.EXIT)),
                         exit = shrinkVertically(
-                            animationSpec = Motion.bouncy(),
+                            animationSpec = tween(Motion.EXIT),
                             shrinkTowards = Alignment.Bottom,
                         ) + fadeOut(tween(Motion.FAST)),
                     ) {

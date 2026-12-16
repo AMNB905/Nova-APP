@@ -86,7 +86,6 @@ import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -153,9 +152,7 @@ fun PlayerScreen(
     LaunchedEffect(Unit) {
         coverEntry.snapTo(0f)
         // 稍微等面板先抬起来一点，封面再跟着长，先后有层次但整体仍是一段动作
-        delay(50)
-        // 封面落位走带一点过冲的弹簧：长到原尺寸时会轻轻鼓一下再稳住
-        coverEntry.animateTo(1f, Motion.bouncy())
+        coverEntry.animateTo(1f, tween(Motion.SLOW, delayMillis = 50, easing = Motion.EmphasizedDecel))
     }
     // 退出时反过来缩回去，同时让路由把页面落下去：两段一起走，
     // 观感是封面缩回底部那颗小播放器、面板同时往下沉，而不是先停一下再翻页
@@ -165,7 +162,7 @@ fun PlayerScreen(
         if (!leaving) {
             leaving = true
             exitScope.launch {
-                coverEntry.animateTo(0f, Motion.settle())
+                coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
             }
             onBack()
             Unit
@@ -404,7 +401,7 @@ fun PlayerScreen(
                                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
                                 initialScale = 0.86f,
                             )) togetherWith (fadeOut(tween(Motion.EXIT)) +
-                            scaleOut(animationSpec = Motion.settle(), targetScale = 0.94f))
+                            scaleOut(animationSpec = tween(Motion.EXIT), targetScale = 0.94f))
                     },
                     label = "coverLyrics",
                 ) { lyricsMode ->
@@ -459,9 +456,9 @@ fun PlayerScreen(
             AnimatedVisibility(
                 visible = prepareState != null,
                 enter = fadeIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) +
-                    expandVertically(Motion.bouncy()),
+                    expandVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)),
                 exit = fadeOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)) +
-                    shrinkVertically(Motion.bouncy()),
+                    shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)),
             ) {
                 prepareState?.let { p ->
                     Row(
@@ -518,8 +515,8 @@ fun PlayerScreen(
         // 退出时再淡出去，和播放页其他进出是同一套手感
         AnimatedVisibility(
             visible = clearScreen && song != null,
-            enter = fadeIn(tween(Motion.SWAP)) + scaleIn(Motion.settle(), initialScale = 0.985f),
-            exit = fadeOut(tween(Motion.SWAP)) + scaleOut(Motion.settle(), targetScale = 0.985f),
+            enter = fadeIn(tween(Motion.SWAP)) + scaleIn(tween(Motion.SWAP), initialScale = 0.985f),
+            exit = fadeOut(tween(Motion.SWAP)) + scaleOut(tween(Motion.SWAP), targetScale = 0.985f),
         ) {
             val clearSong = song
             if (clearSong != null) {

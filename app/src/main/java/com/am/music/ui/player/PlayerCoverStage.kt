@@ -298,14 +298,14 @@ internal fun PlayerCoverStage(
                 transitionSpec = {
                     (fadeIn(tween(Motion.SWAP, delayMillis = 40)) +
                         slideInHorizontally(
-                            animationSpec = Motion.bouncy(),
+                            animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedDecel),
                         ) { full -> full / 2 * swapDir } +
                         scaleIn(Motion.settle(), initialScale = 0.92f)) togetherWith
                         (fadeOut(tween(Motion.EXIT)) +
                             slideOutHorizontally(
-                                animationSpec = Motion.bouncy(),
+                                animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedAccel),
                             ) { full -> -full / 3 * swapDir } +
-                            scaleOut(Motion.settle(), targetScale = 1.04f))
+                            scaleOut(tween(Motion.EXIT), targetScale = 1.04f))
                 },
                 label = "coverSwap",
             ) { current ->

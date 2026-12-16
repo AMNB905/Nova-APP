@@ -1,6 +1,8 @@
 package com.am.music.ui.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -64,48 +66,41 @@ fun FloatingDock(
     modifier: Modifier = Modifier,
 ) {
     // 收拢进度：0 = 两行，1 = 圆钮 + 播放器一行。
-    // 走带过冲的弹簧：收拢时 t 会短暂冲过 1（浮岛矮下去又被顶回一点，小播放器多沉一点再被拉回，图标轻弹一下）；
-    // 展开时 t 会短暂冲到负数（浮岛略长高一点、小播放器略高一点再坐正）。
-    // 过冲不能跑满：纵向钳在 -0.03～1.06，横向再收紧到 -0.02～1.02（见下面 ph），
-    // 这样圆钮始终近圆、小播放器跟圆钮的缝最多从 8dp 张到约 15dp，不会像断开。
+    // 收拢：走原来那根平顺弹簧（基本不过冲），干脆落位；
+    // 展开：走带一点过冲的弹簧——t 会短暂冲到负数，整条导航先撑宽一点（约 8dp）、
+    //       小播放器略高一点，再弹回原位。过冲钳在 -0.03 以内，正好落在左右 12dp 留白里不顶出屏幕。
     val tRaw by animateFloatAsState(
         targetValue = if (collapsed) 1f else 0f,
-        animationSpec = Motion.bouncy(),
+        animationSpec = if (collapsed) {
+            spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            Motion.bouncy()
+        },
         label = "dockCollapse",
     )
-    // 纵向量的过冲上限：收拢侧 1.06，展开侧 -0.03（浮岛略长高一点再坐正）
-    val t = tRaw.coerceIn(-0.03f, 1.06f)
-    // 平缓进度：圆角、五格淡出这类不能越界的量
-    val p = t.coerceIn(0f, 1f)
-    // 横向量的过冲上限更紧：收拢侧最多 1.02、展开侧最多 -0.02。
-    // 再大圆钮会被压成椭圆、播放器跟圆钮的缝会从 8dp 张开到快 30dp，看着像断开了一下。
-    val ph = t.coerceIn(-0.02f, 1.02f)
-    // 有没有歌同样是弹簧：第一次点歌时整块从底线弹上来，清空时弹走
-    val presentRaw by animateFloatAsState(
+    val t = tRaw.coerceIn(-0.03f, 1f)
+    // 有没有歌是另一件事：用一层「存在感」单独淡，别和收拢进度搅在一起，
+    // 否则第一次点歌时播放大条会从「收拢态的一行」硬顶出来。
+    val present by animateFloatAsState(
         targetValue = if (miniVisible) 1f else 0f,
-        animationSpec = Motion.bouncy(),
+        animationSpec = Motion.grow(),
         label = "dockMiniPresent",
     )
-    val present = presentRaw.coerceAtLeast(0f)
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val fullW = maxWidth
-        // 导航宽度：收拢侧允许一点点过冲——会短暂压窄再弹回正圆（上限由上面的 ph 钳住）
-        val navW = lerp(fullW, DOCK_ROUND, ph)
-        // 收拢后小播放器让出圆钮：左缘让到圆钮右边，右缘始终贴齐整行
-        val miniShift = (DOCK_ROUND + DOCK_SEAM) * ph
-        val miniW = (fullW - miniShift).coerceAtLeast(160.dp)
-        // 展开时小播放器坐在导航上面（74dp），收拢时落进导航那一行（离底 1dp）；
-        // 过冲时它会比落点再低一点 / 高一点，再被弹簧拉回去
+        val navW = lerp(fullW, DOCK_ROUND, t)
+        // 收拢后小播放器要让出圆钮：宽度减少「直径 + 缝」，位置右移同样的距离
+        val miniW = lerp(fullW, (fullW - DOCK_ROUND - DOCK_SEAM).coerceAtLeast(160.dp), t)
+        val miniShift = (DOCK_ROUND + DOCK_SEAM) * t
+        // 展开时它坐在导航上面（74dp），收拢时落进导航那一行（离底 1dp，居中于 64dp 的行）
         val miniBottom =
             (DOCK_ROUND + DOCK_ROW_GAP - (DOCK_ROUND + DOCK_ROW_GAP - 1.dp) * t) * present
         val dockH = DOCK_ROUND + (DOCK_ROW_GAP + DOCK_MINI_H) * (1f - t) * present
-        val cornerDp = (Radius.Sheet.value + (DOCK_ROUND.value / 2f - Radius.Sheet.value) * p).dp
+        val cornerDp = (Radius.Sheet.value + (DOCK_ROUND.value / 2f - Radius.Sheet.value) * t).dp
         // 五格在收拢的前半程就淡干净，别让人看见五个小格被挤成一条
-        val cellsAlpha = (1f - p * 2f).coerceIn(0f, 1f)
+        val cellsAlpha = (1f - t * 2f).coerceIn(0f, 1f)
         val iconAlpha = ((t - 0.45f) / 0.55f).coerceIn(0f, 1f)
-        // 圆钮落位那一下：跟着过冲量轻轻鼓一下，图标会弹一点再稳
-        val iconPop = (t - 1f).coerceAtLeast(0f)
         val currentIcon = items.getOrNull(selectedIndex)?.icon ?: items.firstOrNull()?.icon
 
         Box(
@@ -120,7 +115,7 @@ fun FloatingDock(
                     .offset(x = miniShift, y = -miniBottom)
                     .width(miniW)
                     .height(DOCK_MINI_H)
-                    .graphicsLayer { alpha = present.coerceIn(0f, 1f) },
+                    .graphicsLayer { alpha = present },
             ) {
                 miniPlayer(Modifier)
             }
@@ -142,7 +137,7 @@ fun FloatingDock(
                             .graphicsLayer {
                                 alpha = cellsAlpha
                                 // 淡出的同时缩一点：宽度在收，格子就不该再被横向压扁
-                                val s = 1f - 0.08f * p
+                                val s = 1f - 0.08f * t
                                 scaleX = s
                                 scaleY = s
                             },
@@ -157,8 +152,7 @@ fun FloatingDock(
                                 .size(23.dp)
                                 .graphicsLayer {
                                     alpha = iconAlpha
-                                    // 过冲那一下让图标轻轻鼓一下，再被弹簧拉回原大
-                                    val s = 0.78f + 0.22f * t + 0.9f * iconPop
+                                    val s = 0.78f + 0.22f * t
                                     scaleX = s
                                     scaleY = s
                                 },

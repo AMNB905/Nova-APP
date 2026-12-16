@@ -2,6 +2,7 @@ package com.am.music.ui.social
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -203,7 +204,7 @@ fun UserProfileScreen(
         val appear = remember(p.username) { Animatable(if (initialProfile != null) 1f else 0f) }
         LaunchedEffect(appear) {
             if (appear.value < 1f) {
-                appear.animateTo(1f, Motion.bouncy())
+                appear.animateTo(1f, tween(Motion.ENTER, easing = Motion.EmphasizedDecel))
             }
         }
 
@@ -358,9 +359,9 @@ fun UserProfileScreen(
             AnimatedVisibility(
                 visible = message != null,
                 enter = expandVertically(
-                    animationSpec = Motion.bouncy(), expandFrom = Alignment.Top,
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f), expandFrom = Alignment.Top,
                 ) + fadeIn(tween(Motion.EXIT)),
-                exit = shrinkVertically(animationSpec = Motion.bouncy(), shrinkTowards = Alignment.Top) +
+                exit = shrinkVertically(animationSpec = tween(Motion.EXIT), shrinkTowards = Alignment.Top) +
                     fadeOut(tween(Motion.FAST)),
             ) {
                 Spacer(Modifier.height(8.dp))

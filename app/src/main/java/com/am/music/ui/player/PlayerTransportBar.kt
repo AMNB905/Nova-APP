@@ -123,7 +123,7 @@ internal fun PlayerTransportBar(
                     transitionSpec = {
                         (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                             scaleIn(Motion.pop(), initialScale = 0.56f)) togetherWith
-                            (fadeOut(tween(Motion.MICRO)) + scaleOut(Motion.pop(), targetScale = 0.8f))
+                            (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.8f))
                     },
                     label = "playMode",
                 ) { mode ->
@@ -155,7 +155,7 @@ internal fun PlayerTransportBar(
                     transitionSpec = {
                         (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                             scaleIn(Motion.pop(), initialScale = 0.56f)) togetherWith
-                            (fadeOut(tween(Motion.MICRO)) + scaleOut(Motion.pop(), targetScale = 0.82f))
+                            (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.82f))
                     },
                     label = "playPause",
                 ) { playing ->
@@ -196,8 +196,8 @@ internal fun PlayerSongMeta(
         targetState = song,
         transitionSpec = {
             (fadeIn(tween(Motion.SWAP, delayMillis = 70)) +
-                slideInVertically(Motion.bouncy()) { it / 6 }) togetherWith
-                (fadeOut(tween(Motion.EXIT)) + slideOutVertically(Motion.bouncy()) { -it / 10 })
+                slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 6 }) togetherWith
+                (fadeOut(tween(Motion.EXIT)) + slideOutVertically(tween(Motion.EXIT)) { -it / 10 })
         },
         label = "songMeta",
         modifier = modifier,

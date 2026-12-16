@@ -43,7 +43,7 @@ fun AnimatedIcon(
         transitionSpec = {
             (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
                 scaleIn(Motion.pop(), initialScale = 0.55f)) togetherWith
-                (fadeOut(tween(Motion.MICRO)) + scaleOut(Motion.pop(), targetScale = 0.82f))
+                (fadeOut(tween(Motion.MICRO)) + scaleOut(tween(Motion.MICRO), targetScale = 0.82f))
         },
         label = "animatedIcon",
     ) { vec ->
@@ -94,7 +94,7 @@ fun IconAppear(
         visible = visible,
         modifier = modifier,
         enter = fadeIn(tween(Motion.FAST)) + scaleIn(Motion.pop(), initialScale = 0.6f),
-        exit = fadeOut(tween(Motion.FAST)) + scaleOut(Motion.pop(), targetScale = 0.8f),
+        exit = fadeOut(tween(Motion.FAST)) + scaleOut(tween(Motion.FAST), targetScale = 0.8f),
     ) {
         content()
     }

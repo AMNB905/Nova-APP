@@ -76,26 +76,25 @@ fun AppNavGraph(
         // 页面切换：横向位移给足（1/12 屏）+ 淡入，退场反向且走得更急。
         // 再叠一层极轻的缩放：新页从 97% 长到原位，旧页缩到 99% 退场，
         // 位移解决「从哪里来」，缩放解决「深度」——两页不再像并排贴着的两张纸。
-        // 位移和缩放都走带一点过冲的弹簧：新页滑到位时会轻轻回弹一下再坐正。
         enterTransition = {
             fadeIn(tween(Motion.SWAP)) +
-                slideInHorizontally(Motion.bouncy()) { it / 12 } +
-                scaleIn(Motion.bouncy(), initialScale = 0.97f)
+                slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 } +
+                scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
         },
         exitTransition = {
             fadeOut(tween(Motion.LIST_EXIT)) +
-                slideOutHorizontally(Motion.bouncy()) { -it / 16 } +
-                scaleOut(Motion.bouncy(), targetScale = 0.99f)
+                slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it / 16 } +
+                scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
         },
         popEnterTransition = {
             fadeIn(tween(Motion.SWAP)) +
-                slideInHorizontally(Motion.bouncy()) { -it / 12 } +
-                scaleIn(Motion.bouncy(), initialScale = 0.97f)
+                slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { -it / 12 } +
+                scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
         },
         popExitTransition = {
             fadeOut(tween(Motion.LIST_EXIT)) +
-                slideOutHorizontally(Motion.bouncy()) { it / 16 } +
-                scaleOut(Motion.bouncy(), targetScale = 0.99f)
+                slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { it / 16 } +
+                scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
         },
     ) {
         composable(Screen.Local.route) {
@@ -315,11 +314,11 @@ fun AppNavGraph(
             // 播放页从底部升起，退出时落回去。位移给到整屏，配强调减速曲线，
             // 像一块面板被抬起来，而不是淡出来一张图。
             enterTransition = {
-                slideInVertically(Motion.travel()) { it } +
+                slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it } +
                     fadeIn(tween(Motion.SWAP, delayMillis = 40))
             },
             popExitTransition = {
-                slideOutVertically(Motion.travel()) { it } +
+                slideOutVertically(tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel)) { it } +
                     fadeOut(tween(Motion.EXIT))
             },
         ) {

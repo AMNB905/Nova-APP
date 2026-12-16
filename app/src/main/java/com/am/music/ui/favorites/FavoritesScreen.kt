@@ -262,8 +262,8 @@ fun FavoritesScreen(
         // 回执条：压下展开、收起收拢，清空收藏后不会让列表「跳一下」
         AnimatedVisibility(
             visible = message != null,
-            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(Motion.bouncy()),
-            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(Motion.bouncy()),
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Text(
                 text = message.orEmpty(),

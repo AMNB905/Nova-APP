@@ -128,8 +128,8 @@ fun LyricsCacheScreen(
         // 回执条：压下展开、收起收拢，删完列表不会「跳一下」
         AnimatedVisibility(
             visible = message != null,
-            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(Motion.bouncy()),
-            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(Motion.bouncy()),
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Text(
                 text = message.orEmpty(),
@@ -182,8 +182,8 @@ fun LyricsCacheScreen(
         // 选中了才出现的删除条：一直摆着一条灰色「删除」反而像主操作
         AnimatedVisibility(
             visible = selected.isNotEmpty(),
-            enter = fadeIn(tween(Motion.FAST)) + expandVertically(Motion.bouncy()),
-            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(Motion.bouncy()),
+            enter = fadeIn(tween(Motion.FAST)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.LIST_EXIT, easing = Motion.EmphasizedAccel)),
         ) {
             Column {
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)

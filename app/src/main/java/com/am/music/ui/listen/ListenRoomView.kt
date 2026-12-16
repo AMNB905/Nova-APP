@@ -166,8 +166,8 @@ internal fun RoomView(
         // ── 正在播放大卡：大封面 + 状态 + 进度 + 控制条，一眼读全 ──
         AnimatedVisibility(
             visible = !queueExpanded,
-            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(Motion.bouncy()),
-            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(Motion.bouncy()),
+            enter = fadeIn(tween(Motion.EXIT)) + expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.FAST)) + shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)),
         ) {
         Column {
         val song = room.song

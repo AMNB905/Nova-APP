@@ -167,11 +167,11 @@ fun PlaylistsScreen(
         transitionSpec = {
             val inFrom = if (targetState) 1 else -1
             (fadeIn(tween(Motion.SWAP, delayMillis = 30)) +
-                slideInHorizontally(Motion.bouncy()) { full ->
+                slideInHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) { full ->
                     full / 6 * inFrom
                 }) togetherWith
                 (fadeOut(tween(Motion.FAST)) +
-                    scaleOut(Motion.bouncy(), targetScale = if (targetState) 0.94f else 1.06f))
+                    scaleOut(tween(Motion.FAST), targetScale = if (targetState) 0.94f else 1.06f))
         },
         label = "playlistViewMode",
         modifier = modifier.fillMaxSize(),

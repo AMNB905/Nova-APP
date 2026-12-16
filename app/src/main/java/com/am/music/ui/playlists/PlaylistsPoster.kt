@@ -102,7 +102,7 @@ internal fun posterEnter(index: Int): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay((index.coerceIn(0, 11) * 55).toLong())
-        progress.animateTo(1f, Motion.bouncy())
+        progress.animateTo(1f, tween(durationMillis = Motion.SLOW, easing = Motion.EmphasizedDecel))
     }
     return Modifier.graphicsLayer {
         // 在 layer 里读 progress.value：每帧只重画这一层，不会让整个网格重组

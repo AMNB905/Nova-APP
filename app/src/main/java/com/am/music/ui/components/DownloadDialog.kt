@@ -383,8 +383,8 @@ private fun QualityRow(
         // 进度线是「撑开」的：出现/收回都带高度动画，取消下载时不会把下面几行往上顶
         AnimatedVisibility(
             visible = running,
-            enter = expandVertically(Motion.bouncy()) + fadeIn(tween(Motion.EXIT)),
-            exit = shrinkVertically(Motion.bouncy()) + fadeOut(tween(Motion.FAST)),
+            enter = expandVertically(tween(Motion.SWAP, easing = Motion.EmphasizedDecel)) + fadeIn(tween(Motion.EXIT)),
+            exit = shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)) + fadeOut(tween(Motion.FAST)),
         ) {
             Column {
                 Spacer(Modifier.height(6.dp))

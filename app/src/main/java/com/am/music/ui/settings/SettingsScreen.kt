@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -458,9 +459,9 @@ internal fun SettingGroup(
     AnimatedVisibility(
         visible = expanded,
         enter = expandVertically(
-            animationSpec = Motion.bouncy(),
+            animationSpec = tween(Motion.EXIT, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
         ) + fadeIn(tween(Motion.FAST)),
-        exit = shrinkVertically(animationSpec = Motion.bouncy()) + fadeOut(tween(Motion.FAST)),
+        exit = shrinkVertically(animationSpec = tween(Motion.EXIT)) + fadeOut(tween(Motion.FAST)),
     ) {
         Column(
             modifier = Modifier.padding(bottom = 10.dp),
