@@ -55,7 +55,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.ListenRoom
@@ -103,12 +103,13 @@ internal fun RoomView(
     onOpenChat: () -> Unit,
     onOpenProfile: (String) -> Unit,
 ) {
-    val playback by container.playbackManager.state.collectAsState()
+    val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val aliases = rememberAliases(container)
     // 房主判定：本地登录账号就是房主时，亮出上一首/下一首切歌按钮
-    val isHost = container.accountManager.session.value?.id == room.hostUid
+    val isHost = session?.id == room.hostUid
     // 队列展开：收起正在播放大卡和成员区，把整屏高度让给队列
     // （原来卡＋成员＋按钮吃掉大半屏，队列只剩三四行，翻着很难受）
     var queueExpanded by remember { mutableStateOf(false) }

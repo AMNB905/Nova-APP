@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.account.ListenRoom
 import com.am.music.data.account.RoomChatMessage
@@ -79,7 +80,8 @@ fun RoomChatSheet(
     // 自己刚发、还没被服务端那份 room.chat 带回来的消息：先挂在这儿，界面上立刻可见
     var pending by remember { mutableStateOf<List<RoomChatMessage>>(emptyList()) }
     val listState = rememberLazyListState()
-    val myId = container.accountManager.session.value?.id.orEmpty()
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
+    val myId = session?.id.orEmpty()
     val messages: List<RoomChatMessage> = remember(room.chat, pending) {
         val landed = room.chat.map { it.uid to it.text }.toSet()
         room.chat + pending.filterNot { (it.uid to it.text) in landed }

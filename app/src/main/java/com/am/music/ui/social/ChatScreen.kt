@@ -90,6 +90,7 @@ fun ChatScreen(
 ) {
     val scope = rememberCoroutineScope()
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
     val aliases = rememberAliases(container)
 
     // 首帧快照：这个会话上次的最新一页直接铺上，网络回来再合并。
@@ -105,7 +106,7 @@ fun ChatScreen(
     var recallTarget by remember(username) { mutableStateOf<PrivateChatMessage?>(null) }
 
     val listState = rememberLazyListState()
-    val myId = container.accountManager.session.value?.id.orEmpty()
+    val myId = session?.id.orEmpty()
     // 键盘弹起时 ime 里已经含了导航栏那一段，再补一次导航栏就会空出一条，补两次就顶到屏幕顶
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)

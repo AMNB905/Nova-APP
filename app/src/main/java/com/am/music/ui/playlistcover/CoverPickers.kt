@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -100,10 +101,15 @@ fun MediaPickerDialog(
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) } // 0 图片 / 1 视频
     var granted by remember { mutableStateOf(hasMediaPermission(context)) }
+    // 每次授权回来 +1，让网格用新权限重新读一遍相册（「仅选中的照片」再选几张时尤其需要）
+    var permTick by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result -> granted = result.values.any { it } || hasMediaPermission(context) }
+    ) { result ->
+        granted = result.values.any { it } || hasMediaPermission(context)
+        permTick++
+    }
 
     LaunchedEffect(Unit) {
         if (!granted) permissionLauncher.launch(mediaPermissions())
@@ -142,6 +148,11 @@ fun MediaPickerDialog(
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("视频") })
                 }
 
+                // Android 14+ 选了「仅允许访问所选照片」：能看能选，但只列出用户挑过的那几张
+                val partialAccess = granted &&
+                    !hasFullMediaPermission(context) &&
+                    hasPartialMediaAccess(context)
+
                 when {
                     !granted -> Column(
                         modifier = Modifier
@@ -163,6 +174,9 @@ fun MediaPickerDialog(
 
                     else -> MediaGrid(
                         isVideo = tab == 1,
+                        refreshKey = permTick,
+                        partialAccess = partialAccess,
+                        onReselect = { permissionLauncher.launch(mediaPermissions()) },
                         onPick = { entry -> onPick(entry.uri, entry.isVideo) },
                     )
                 }
@@ -172,12 +186,18 @@ fun MediaPickerDialog(
 }
 
 @Composable
-private fun MediaGrid(isVideo: Boolean, onPick: (MediaEntry) -> Unit) {
+private fun MediaGrid(
+    isVideo: Boolean,
+    refreshKey: Int,
+    partialAccess: Boolean,
+    onReselect: () -> Unit,
+    onPick: (MediaEntry) -> Unit,
+) {
     val context = LocalContext.current
     // null = 还在查相册，emptyList = 真的一张都没有。
     // 原来初始值就是 emptyList，查库那几百毫秒会先亮一句「相册里没有图片」，
     // 图出来又「啪」地被替换掉——看着像读失败了两次。
-    val entries by produceState(initialValue = null as List<MediaEntry>?, isVideo) {
+    val entries by produceState(initialValue = null as List<MediaEntry>?, isVideo, refreshKey) {
         value = withContext(Dispatchers.IO) { queryMedia(context, isVideo) }
     }
 
@@ -210,6 +230,24 @@ private fun MediaGrid(isVideo: Boolean, onPick: (MediaEntry) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (partialAccess) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "现在只能看到你选过的照片和视频",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onReselect) { Text("选择更多") }
+                }
+            }
+        }
         items(entries!!, key = { it.uri.toString() }) { entry ->
             Box(
                 modifier = Modifier
@@ -445,18 +483,38 @@ private fun clampPan(
     return Offset(panX.coerceIn(-maxX, maxX), panY.coerceIn(-maxY, maxY))
 }
 
-private fun hasMediaPermission(context: Context): Boolean {
-    val perms = mediaPermissions()
+/** Android 14+ 的「仅允许访问所选照片」：能看到用户挑的那几张，要算已授权。 */
+private fun hasPartialMediaAccess(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
+        PackageManager.PERMISSION_GRANTED
+
+private fun hasFullMediaPermission(context: Context): Boolean {
+    val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+    } else {
+        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
     return perms.all {
         context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
 }
 
+private fun hasMediaPermission(context: Context): Boolean =
+    hasFullMediaPermission(context) || hasPartialMediaAccess(context)
+
 private fun mediaPermissions(): Array<String> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-    } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
 /** 只查最近 400 条；按添加时间倒序，和相册的观感一致。 */

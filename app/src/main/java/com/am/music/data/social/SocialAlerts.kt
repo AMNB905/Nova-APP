@@ -1,6 +1,8 @@
 package com.am.music.data.social
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -107,7 +109,7 @@ class SocialAlerts(private val context: Context) {
             .setOnlyAlertOnce(false)
             .setContentIntent(chatIntent(username))
         val id = chatId(username)
-        manager.notify(id, builder.build())
+        if (!post(id, builder.build())) return
         posted.add(id)
         vibrate()
     }
@@ -135,8 +137,9 @@ class SocialAlerts(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(friendsIntent())
-        manager.notify(friendId(request.fromUid), builder.build())
-        postedFriends.add(friendId(request.fromUid))
+        val id = friendId(request.fromUid)
+        if (!post(id, builder.build())) return
+        postedFriends.add(id)
         vibrate()
     }
 
@@ -273,6 +276,16 @@ class SocialAlerts(private val context: Context) {
             if (!vibrator.hasVibrator()) return
             vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 90), -1))
         }
+    }
+
+    /**
+     * 发通知的统一出口：canPost() 之后、真正 notify 之前权限可能被系统收回，
+     * 这时 notify 会抛 SecurityException，不能让后台轮询服务跟着一起崩。
+     */
+    @SuppressLint("MissingPermission")
+    private fun post(id: Int, notification: Notification): Boolean {
+        if (!canPost()) return false
+        return runCatching { manager.notify(id, notification) }.isSuccess
     }
 
     private fun chatId(username: String): Int = 10_000 + (username.lowercase().hashCode() and 0x3FFF)

@@ -1,9 +1,12 @@
 package com.am.music.ui.recognize
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.am.music.AppContainer
@@ -346,6 +349,12 @@ class RecognizeViewModel(private val container: AppContainer) : ViewModel() {
      * 防止忘记停把缓冲堆起来，不是「到点强制上传」。
      */
     private suspend fun record(): ByteArray? {
+        // 界面进页面时已经申请过权限，但可能中途被系统收回；没有权限就别去碰 AudioRecord
+        if (ContextCompat.checkSelfPermission(container.appContext, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
         val sampleRate = SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,

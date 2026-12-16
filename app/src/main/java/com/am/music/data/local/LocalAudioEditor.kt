@@ -202,6 +202,8 @@ class LocalAudioEditor(private val context: Context) {
 
     /** Android 10：删一次，把 `RecoverableSecurityException` 里的确认窗捞出来。 */
     private fun recoverSender(song: Song): IntentSender? {
+        // RecoverableSecurityException 是 Android 10 才有的类，低版本直接走不到这一步
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val uri = uriOf(song) ?: return null
         val error = runCatching { resolver.delete(uri, null, null) }.exceptionOrNull() ?: return null
         return (error as? android.app.RecoverableSecurityException)
@@ -211,6 +213,7 @@ class LocalAudioEditor(private val context: Context) {
     }
 
     private fun recoverUpdateSender(uri: Uri, values: ContentValues): IntentSender? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val error = runCatching { resolver.update(uri, values, null, null) }.exceptionOrNull() ?: return null
         return (error as? android.app.RecoverableSecurityException)
             ?.userAction

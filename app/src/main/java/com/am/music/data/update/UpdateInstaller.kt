@@ -260,8 +260,15 @@ object UpdateInstaller {
         if (archive.packageName != context.packageName) {
             return "包名对不上（${archive.packageName}）"
         }
-        if (archive.longVersionCode <= BuildConfig.VERSION_CODE.toLong()) {
-            return "下载到的不是更新版本（${archive.longVersionCode}）"
+        // longVersionCode 是 Android 9 才有的字段，8.0/8.1 上走旧的 versionCode，别让老机器在装更新前崩掉
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            archive.versionCode.toLong()
+        }
+        if (archiveCode <= BuildConfig.VERSION_CODE.toLong()) {
+            return "下载到的不是更新版本（$archiveCode）"
         }
         val certs: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archive.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
@@ -283,9 +290,7 @@ object UpdateInstaller {
         if (!file.exists() || file.length() < MIN_APK_BYTES) {
             return Install.Failed("安装包不在了，请重新下载")
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             return Install.NeedPermission
         }
         return try {
@@ -302,7 +307,6 @@ object UpdateInstaller {
 
     /** 跳到「允许安装未知应用」开关页。 */
     fun openInstallPermission(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             context.startActivity(
                 Intent(
