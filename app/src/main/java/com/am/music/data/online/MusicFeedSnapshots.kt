@@ -1,0 +1,59 @@
+package com.am.music.data.online
+
+import com.am.music.data.cache.FeedCache
+import org.json.JSONObject
+
+/**
+ * 首页型数据的统一取数口径：**每个进程启动只真正拉一次**。
+ *
+ * - 本次进程已成功拉过同一 key → 直接读盘，不发请求（切榜、来回进出都不再打接口）；
+ * - 首次访问（含冷启动）→ 发请求，成功后落盘；失败就退回旧快照，至少有内容可看；
+ * - [cached] 的 `forceRefresh` 只在用户点「刷新」时置 true。
+ */
+internal class MusicFeedSnapshots(
+    private val http: MusicHttp,
+    private val feedCache: FeedCache?,
+) {
+
+    suspend fun cached(
+        cacheKey: String,
+        forceRefresh: Boolean,
+        path: String,
+        params: Map<String, String>,
+    ): String? {
+        val cache = feedCache ?: return http.request(path, params)
+        if (!forceRefresh && cache.isFresh(cacheKey)) {
+            cache.read(cacheKey)?.let { return it }
+        }
+        val body = http.request(path, params)
+        if (body != null && body.isNotBlank() && isHealthy(body)) {
+            cache.write(cacheKey, body)
+            cache.markFresh(cacheKey)
+            return body
+        }
+        return cache.read(cacheKey) ?: body
+    }
+
+    /**
+     * 只缓存「真拿到数据」的响应。
+     *
+     * 上游失败也可能以 HTTP 200 + `{"code":502,...}` 的形式回来（`sy/qq_toplist.php` 就是这样兜底的），
+     * 这种空壳不能写进快照、更不能打 fresh 标记，否则整次启动都要对着一个空榜单。
+     */
+    fun isHealthy(body: String): Boolean = runCatching {
+        val json = JSONObject(body)
+        val code = if (json.has("code")) json.optInt("code", -1) else 0
+        code == 0 || code == 200
+    }.getOrDefault(false)
+
+    /** 快照一律先过一遍「是不是空壳 JSON」，坏快照不参与渲染。 */
+    fun snapshot(cacheKey: String): String? =
+        feedCache?.read(cacheKey)?.takeIf { isHealthy(it) }
+
+    /** 主动落盘（导入歌单这类「必须发请求」的路径在拿到数据后写回）。 */
+    fun write(cacheKey: String, body: String) {
+        val cache = feedCache ?: return
+        cache.write(cacheKey, body)
+        cache.markFresh(cacheKey)
+    }
+}

@@ -45,16 +45,43 @@ ui/theme/、ui/navigation/、util/ → 横切关注点
 - `ui/navigation/AppNavGraph.kt` — 全部路由与转场从根布局里独立出来；
   `ui/AMMusicRoot.kt` 只保留壳层（权限、系统栏、浮岛、启动弹窗、新手引导）。
 - `data/onboarding/` + `ui/onboarding/` — 新手引导按「数据（看过没）+ 展示（遮罩层）」两层分开。
+- `service/DynamicIslandService.kt` 原先 1420 行，拆成 `service/island/` 一组协作类：
+  - `IslandOverlayFactory` — 胶囊 / 展开卡 / 定位点的视图树
+  - `IslandBackdrop` — 图片 / 视频背景与 ExoPlayer 生命周期
+  - `IslandGeometry` — 锚点、窗口宽高、圆角换算
+  - `IslandWindowAnimator` — 展开 / 收起动画与窗口几何应用
+  - `IslandGestures` — 按压回弹、轻点、三键点击
+  - `IslandStatusRenderer` — 播放状态 → 视图（封面、进度、播放键、频谱）
+  - `IslandLocateController` — 定位模式窗口与拖动
+  - `IslandOverlay` / `IslandMetrics` / `IslandSpectrumAnimator` / `IslandLocateOverlay` — 视图引用、常量、频谱、定位点视图
+  - 服务本体只留生命周期、窗口挂载与 200ms 轮询（553 行）。
+- `data/online/MusicApi.kt` 原先 999 行，拆成：
+  - `MusicHttp` — 签名头、401 重签、单飞、超时
+  - `MusicFeedSnapshots` — 首页型数据的进程内 + 磁盘快照口径
+  - `MusicCatalogClient` — 搜索 / 取流 / 歌词 / 音质探测 / 相似 / 百科 / 识曲 / 视频解析 / 健康检查
+  - `MusicDiscoveryClient` — 热词 / 推荐歌单 / 榜单 / 推荐流 / 每日推荐
+  - `MusicPlaylistClient` — 歌单全量、快照与导入
+  - `MusicPaths` — 路径短 ID 解析（给同包客户端共用）
+  - `MusicApi` 只做门面转发（200 行），公开方法与默认参数不变
+- `playback/PlaybackManager.kt` 原先 1707 行，拆成 `playback/` 一组协作类：
+  - `PlaybackQueue` — virtual + window 两个坐标系与纯坐标换算
+  - `PlaybackResolver` — 直链解析、LRU 缓存、并发去重与失败冷却
+  - `QueueFiller` — 窗口补料（前向 / 后向 / 缺位）
+  - `PlaybackQueueEditor` — 删除 / 拖动排序 / 外部整队 / 插队 / 批量续载
+  - `PlaybackModes` — 播放模式与倍速
+  - `PlaybackHealth` — 缓冲看门狗、健康判定与修复预算
+  - `PlaybackFader` — 暂停淡出 / 恢复淡入
+  - `PlaybackStarter` — 起播 / 切歌 / 重建窗口 / 封面刷新
+  - `PlaybackStateSync` — 状态快照、实测时长回填、位置轮询与落盘
+  - `PlaybackSessionRestore` — 启动恢复上次的歌、队列与位置
+  - `PlaybackContinuation` — 播完推进与下载文件被删后的改道规则
+  - 管理器本体只留装配、对外门面与播放器回调（470 行），对外 API 不变。
 
 待拆清单（按收益排序）：
 
-1. `service/DynamicIslandService.kt`（约 1360 行）
-   目标拆法：`IslandOverlayViewFactory`（视图树构建）、`IslandBackdrop`（图片/视频背景，含 ExoPlayer 生命周期）、
-   `IslandGeometry`（定位、宽高、圆角换算）、`DynamicIslandService` 只留生命周期与状态同步。
-2. `playback/PlaybackManager.kt`（约 890 行）
-   目标拆法：`PlaybackQueue`（virtual + window 两个坐标系）、`QueueFiller`（补料与直链缓存）、
-   `PlaybackPersistence`（落盘与恢复）。状态机本身保留在 manager。
-3. `ui/settings/SettingsScreen.kt`（约 790 行）
+1. `data/online/OnlineMusicRepository.kt`（875 行）
+   目标拆法：按「首页发现 / 搜索 / 歌单 / 艺人」拆成组合式委托，Repository 只留组装与状态暴露。
+2. `ui/settings/SettingsScreen.kt`（587 行）
    目标拆法：按已存在的四组（播放 / 外观 / 存储 / 关于）各拆一个 `SettingsGroup` 文件，
    Screen 只负责拼装与滚动。
 

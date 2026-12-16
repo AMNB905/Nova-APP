@@ -1,0 +1,407 @@
+package com.am.music.data.online
+
+import com.am.music.data.cover.CoverUrls
+import com.am.music.data.model.ClipParse
+import com.am.music.data.model.OnlinePlatform
+import com.am.music.data.model.Song
+import com.am.music.data.model.SongFacts
+import com.am.music.data.model.SongSource
+import com.am.music.data.model.VideoClip
+import com.am.music.playback.QishuiStreams
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 围绕单首歌的端点：搜索、取流、歌词、音质探测、相似歌曲、百科、识曲、视频解析、健康检查。
+ *
+ * 只负责「要哪些参数、回来怎么解析」，请求发送与快照口径在 [MusicHttp] / [MusicFeedSnapshots]。
+ */
+internal class MusicCatalogClient(
+    private val http: MusicHttp,
+    private val snapshots: MusicFeedSnapshots,
+) {
+
+    /** songmid → 数字 songid 的进程内缓存：一首歌查一次就够，切歌来回不该重复打接口。 */
+    private val qqSongIds = ConcurrentHashMap<String, String>()
+
+    suspend fun search(keyword: String, platform: OnlinePlatform): List<Song> =
+        withContext(Dispatchers.IO) {
+            val body = when (platform) {
+                OnlinePlatform.QQ -> http.request(apiPath("p01"), mapOf("q" to keyword, "n" to "30"))
+                OnlinePlatform.NETEASE -> http.request(apiPath("p02"), mapOf("q" to keyword))
+                // 汽水后端返回的条目与 parseSong 的通用字段一一对应，直接复用解析
+                OnlinePlatform.QISHUI -> http.request(apiPath("p26"), mapOf("q" to keyword, "n" to "30"))
+                // 波点：data 直接是条目数组（id/name/artist/album/cover/durationSec）
+                //
+                // 参数名踩过一次坑：Go 版后端（internal/source/bd）认 keyword/size，
+                // 老 Node 服务（am-bodian）认 q/n；只发老参数会被 Go 判成
+                // 400「缺少 keyword」，data 为空 → 搜索结果里永远没有波点。
+                // 所以先按新契约发，返回空/异常再按老参数补一次，两头都能活。
+                OnlinePlatform.BODIAN -> {
+                    val fresh = http.request(apiPath("p32"), mapOf("keyword" to keyword, "size" to "30"))
+                    if (bodianSearchEmpty(fresh)) {
+                        http.request(apiPath("p32"), mapOf("q" to keyword, "n" to "30")) ?: fresh
+                    } else {
+                        fresh
+                    }
+                }
+            } ?: return@withContext emptyList()
+            runCatching {
+                val json = JSONObject(body)
+                val array = json.optJSONArray("data") ?: JSONArray()
+                (0 until array.length()).mapNotNull { index ->
+                    parseSong(array.optJSONObject(index), platform)
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    suspend fun streamUrl(song: Song, quality: String = "auto"): String? =
+        withContext(Dispatchers.IO) {
+            val platform = song.platform ?: return@withContext null
+            val body = when (platform) {
+                OnlinePlatform.QQ -> http.request(
+                    apiPath("p03"),
+                    mapOf("mid" to song.id, "quality" to quality),
+                )
+
+                OnlinePlatform.NETEASE -> http.request(
+                    apiPath("p04"),
+                    mapOf("id" to song.id, "quality" to quality),
+                )
+
+                // 汽水取流地址由服务端生成并签名（时效 HMAC 拼在 URL 里），App 与 QQ/网易一样只拿 data.url
+                OnlinePlatform.QISHUI ->
+                    http.request(apiPath("p30"), mapOf("id" to song.id, "quality" to quality))
+                        ?: http.request(apiPath("p27"), mapOf("id" to song.id, "quality" to quality))
+
+                // 波点直链：CDN 签名短期有效，与 QQ/网易一样拿到 data.url 即播；
+                // data.ok=false 是上游取链失败（HTTP 仍是 200），按取不到流处理
+                OnlinePlatform.BODIAN -> {
+                    val (format, br) = if (quality == "flac") "ff" to "2000kflac" else "mp3" to "320kmp3"
+                    http.request(apiPath("p33"), mapOf("musicId" to song.id, "format" to format, "br" to br))
+                }
+            } ?: return@withContext null
+            runCatching {
+                val data = JSONObject(body).optJSONObject("data")
+                // 波点取链失败（上游码 20018/20012 等）：ok=false，url 为空串，直接按无流处理
+                if (platform == OnlinePlatform.BODIAN && data != null && !data.optBoolean("ok", true)) {
+                    return@runCatching null
+                }
+                val url = httpUrl(data?.optString("url").orEmpty()) ?: return@runCatching null
+                if (platform == OnlinePlatform.QISHUI && !url.contains("/qs/api/stream")) {
+                    // streaminfo 返回的是加密 CDN 直链：登记密钥，播放/下载由 Qishui 解密链路处理
+                    data?.optString("key")?.takeIf { it.length == 32 }?.let {
+                        QishuiStreams.register(url, it)
+                    }
+                }
+                url
+            }.getOrNull()
+        }
+
+    /**
+     * 跨音源真实音质探测：一次拿到这首歌每一档的实测码率 / 体积 / 是否只有试听。
+     *
+     * 路径没进加密路径表（那张表按 id 索引，加一条要重刷整块密文），
+     * 这里直接用字面量——它本来也不是需要隐藏的敏感接口。
+     */
+    suspend fun probeQuality(song: Song): QualityReport? = withContext(Dispatchers.IO) {
+        val source = when (song.platform) {
+            OnlinePlatform.QQ -> "qq"
+            OnlinePlatform.NETEASE -> "wy"
+            OnlinePlatform.BODIAN -> "bd"
+            OnlinePlatform.QISHUI -> "qs"
+            else -> return@withContext null
+        }
+        val body = http.request("/api/quality/probe", mapOf("source" to source, "id" to song.id))
+            ?: return@withContext null
+        MusicParsing.qualityReport(body)
+    }
+
+    suspend fun lyrics(song: Song): String? = withContext(Dispatchers.IO) {
+        val platform = song.platform ?: return@withContext null
+        val raw = when (platform) {
+            OnlinePlatform.QQ -> http.request(apiPath("p05"), mapOf("mid" to song.id))
+                ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+            OnlinePlatform.NETEASE -> {
+                // 逐字优先：/wy/api/lyric/full 带回 yrc，转成逐字 LRC 后歌词页就能扫词；
+                // 这条路径不存在（旧后端 404）或没有 yrc 时，退回 /wy/api/lyric 的整句歌词。
+                val full = http.request(apiPath("p37"), mapOf("id" to song.id, "word" to "1"))
+                    ?.let { MusicParsing.neteaseLyricFull(it) }
+                full ?: http.request(apiPath("p06"), mapOf("id" to song.id))
+                    ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+            }
+            // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成了逐字 LRC，data 是对象取 content
+            OnlinePlatform.QISHUI -> http.request(apiPath("p29"), mapOf("id" to song.id))
+                ?.let { runCatching { JSONObject(it).optJSONObject("data")?.optString("content").orEmpty() }.getOrNull() }
+            // 波点：404 = 歌词不存在（正常业务分支），data.lrc 是已转换好的标准 LRC
+            OnlinePlatform.BODIAN -> {
+                val body = http.request(
+                    apiPath("p34"),
+                    mapOf("musicId" to song.id, "name" to song.title, "artist" to song.artist),
+                ) ?: return@withContext null
+                runCatching { JSONObject(body).optJSONObject("data")?.optString("lrc").orEmpty() }.getOrNull()
+            }
+        } ?: return@withContext null
+        runCatching {
+            normalizeLrc(raw)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 相似歌曲（新接口 `apps/netease` / `apps/qqmusic`，都是匿名可用）。
+     *
+     * 网易云直接按歌曲 id 查；QQ 那个要的是**数字 songid**（不是 songmid），
+     * 只有从榜单 / 每日推荐 / 歌单里顺手带上了 [Song.sourceId] 的曲目才查得到，
+     * 查不到返回空列表，界面据此不显示入口。
+     */
+    suspend fun similarSongs(song: Song, forceRefresh: Boolean = false): List<Song> =
+        withContext(Dispatchers.IO) {
+            val platform = song.platform ?: return@withContext emptyList()
+            val body = when (platform) {
+                OnlinePlatform.NETEASE -> {
+                    // 首选自家后端的 /wy/api/similar（数据来自 netease-api：带封面、
+                    // 时长与最高档音质）。后端没配或服务不可达时回 503，此时回落
+                    // 旧的 apps/netease 接口，相似歌曲不会因为新链路没部署就消失。
+                    val fresh = snapshots.cached(
+                        cacheKey = "similar-wy2-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p36"),
+                        params = mapOf("id" to song.id, "limit" to "20"),
+                    )
+                    if (similarBodyHasSongs(fresh)) {
+                        fresh
+                    } else {
+                        snapshots.cached(
+                            cacheKey = "similar-wy-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = apiPath("p14"),
+                            params = mapOf("act" to "similarsong", "id" to song.id),
+                        )
+                    }
+                }
+
+                OnlinePlatform.QQ -> {
+                    // 相似只认数字 songid：歌单/搜索里的曲目不一定带 sourceId，
+                    // 缺的时候先用 /qq/api/song?mid= 补一次（结果缓存在内存里）。
+                    val numeric = qqNumericId(song) ?: return@withContext emptyList()
+                    // 新接口 /qq/api/similar 回的是搜索同款歌曲对象
+                    // （songmid 当 id、封面 1500×1500）。拿不到再回旧 PHP 那条。
+                    val fresh = snapshots.cached(
+                        cacheKey = "similar-qq2-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p39"),
+                        params = mapOf("songid" to numeric),
+                    )
+                    val parsed = fresh?.let { MusicParsing.qqSimilar(it) }.orEmpty()
+                    if (parsed.isNotEmpty()) {
+                        fresh
+                    } else {
+                        snapshots.cached(
+                            cacheKey = "similar-qq-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = apiPath("p15"),
+                            params = mapOf("act" to "similarsong", "id" to numeric, "num" to "20"),
+                        )
+                    }
+                }
+
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+            } ?: return@withContext emptyList()
+
+            runCatching {
+                val json = JSONObject(body)
+                // 新接口（/qq/api/similar）的 data 直接就是歌曲对象数组，
+                // 旧接口和网易那条才是 {data:{songs:[...]}}，两种都认。
+                val direct = json.optJSONArray("data")
+                if (direct != null) {
+                    (0 until direct.length()).mapNotNull { index ->
+                        MusicParsing.song(direct.optJSONObject(index), platform)
+                    }
+                } else {
+                    val array = json.optJSONObject("data")?.optJSONArray("songs") ?: JSONArray()
+                    (0 until array.length()).mapNotNull { index ->
+                        parseSimilarSong(array.optJSONObject(index), platform)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    /**
+     * 歌曲资料（百科）。QQ 用 songmid，网易用数字 id，两边都能匿名取到。
+     *
+     * 只抽取「一眼能读完」的字段：曲风 / 语种 / 发行时间 / 公司 / 主要制作，加一段简介。
+     * 返回值可能为空（老歌、冷门曲目上游没有百科），界面按「暂无资料」处理。
+     */
+    suspend fun songFacts(song: Song, forceRefresh: Boolean = false): SongFacts? =
+        withContext(Dispatchers.IO) {
+            val platform = song.platform ?: return@withContext null
+            val body = when (platform) {
+                OnlinePlatform.NETEASE -> snapshots.cached(
+                    cacheKey = "facts-wy-${song.key}",
+                    forceRefresh = forceRefresh,
+                    path = apiPath("p14"),
+                    params = mapOf("act" to "wiki", "id" to song.id),
+                )
+
+                OnlinePlatform.QQ -> {
+                    // 新接口 /qq/api/wiki 给简介、专辑和词/曲/制作；旧 PHP 那条给
+                    // 发行时间、曲风、语种、公司。新接口没内容（冷门曲目）就回旧的。
+                    val fresh = snapshots.cached(
+                        cacheKey = "facts-qq2-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p40"),
+                        params = mapOf("mid" to song.id),
+                    )
+                    if (fresh != null && MusicParsing.qqWikiHasContent(fresh)) {
+                        fresh
+                    } else {
+                        snapshots.cached(
+                            cacheKey = "facts-qq-${song.key}",
+                            forceRefresh = forceRefresh,
+                            path = apiPath("p15"),
+                            params = mapOf("act" to "wiki", "songmid" to song.id),
+                        )
+                    }
+                }
+
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+            } ?: return@withContext null
+
+            runCatching {
+                val data = JSONObject(body).optJSONObject("data") ?: return@withContext null
+                when (platform) {
+                    // 新百科带 page_url/album_mid，旧 PHP 那条没有；按这个区分口径。
+                    OnlinePlatform.QQ -> if (data.has("page_url")) {
+                        MusicParsing.qqWikiFacts(data, song)
+                    } else {
+                        qqFacts(data, song)
+                    }
+                    OnlinePlatform.NETEASE -> neteaseFacts(data, song)
+                    OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+                }
+            }.getOrNull()
+        }
+
+    /**
+     * 听歌识曲：把 8kHz/16bit/单声道 PCM 原样 POST 给 `qq/api/recognize?pcm=1`。
+     * 上游 3 秒起可识别，8~12 秒最稳；识别不到时后端返回 `hit=false` / `msg="not_match"`。
+     */
+    suspend fun recognize(pcm: ByteArray): Song? = withContext(Dispatchers.IO) {
+        val body = http.post(apiPath("p19"), mapOf("pcm" to "1"), pcm) ?: return@withContext null
+        runCatching {
+            val data = JSONObject(body).optJSONObject("data") ?: return@withContext null
+            if (!data.optBoolean("hit")) return@withContext null
+            val song = data.optJSONArray("songs")?.optJSONObject(0) ?: return@withContext null
+            val mid = song.optString("songmid")
+            if (mid.isBlank()) return@withContext null
+            val albumMid = song.optString("albummid")
+            val cover = if (albumMid.isBlank()) {
+                ""
+            } else {
+                // 识曲页只显示这一张图，直接取平台最高档（QQ 1200x1200，见 CoverUrls 注释）
+                CoverUrls.best("https://y.qq.com/music/photo_new/T002R300x300M000$albumMid.jpg").orEmpty()
+            }
+            Song(
+                id = mid,
+                title = song.optString("songname").ifBlank { "未命名歌曲" },
+                artist = song.optString("singername").ifBlank { "未知艺术家" },
+                album = song.optString("albumname"),
+                durationMs = song.optLong("playtime", 0L) * 1000L,
+                uri = android.net.Uri.EMPTY,
+                albumArtUri = httpUrl(cover)?.let { android.net.Uri.parse(it) },
+                source = SongSource.ONLINE,
+                platform = OnlinePlatform.QQ,
+                coverUrl = httpUrl(cover),
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * 解析视频分享链接（抖音/快手/B站）。
+     *
+     * 只拿「标题 + 音轨直链」这类信息，转码在端上做（服务端没有 ffmpeg）。
+     * 失败时把服务端那句人话 message 带回来——"抖音风控重试失败"和"不支持这个平台"
+     * 对用户是完全不同的事，不能都显示成"解析失败"。
+     */
+    suspend fun parseClip(link: String): ClipParse = withContext(Dispatchers.IO) {
+        val body = http.request(apiPath("p25"), mapOf("action" to "parse", "url" to link))
+            ?: return@withContext ClipParse(null, "连不上服务器，检查网络后再试")
+        runCatching {
+            val root = JSONObject(body)
+            if (root.optInt("code", -1) != 0) {
+                return@withContext ClipParse(null, root.optString("msg").ifBlank { "解析失败" })
+            }
+            val data = root.optJSONObject("data")
+            val clip = data?.optJSONObject("clip")
+            if (data == null || clip == null) {
+                return@withContext ClipParse(null, "服务器没有返回解析结果")
+            }
+            ClipParse(
+                VideoClip(
+                    platform = clip.optString("platform"),
+                    title = clip.optString("title"),
+                    author = clip.optString("author"),
+                    coverUrl = httpUrl(clip.optString("cover")),
+                    durationSec = clip.optDouble("duration", 0.0),
+                    musicTitle = clip.optString("musicTitle"),
+                    musicAuthor = clip.optString("musicAuthor"),
+                    audioUrl = data.optString("audioUrl"),
+                    audioKind = data.optString("audioKind"),
+                    referer = data.optString("referer"),
+                    fallbackUrl = data.optString("fallbackUrl"),
+                    fallbackKind = data.optString("fallbackKind"),
+                    fallbackReferer = data.optString("fallbackReferer"),
+                ),
+                null,
+            )
+        }.getOrElse { ClipParse(null, "解析结果读不出来：" + (it.message ?: "格式异常")) }
+    }
+
+    suspend fun health(platform: OnlinePlatform): Boolean = withContext(Dispatchers.IO) {
+        val body = when (platform) {
+            OnlinePlatform.QQ -> http.request(apiPath("p20"), emptyMap())
+            OnlinePlatform.NETEASE -> http.request(apiPath("p21"), emptyMap())
+            OnlinePlatform.QISHUI -> http.request(apiPath("p28"), emptyMap())
+            OnlinePlatform.BODIAN -> http.request(apiPath("p35"), emptyMap())
+        } ?: return@withContext false
+        runCatching {
+            JSONObject(body).optJSONObject("data")?.optBoolean("ok") ?: false
+        }.getOrDefault(false)
+    }
+
+    /** 取 QQ 曲目的数字 songid：先看 Song 自带，缺的用详情接口补。 */
+    private suspend fun qqNumericId(song: Song): String? {
+        song.sourceId?.takeIf { it.isNotBlank() }?.let { return it }
+        qqSongIds[song.id]?.let { return it }
+        val body = http.request(apiPath("p41"), mapOf("mid" to song.id)) ?: return null
+        return MusicParsing.qqSongId(body)?.also { qqSongIds[song.id] = it }
+    }
+
+    /** 相似歌曲是否真的拿到条目：空列表/失败都算「没拿到」，交给旧接口兜底。 */
+    private fun similarBodyHasSongs(body: String?): Boolean = runCatching {
+        val array = JSONObject(body ?: return false)
+            .optJSONObject("data")?.optJSONArray("songs") ?: return false
+        array.length() > 0
+    }.getOrDefault(false)
+
+    /** 波点搜索体算不算「没结果」：HTTP 200 但 code≠200、或者 data 为空数组。 */
+    private fun bodianSearchEmpty(body: String?): Boolean {
+        if (body.isNullOrBlank()) return true
+        return runCatching {
+            val json = JSONObject(body)
+            val code = if (json.has("code")) json.optInt("code", -1) else 0
+            val array = json.optJSONArray("data")
+            code != 0 && code != 200 || array == null || array.length() == 0
+        }.getOrDefault(true)
+    }
+
+    private fun parseSong(obj: JSONObject?, platform: OnlinePlatform): Song? = MusicParsing.song(obj, platform)
+    private fun parseSimilarSong(obj: JSONObject?, platform: OnlinePlatform): Song? = MusicParsing.similarSong(obj, platform)
+    private fun qqFacts(data: JSONObject, song: Song): SongFacts = MusicParsing.qqFacts(data, song)
+    private fun neteaseFacts(data: JSONObject, song: Song): SongFacts = MusicParsing.neteaseFacts(data, song)
+    private fun httpUrl(value: String): String? = MusicParsing.url(value)
+    private fun normalizeLrc(raw: String): String = MusicParsing.lrc(raw)
+}
