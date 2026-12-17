@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#111113</color>
+    <!-- 启动窗口纯色：和 App 自定义启动动画的浅色/深色背景保持一致，避免白底闪现 -->
+    <color name="splash_background">#FFFFFFFF</color>
 </resources>
