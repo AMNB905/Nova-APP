@@ -138,6 +138,8 @@ import com.am.music.ui.components.PreparingBar
 import com.am.music.ui.components.navigationBarBottomPadding
 import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.navigation.Screen
+import com.am.music.ui.splash.NovaSplashGate
+import com.am.music.ui.splash.NovaSplashOverlay
 
 /** 浮岛导航栏的胶囊高度（不含离底留白与系统手势条）。 */
 private val NAV_BAR_HEIGHT = 64.dp
@@ -193,6 +195,9 @@ fun AMMusicRoot(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+
+    // 冷启动动画：只在进程首次启动播一次；播放期间页面已经在底下加载好
+    var showSplash by remember { mutableStateOf(NovaSplashGate.consume()) }
 
     // 全局侧边栏：只留头部按钮唤起（手势关闭），避免和页面内横向滑动手势抢触控。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -340,8 +345,8 @@ fun AMMusicRoot(container: AppContainer) {
             showPermissionSettings = true
         }
     }
-    LaunchedEffect(Unit) {
-        if (!hasAudioPermission) {
+    LaunchedEffect(showSplash, hasAudioPermission) {
+        if (!showSplash && !hasAudioPermission) {
             val permissions = buildList {
                 add(audioPermission)
                 // Android 9 及以下写公共 Music 目录还要这条老权限（10 起用 MediaStore 就不用了）
@@ -647,6 +652,13 @@ fun AMMusicRoot(container: AppContainer) {
                 }
             }
         }
+
+        if (showSplash) {
+            NovaSplashOverlay(
+                modifier = Modifier.fillMaxSize(),
+                onFinished = { showSplash = false },
+            )
+        }
     }
 
     // 一起听「加歌」弹窗：从小播放器那颗按钮打开，房间没了就自动收起
@@ -655,7 +667,7 @@ fun AMMusicRoot(container: AppContainer) {
     if (quickAddRoom == null) {
         LaunchedEffect(Unit) { showRoomQuickAdd = false }
     }
-    if (showRoomQuickAdd && quickAddRoom != null) {
+    if (showRoomQuickAdd && quickAddRoom != null && !showSplash) {
         AddSongDialog(
             container = container,
             code = quickAddRoom.code,
@@ -665,7 +677,7 @@ fun AMMusicRoot(container: AppContainer) {
     }
 
     val feed = announcementFeed
-    if (showAnnouncement && feed != null && !showUpdate) {
+    if (showAnnouncement && feed != null && !showUpdate && !showSplash) {
         AnnouncementDialog(
             feed = feed,
             onDismiss = { showAnnouncement = false },
@@ -677,7 +689,7 @@ fun AMMusicRoot(container: AppContainer) {
     }
 
     val pendingUpdate = updateInfo
-    if (showUpdate && pendingUpdate != null) {
+    if (showUpdate && pendingUpdate != null && !showSplash) {
         UpdateDialog(
             info = pendingUpdate,
             forced = updateForced,
@@ -694,7 +706,7 @@ fun AMMusicRoot(container: AppContainer) {
         )
     }
 
-    if (showPermissionSettings) {
+    if (showPermissionSettings && !showSplash) {
         AmAlertDialog(
             onDismissRequest = { showPermissionSettings = false },
             title = { Text("需要音频权限", style = MaterialTheme.typography.titleMedium) },
@@ -724,7 +736,7 @@ fun AMMusicRoot(container: AppContainer) {
     // 远端没有 logcat 的时候，这一块就是唯一的现场；宁可在启动时多一个不常出现的弹窗。
     var crashText by remember { mutableStateOf(CrashLog.read(context)) }
     val crash = crashText
-    if (crash != null) {
+    if (crash != null && !showSplash) {
         AmAlertDialog(
             onDismissRequest = {
                 CrashLog.clear(context)
