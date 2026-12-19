@@ -3,6 +3,7 @@ package com.am.music.data.online
 import com.am.music.data.cache.FeedCache
 import com.am.music.data.model.ClipParse
 import com.am.music.data.model.OnlinePlatform
+import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongFacts
 import com.am.music.data.security.SecuritySession
@@ -106,6 +107,14 @@ class MusicApi(
         limit: Int = 50,
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>? = discovery.toplistSongsSnapshot(boardId, limit, platform)
+
+    /** 酷狗榜单目录（`/kugou/api/rank/list`）：动态返回全部榜单及分类。 */
+    suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard> =
+        discovery.kugouRankBoards(forceRefresh)
+
+    /** 酷狗榜单目录的磁盘快照。 */
+    suspend fun kugouRankBoardsSnapshot(): List<RankingBoard>? =
+        discovery.kugouRankBoardsSnapshot()
 
     /**
      * 汽水推荐流。返回 null = 请求失败；返回空 songs = 服务端确认没有更多。

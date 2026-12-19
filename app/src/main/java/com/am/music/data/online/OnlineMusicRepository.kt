@@ -13,6 +13,7 @@ import com.am.music.data.model.ClipRecognize
 import com.am.music.data.model.ClipStage
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.PlayableVariant
+import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.RankingBoards
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongFacts
@@ -108,6 +109,11 @@ interface OnlineMusicRepository {
         limit: Int = 50,
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>?
+
+    /** 酷狗榜单目录（动态返回全部榜单与分类，带磁盘快照）。 */
+    suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard>
+
+    suspend fun kugouRankBoardsSnapshot(): List<RankingBoard>?
 
     suspend fun dailySongsSnapshot(
         limit: Int = 30,
@@ -333,6 +339,12 @@ class RemoteOnlineMusicRepository(
         limit: Int,
         platform: OnlinePlatform,
     ): List<Song>? = api.toplistSongsSnapshot(boardId, limit, platform)
+
+    override suspend fun kugouRankBoards(forceRefresh: Boolean): List<RankingBoard> =
+        api.kugouRankBoards(forceRefresh)
+
+    override suspend fun kugouRankBoardsSnapshot(): List<RankingBoard>? =
+        api.kugouRankBoardsSnapshot()
 
     override suspend fun dailySongsSnapshot(
         limit: Int,

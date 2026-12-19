@@ -1,6 +1,7 @@
 package com.am.music.data.online
 
 import com.am.music.data.model.OnlinePlatform
+import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,9 +119,9 @@ internal class MusicDiscoveryClient(
     }.getOrDefault(emptyList())
 
     /**
-     * 榜单：网易云走 `sy/netease_toplist.php`，QQ 走 `sy/qq_toplist.php`（topid）。
+     * 榜单：网易云走 `sy/netease_toplist.php`，QQ 走 `sy/qq_toplist.php`（topid），
+     * 酷狗走 `/kugou/api/rank/song`（rankid，返回上游榜内曲目原始字段）。
      *
-     * 两个端点都返回 items（id/name/artist/album/duration|durationMs/cover），与 [MusicParsing.song] 对齐。
      * 结果按 `feedCache` 口径缓存：本次进程没拉过才发请求，[forceRefresh] 用于用户手动刷新。
      */
     suspend fun toplistSongs(
@@ -129,9 +130,27 @@ internal class MusicDiscoveryClient(
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
         forceRefresh: Boolean = false,
     ): List<Song> = withContext(Dispatchers.IO) {
-        // 汽水/波点/酷狗没有榜单体系，不该走到这里；兜底返回空，别错拿网易的路径
-        if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN || platform.isKugou) {
+        // 汽水/波点没有榜单体系，不该走到这里；兜底返回空，别错拿网易的路径
+        if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN) {
             return@withContext emptyList()
+        }
+        if (platform.isKugou) {
+            val body = snapshots.cached(
+                cacheKey = toplistKey(boardId, limit, platform),
+                forceRefresh = forceRefresh,
+            ) {
+                kugou.withFallback { edition ->
+                    http.request(
+                        kugouRankPath(edition, KugouRankEndpoint.SONG),
+                        mapOf(
+                            "rankid" to boardId,
+                            "page" to "1",
+                            "pagesize" to limit.toString(),
+                        ),
+                    )
+                }
+            } ?: return@withContext emptyList()
+            return@withContext KugouRankParsing.songs(body, platform)
         }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p10") else apiPath("p11")
         val body = snapshots.cached(
@@ -149,9 +168,37 @@ internal class MusicDiscoveryClient(
         limit: Int = 50,
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>? = withContext(Dispatchers.IO) {
-        if (platform.isKugou) return@withContext null
+        if (platform.isKugou) {
+            return@withContext snapshots.snapshot(toplistKey(boardId, limit, platform))
+                ?.let { KugouRankParsing.songs(it, platform) }
+                ?.takeIf { it.isNotEmpty() }
+        }
         snapshots.snapshot(toplistKey(boardId, limit, platform))
             ?.let { parseToplist(it, platform) }
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    /** 酷狗榜单目录（`/kugou/api/rank/list`）：58 个榜，带分类码与分类名。 */
+    suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard> =
+        withContext(Dispatchers.IO) {
+            val body = snapshots.cached(
+                cacheKey = KUGOU_RANK_BOARDS_KEY,
+                forceRefresh = forceRefresh,
+            ) {
+                kugou.withFallback { edition ->
+                    http.request(
+                        kugouRankPath(edition, KugouRankEndpoint.LIST),
+                        mapOf("page" to "1", "pagesize" to "200"),
+                    )
+                }
+            } ?: return@withContext emptyList()
+            KugouRankParsing.boards(body)
+        }
+
+    /** 酷狗榜单目录的磁盘快照（冷启动先画出来，再后台刷新）。 */
+    suspend fun kugouRankBoardsSnapshot(): List<RankingBoard>? = withContext(Dispatchers.IO) {
+        snapshots.snapshot(KUGOU_RANK_BOARDS_KEY)
+            ?.let { KugouRankParsing.boards(it) }
             ?.takeIf { it.isNotEmpty() }
     }
 
@@ -312,5 +359,8 @@ internal class MusicDiscoveryClient(
     private companion object {
         /** 汽水推荐流一页要多少首：上游一次只给 6，服务端并行拼到这么多。 */
         const val FEED_PAGE_SIZE = 6
+
+        /** 酷狗榜单目录快照键（/kugou/api/rank/list）。 */
+        const val KUGOU_RANK_BOARDS_KEY = "kugou-rank-boards"
     }
 }

@@ -11,6 +11,9 @@ data class RankingBoard(
     val name: String,
     val note: String,
     val platform: OnlinePlatform = OnlinePlatform.NETEASE,
+    /** 酷狗榜单分类码（1 综合热门 / 2 地区 / 3 人群特色 / 4 海外语种 / 5 曲风流派），其他平台为 0。 */
+    val group: Int = 0,
+    val groupName: String = "",
 ) {
     /** 缓存 / 去重用的唯一键：两个平台的数字 id 会撞，所以加平台前缀。 */
     val key: String get() = "${platform.key}:$id"
@@ -36,6 +39,10 @@ object RankingBoards {
 
     val ALL: List<RankingBoard> = NETEASE + QQ
 
-    fun of(platform: OnlinePlatform): List<RankingBoard> =
-        if (platform == OnlinePlatform.QQ) QQ else NETEASE
+    /** QQ / 网易云是本地固定榜单；酷狗榜单目录由服务端动态返回，不走这里。 */
+    fun of(platform: OnlinePlatform): List<RankingBoard> = when (platform) {
+        OnlinePlatform.QQ -> QQ
+        OnlinePlatform.NETEASE -> NETEASE
+        else -> emptyList()
+    }
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.theme.Motion
@@ -61,7 +62,7 @@ import com.am.music.util.formatDuration
 import com.am.music.ui.theme.pressFeedback
 
 /**
- * 排行榜：四个官方榜切换，纵向排名的歌曲列表。
+ * 排行榜：平台（QQ / 网易云 / 酷狗）→ 酷狗分类 → 榜单切换，纵向排名的歌曲列表。
  *
  * 视觉沿用全局极简口径：无卡片、0.5dp 分隔线、页边距 24dp、2dp 圆角；
  * 排名数字用等宽感的 labelSmall 贴左，前三名加深到 onSurface，其余保持弱化色。
@@ -77,6 +78,8 @@ fun RankingScreen(
     val platform by viewModel.platform.collectAsStateWithLifecycle()
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val classify by viewModel.classify.collectAsStateWithLifecycle()
+    val classifyNames by viewModel.classifyNames.collectAsStateWithLifecycle()
     val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
     val play = rememberPlayAction(container)
     // 上行 key 与曲目绑成一条记录：上游重复也唯一，且不会出现「key 数组和列表错位」
@@ -141,6 +144,29 @@ fun RankingScreen(
                         selected = platform == OnlinePlatform.NETEASE,
                         onClick = { viewModel.switchPlatform(OnlinePlatform.NETEASE) },
                     )
+                    PlatformTab(
+                        text = "酷狗音乐",
+                        selected = platform == OnlinePlatform.KUGOU,
+                        onClick = { viewModel.switchPlatform(OnlinePlatform.KUGOU) },
+                    )
+                }
+
+                if (classifyNames.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 24.dp, end = 24.dp, top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        classifyNames.forEach { (group, name) ->
+                            ClassifyTab(
+                                text = name,
+                                selected = classify == group,
+                                onClick = { viewModel.selectClassify(group) },
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -265,6 +291,27 @@ private fun PlatformTab(text: String, selected: Boolean, onClick: () -> Unit) {
                 .background(underlineColor),
         )
     }
+}
+
+@Composable
+private fun ClassifyTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    val color = animatedIconColor(
+        target = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    )
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = color,
+        modifier = Modifier
+            .pressFeedback(scale = 0.94f)
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+    )
 }
 
 @Composable

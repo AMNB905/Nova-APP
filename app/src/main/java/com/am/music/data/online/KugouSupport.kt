@@ -69,6 +69,17 @@ internal fun kugouArtistPathId(edition: KugouEdition, offset: Int): String {
     return String.format(Locale.US, "p%02d", base + offset)
 }
 
+/** 酷狗排行榜端点：路径表 p77–p80（标准版 list/song，概念版 list/song）。 */
+internal enum class KugouRankEndpoint {
+    LIST,
+    SONG,
+}
+
+internal fun kugouRankPath(edition: KugouEdition, endpoint: KugouRankEndpoint): String {
+    val base = if (edition == KugouEdition.CONCEPT) 79 else 77
+    return apiPath(String.format(Locale.US, "p%02d", base + endpoint.ordinal))
+}
+
 internal data class KugouHealth(
     val ok: Boolean,
     val loggedIn: Boolean,
