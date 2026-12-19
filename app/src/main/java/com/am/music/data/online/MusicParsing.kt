@@ -228,9 +228,11 @@ internal object MusicParsing {
         }
         PlaylistMeta(
             name = source.optString("name").takeIf { it.isNotBlank() },
-            creator = source.optString("creator").takeIf { it.isNotBlank() },
+            creator = source.optString("creator").ifBlank { source.optString("creatorName") }
+                .takeIf { it.isNotBlank() },
             coverUrl = url(
                 source.optString("cover").ifBlank { source.optString("coverImgUrl") }
+                    .ifBlank { source.optString("artworkUrl") }
             ),
             trackCount = source.optInt("track_count", 0).takeIf { it > 0 }
                 ?: source.optInt("trackCount", 0),

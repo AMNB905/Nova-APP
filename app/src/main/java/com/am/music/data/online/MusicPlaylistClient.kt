@@ -29,7 +29,15 @@ internal class MusicPlaylistClient(
         platform: OnlinePlatform,
         forceRefresh: Boolean = false,
     ): List<Song> = withContext(Dispatchers.IO) {
-        if (platform.isKugou) return@withContext emptyList()
+        if (platform.isKugou) {
+            val body = snapshots.cached(
+                cacheKey = playlistKey(playlistId, platform),
+                forceRefresh = forceRefresh,
+                path = apiPath("p68"),
+                params = mapOf("id" to playlistId),
+            ) ?: return@withContext emptyList()
+            return@withContext MusicParsing.kugouSongs(body, platform, "songs")
+        }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         val body = snapshots.cached(
             cacheKey = playlistKey(playlistId, platform),
@@ -54,7 +62,6 @@ internal class MusicPlaylistClient(
      */
     suspend fun playlistSongsSnapshot(playlistId: String, platform: OnlinePlatform): List<Song>? =
         withContext(Dispatchers.IO) {
-            if (platform.isKugou) return@withContext null
             snapshots.snapshot(playlistKey(playlistId, platform))
                 ?.let { parsePlaylistSongs(it, platform) }
                 ?.takeIf { it.isNotEmpty() }
@@ -76,7 +83,26 @@ internal class MusicPlaylistClient(
         playlistId: String,
         platform: OnlinePlatform,
     ): PlaylistBundle? = withContext(Dispatchers.IO) {
-        if (platform.isKugou) return@withContext null
+        if (platform.isKugou) {
+            // 酷狗导入接口：一次返回歌单信息 + 全部曲目（数字 specialid 或 gcid_ 链接都能认）
+            val body = http.request(
+                apiPath("p68"),
+                mapOf("id" to playlistId),
+                MusicHttp.PLAYLIST_TIMEOUT_MS,
+            ) ?: return@withContext null
+            val meta = MusicParsing.playlistMeta(body, platform)
+            val songs = MusicParsing.kugouSongs(body, platform, "songs")
+            if (songs.isNotEmpty() && snapshots.isHealthy(body)) {
+                snapshots.write(playlistKey(playlistId, platform), body)
+            }
+            return@withContext PlaylistBundle(
+                name = meta?.name,
+                creator = meta?.creator,
+                coverUrl = meta?.coverUrl,
+                trackCount = meta?.trackCount?.takeIf { it > 0 } ?: songs.size,
+                songs = songs,
+            )
+        }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         // 大歌单（实测 742 首）服务端要逐首取，20 秒不够；这一条单独放宽到 90 秒
         val body = http.request(path, mapOf("id" to playlistId), MusicHttp.PLAYLIST_TIMEOUT_MS)
@@ -99,14 +125,17 @@ internal class MusicPlaylistClient(
         )
     }
 
-    private fun parsePlaylistSongs(body: String, platform: OnlinePlatform): List<Song> = runCatching {
-        val array = JSONObject(body).optJSONObject("data")
-            ?.optJSONArray(if (platform == OnlinePlatform.QQ) "songs" else "tracks")
-            ?: JSONArray()
-        (0 until array.length()).mapNotNull { index ->
-            parseSong(array.optJSONObject(index), platform)
-        }
-    }.getOrDefault(emptyList())
+    private fun parsePlaylistSongs(body: String, platform: OnlinePlatform): List<Song> {
+        if (platform.isKugou) return MusicParsing.kugouSongs(body, platform, "songs")
+        return runCatching {
+            val array = JSONObject(body).optJSONObject("data")
+                ?.optJSONArray(if (platform == OnlinePlatform.QQ) "songs" else "tracks")
+                ?: JSONArray()
+            (0 until array.length()).mapNotNull { index ->
+                parseSong(array.optJSONObject(index), platform)
+            }
+        }.getOrDefault(emptyList())
+    }
 
     /** 网易云歌单的兜底通道（sy 体系，可能被上游截断到 20 首）。 */
     private suspend fun songsFromSy(playlistId: String, platform: OnlinePlatform): List<Song> {

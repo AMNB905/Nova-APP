@@ -44,6 +44,7 @@ sealed interface PlaylistLinkResult {
 object PlaylistLinkParser {
 
     private val URL_RE = Regex("""https?://[^\s<>"'“”，。；、）)】\]]+""")
+    private val KUGOU_GCID_RE = Regex("""(?i)gcid_[0-9a-z]+""")
 
     /**
      * 从一整段分享文案里认歌单。
@@ -69,7 +70,10 @@ object PlaylistLinkParser {
                 OnlinePlatform.NETEASE
 
             host.contains("qq.com") -> OnlinePlatform.QQ
-            else -> return PlaylistLinkResult.Failed("只支持网易云 / QQ 歌单链接")
+
+            // 酷狗分享链接（m.kugou.com / www.kugou.com / 短链）都归标准版音源
+            host == "kugou.com" || host.endsWith(".kugou.com") -> OnlinePlatform.KUGOU
+            else -> return PlaylistLinkResult.Failed("只支持网易云 / QQ / 酷狗歌单链接")
         }
 
         // query 可能在 `?` 后面，也可能在 `#/playlist?id=` 这种 hash 路由里
@@ -90,25 +94,37 @@ object PlaylistLinkParser {
         val id = when (platform) {
             OnlinePlatform.NETEASE -> params["id"]
             OnlinePlatform.QQ -> params["id"] ?: params["disstid"]
-            // 汽水/波点/酷狗没有歌单导入体系，链接解析里到不了这些分支
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
-            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
+            OnlinePlatform.KUGOU -> KUGOU_GCID_RE.find(url)?.value
+                ?: params["specialid"]?.takeIf { it.isNotBlank() }
+                ?: params["id"]?.takeIf { it.isNotBlank() }
+                ?: numericSegment(uri.path)
+            // 汽水/波点/概念版没有歌单导入体系，链接解析里到不了这些分支
+            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN, OnlinePlatform.KUGOU_CONCEPT -> null
         } ?: numericSegment(uri.path)
 
         if (id.isNullOrBlank()) {
             // 没 id 不等于没救：分享卡片的二维码／短链展开后就是带 id 的地址，先让上层展开一次
             return PlaylistLinkResult.ShortLink(platform, url)
         }
-        if (!id.all { it.isDigit() }) {
+        val normalizedId = if (platform == OnlinePlatform.KUGOU && id.startsWith("gcid_", ignoreCase = true)) {
+            id.lowercase()
+        } else {
+            id
+        }
+        val validId = when (platform) {
+            OnlinePlatform.KUGOU -> normalizedId.startsWith("gcid_") || normalizedId.all { it.isDigit() }
+            else -> normalizedId.all { it.isDigit() }
+        }
+        if (!validId) {
             return PlaylistLinkResult.Failed("歌单 id 不对（$id），换个链接")
         }
-        return PlaylistLinkResult.Ok(platform, id)
+        return PlaylistLinkResult.Ok(platform, normalizedId)
     }
 
     /** `.../playlist/8319686015` 这类没有 query 的路径，取最后一个够长的数字段。 */
     private fun numericSegment(path: String?): String? {
         if (path.isNullOrBlank()) return null
-        return path.split('/').lastOrNull { segment ->
+        return path.split('/').map { it.substringBefore('.').substringBefore('?') }.lastOrNull { segment ->
             segment.length >= 5 && segment.all { it.isDigit() }
         }
     }

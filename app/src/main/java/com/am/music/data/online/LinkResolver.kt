@@ -24,6 +24,7 @@ object LinkResolver {
     private val allowed = listOf(
         "qq.com", "y.qq.com", "c6.y.qq.com", "i2.y.qq.com",
         "163.com", "music.163.com", "163cn.tv",
+        "kugou.com",
     )
 
     private val userAgent =
