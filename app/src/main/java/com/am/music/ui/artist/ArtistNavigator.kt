@@ -2,10 +2,11 @@ package com.am.music.ui.artist
 
 import com.am.music.data.model.OnlinePlatform
 
-/** QQ 音乐、网易云、酷狗音乐和酷狗概念版有歌手接口；汽水 / 波点没有歌手主页。 */
+/** QQ 音乐、网易云、波点、酷狗（标准版/概念版统一入口）有歌手接口；汽水没有歌手主页。 */
 val OnlinePlatform.hasSingerApi: Boolean
     get() = this == OnlinePlatform.QQ || this == OnlinePlatform.NETEASE ||
-        this == OnlinePlatform.KUGOU || this == OnlinePlatform.KUGOU_CONCEPT
+        this == OnlinePlatform.BODIAN || this == OnlinePlatform.KUGOU ||
+        this == OnlinePlatform.KUGOU_CONCEPT
 
 /**
  * 全局「看歌手」入口。
@@ -29,7 +30,7 @@ object ArtistNavigator {
 
     fun open(platform: OnlinePlatform?, artist: String?): Boolean {
         if (!canOpen(platform, artist)) return false
-        opener?.invoke(platform!!, artist!!.trim())
+        opener?.invoke(platform!!.unified(), artist!!.trim())
         return true
     }
 

@@ -6,8 +6,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
+import org.json.JSONObject
 
 /**
  * 酷狗曲目身份：播放/歌词都要 hash，但高音质直链还依赖 album_audio_id 与 album_id。
@@ -41,7 +43,7 @@ internal object KugouTrackCodec {
 internal val OnlinePlatform.isKugou: Boolean
     get() = this == OnlinePlatform.KUGOU || this == OnlinePlatform.KUGOU_CONCEPT
 
-/** 酷狗后端按版本各五个端点，路径表里连续编号 p50–p59。 */
+/** 酷狗后端按版本各五个端点，路径表里连续编号 p50–p59；歌手接口在 p60–p67。 */
 internal enum class KugouEndpoint {
     SEARCH,
     LINK,
@@ -50,9 +52,131 @@ internal enum class KugouEndpoint {
     DAILY,
 }
 
-internal fun kugouPath(platform: OnlinePlatform, endpoint: KugouEndpoint): String {
-    val base = if (platform == OnlinePlatform.KUGOU_CONCEPT) 55 else 50
+internal enum class KugouEdition(val label: String) {
+    STANDARD("标准版"),
+    CONCEPT("概念版");
+
+    fun other(): KugouEdition = if (this == STANDARD) CONCEPT else STANDARD
+}
+
+internal fun kugouPath(edition: KugouEdition, endpoint: KugouEndpoint): String {
+    val base = if (edition == KugouEdition.CONCEPT) 55 else 50
     return apiPath(String.format(Locale.US, "p%02d", base + endpoint.ordinal))
+}
+
+internal fun kugouArtistPathId(edition: KugouEdition, offset: Int): String {
+    val base = if (edition == KugouEdition.CONCEPT) 64 else 60
+    return String.format(Locale.US, "p%02d", base + offset)
+}
+
+internal data class KugouHealth(
+    val ok: Boolean,
+    val loggedIn: Boolean,
+    val vip: Boolean,
+) {
+    /** 可用性排序：标准版/概念版同等条件下优先标准版（由 [chooseKugouEdition] 保证）。 */
+    val score: Int
+        get() = when {
+            !ok -> 0
+            loggedIn && vip -> 3
+            loggedIn -> 2
+            else -> 1
+        }
+}
+
+internal fun parseKugouHealth(body: String?): KugouHealth {
+    if (body.isNullOrBlank()) return KugouHealth(false, false, false)
+    return runCatching {
+        val json = JSONObject(body)
+        val data = json.optJSONObject("data") ?: json
+        val code = json.optInt("code", 200)
+        val ok = data.optBoolean("ok", code == 200 || code == 0)
+        val loggedIn = if (data.has("loggedIn")) data.optBoolean("loggedIn", false) else ok
+        val vip = data.optBoolean("vip", false) || data.optInt("vipType", 0) > 0
+        KugouHealth(ok, loggedIn, vip)
+    }.getOrDefault(KugouHealth(false, false, false))
+}
+
+internal fun chooseKugouEdition(standard: KugouHealth, concept: KugouHealth): KugouEdition =
+    if (concept.score > standard.score) KugouEdition.CONCEPT else KugouEdition.STANDARD
+
+/**
+ * 酷狗统一入口的路由器：标准版与概念版共用一个「酷狗」入口，按账号登录/会员状态自动选路。
+ *
+ * - 两个版本的 health 并发探测，结果缓存 60 秒；同分优先标准版；
+ * - 请求失败或返回不可播（如试听）时自动回退另一半，成功的一版提升为偏好；
+ * - 旧版概念版曲目（`kg:` 键）不单独存路由，仍走同一套选择与回退。
+ */
+internal class KugouRouter(
+    private val http: MusicHttp,
+) {
+    @Volatile
+    private var preferred: KugouEdition? = null
+
+    @Volatile
+    private var cached: Map<KugouEdition, KugouHealth> = emptyMap()
+
+    @Volatile
+    private var checkedAtMs: Long = 0L
+
+    private suspend fun probe(): Map<KugouEdition, KugouHealth> = coroutineScope {
+        val now = System.currentTimeMillis()
+        if (cached.isNotEmpty() && now - checkedAtMs < HEALTH_TTL_MS) {
+            return@coroutineScope cached
+        }
+        val standardJob = async {
+            parseKugouHealth(http.request(kugouPath(KugouEdition.STANDARD, KugouEndpoint.HEALTH), emptyMap()))
+        }
+        val conceptJob = async {
+            parseKugouHealth(http.request(kugouPath(KugouEdition.CONCEPT, KugouEndpoint.HEALTH), emptyMap()))
+        }
+        val map = mapOf(
+            KugouEdition.STANDARD to standardJob.await(),
+            KugouEdition.CONCEPT to conceptJob.await(),
+        )
+        cached = map
+        checkedAtMs = now
+        preferred = chooseKugouEdition(map.getValue(KugouEdition.STANDARD), map.getValue(KugouEdition.CONCEPT))
+        map
+    }
+
+    suspend fun pick(): KugouEdition {
+        probe()
+        return preferred ?: KugouEdition.STANDARD
+    }
+
+    fun markPreferred(edition: KugouEdition) {
+        preferred = edition
+        checkedAtMs = System.currentTimeMillis()
+    }
+
+    suspend fun isReachable(): Boolean = probe().values.any { it.ok }
+
+    suspend fun <T : Any> withFallback(block: suspend (KugouEdition) -> T?): T? {
+        val first = pick()
+        val firstResult = try {
+            block(first)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (firstResult != null) return firstResult
+        val second = first.other()
+        val secondResult = try {
+            block(second)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (secondResult != null) markPreferred(second)
+        return secondResult
+    }
+
+    companion object {
+        private const val HEALTH_TTL_MS = 60_000L
+    }
 }
 
 /** App 四档音质 → 酷狗接口认可的参数；自动档取最高并让服务端逐级降档。 */

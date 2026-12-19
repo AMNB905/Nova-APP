@@ -150,7 +150,18 @@ internal object MusicParsing {
         )
     }
 
-    fun song(obj: JSONObject?, platform: OnlinePlatform): Song? {
+    /** 通用歌曲 JSON 解析出的纯字段（不依赖 android.net.Uri，方便本地单测）。 */
+    internal data class SongFields(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val coverUrl: String?,
+        val sourceId: String?,
+    )
+
+    internal fun songFields(obj: JSONObject?, platform: OnlinePlatform): SongFields? {
         obj ?: return null
         val id = obj.optString("id").ifBlank {
             obj.optJSONObject("extra")?.optString("songmid").orEmpty()
@@ -164,18 +175,14 @@ internal object MusicParsing {
             ?: obj.optLong("durationSec", 0L).takeIf { it > 0 }?.let { it * 1000L }
             ?: (obj.optLong("duration", 0L) * 1000L)
         val cover = obj.optString("cover").ifBlank { obj.optString("coverUrl") }
+            .ifBlank { obj.optString("artworkUrl") }
             .ifBlank { obj.optString("cover_small") }
-
-        return Song(
+        return SongFields(
             id = id,
             title = title.ifBlank { "未命名歌曲" },
             artist = artist.ifBlank { "未知艺术家" },
             album = album,
             durationMs = durationMs,
-            uri = android.net.Uri.EMPTY,
-            albumArtUri = url(cover)?.let { android.net.Uri.parse(it) },
-            source = SongSource.ONLINE,
-            platform = platform,
             coverUrl = url(cover),
             sourceId = if (platform == OnlinePlatform.QQ) {
                 obj.optJSONObject("extra")?.optString("song_id")?.takeIf { it.isNotBlank() }
@@ -183,6 +190,23 @@ internal object MusicParsing {
             } else {
                 null
             },
+        )
+    }
+
+    fun song(obj: JSONObject?, platform: OnlinePlatform): Song? {
+        val fields = songFields(obj, platform) ?: return null
+        return Song(
+            id = fields.id,
+            title = fields.title,
+            artist = fields.artist,
+            album = fields.album,
+            durationMs = fields.durationMs,
+            uri = android.net.Uri.EMPTY,
+            albumArtUri = fields.coverUrl?.let { android.net.Uri.parse(it) },
+            source = SongSource.ONLINE,
+            platform = platform,
+            coverUrl = fields.coverUrl,
+            sourceId = fields.sourceId,
         )
     }
 
@@ -269,6 +293,39 @@ internal object MusicParsing {
         }
         return false
     }
+
+    // ------------------------------------------------------------------
+    // 波点（/bd）
+    // ------------------------------------------------------------------
+
+    /**
+     * 新波点接口的歌曲列表：`data.items`（搜索/歌手作品）、`data.songs`（每日推荐）；
+     * 旧 `/bd/api/search` 的 `data` 直接是数组，也兼容兜底。
+     */
+    internal fun bodianItems(body: String, arrayKey: String = "items"): List<JSONObject> = runCatching {
+        val root = JSONObject(body)
+        val array = root.optJSONObject("data")?.optJSONArray(arrayKey)
+            ?: root.optJSONArray("data")
+            ?: return@runCatching emptyList()
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }.getOrDefault(emptyList())
+
+    fun bodianSongs(body: String, arrayKey: String = "items"): List<Song> =
+        bodianItems(body, arrayKey).mapNotNull { song(it, OnlinePlatform.BODIAN) }
+
+    /**
+     * `/bd/api/lyrics` → 逐字 LRC，没有逐字时退回整句 LRC。
+     * 新波点的 `wordTimedLyrics` 与酷狗同为 KRC 行格式，复用 [kugouWordToLrc]。
+     */
+    fun bodianLyrics(body: String): String? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
+        val word = data.optString("wordTimedLyrics")
+        val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
+        val text = converted.takeIf { it.isNotBlank() }
+            ?: data.optString("originalLrc").takeIf { it.isNotBlank() }
+            ?: data.optString("lrc").takeIf { it.isNotBlank() }
+        text
+    }.getOrNull()
 
     // ------------------------------------------------------------------
     // 酷狗（/kugou、/kg）

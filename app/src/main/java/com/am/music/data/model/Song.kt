@@ -10,11 +10,24 @@ enum class OnlinePlatform(val key: String, val label: String) {
     NETEASE("netease", "网易云"),
     QISHUI("qishui", "汽水"),
     BODIAN("bodian", "波点"),
-    KUGOU("kugou", "酷狗音乐"),
-    KUGOU_CONCEPT("kg", "酷狗概念版");
+    KUGOU("kugou", "酷狗"),
+    /** 旧版酷狗概念版数据继续用 `kg:` 标识；入口已并入 [KUGOU]，仅用于兼容已保存曲目/歌单。 */
+    KUGOU_CONCEPT("kg", "酷狗");
+
+    /** 界面只展示的入口（酷狗标准版/概念版已合并）。 */
+    val isPrimaryEntry: Boolean
+        get() = this != KUGOU_CONCEPT
+
+    /** 兼容旧数据时把概念版归到统一的酷狗入口。 */
+    fun unified(): OnlinePlatform = if (this == KUGOU_CONCEPT) KUGOU else this
 
     companion object {
+        val primaryEntries: List<OnlinePlatform> = entries.filter { it.isPrimaryEntry }
+
         fun fromKey(key: String?): OnlinePlatform? = entries.firstOrNull { it.key == key }
+
+        fun unified(platform: OnlinePlatform?): OnlinePlatform? =
+            if (platform == KUGOU_CONCEPT) KUGOU else platform
     }
 }
 

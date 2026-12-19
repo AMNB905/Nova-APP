@@ -20,12 +20,19 @@ internal class MusicFeedSnapshots(
         forceRefresh: Boolean,
         path: String,
         params: Map<String, String>,
+    ): String? = cached(cacheKey, forceRefresh) { http.request(path, params) }
+
+    /** 动态选路（酷狗标准版/概念版自动回退）等不能预先固定 path 的取数走这个重载。 */
+    suspend fun cached(
+        cacheKey: String,
+        forceRefresh: Boolean,
+        fetcher: suspend () -> String?,
     ): String? {
-        val cache = feedCache ?: return http.request(path, params)
+        val cache = feedCache ?: return fetcher()
         if (!forceRefresh && cache.isFresh(cacheKey)) {
             cache.read(cacheKey)?.let { return it }
         }
-        val body = http.request(path, params)
+        val body = fetcher()
         if (body != null && body.isNotBlank() && isHealthy(body)) {
             cache.write(cacheKey, body)
             cache.markFresh(cacheKey)

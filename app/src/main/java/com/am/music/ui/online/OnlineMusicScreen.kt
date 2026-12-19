@@ -79,7 +79,7 @@ import com.am.music.ui.theme.pressFeedback
  * - 歌单抽屉在 `PlaylistDrawer.kt`；
  * - 数据口径在 `OnlineMusicViewModel`（先盘后网、按音源记忆、多源并行搜索）。
  *
- * 布局说明：**搜索时整页换成多源横向并排**（QQ / 网易 / 汽水 / 波点 / 酷狗音乐 / 酷狗概念版）。
+ * 布局说明：**搜索时整页换成多源横向并排**（QQ / 网易 / 汽水 / 波点 / 酷狗）。
  * 每列宽度固定、横向滑动查看，各自滚动；谁先回源谁先出结果，慢的那列自己转等待动画；
  * 发现页仍是单列滚动，顶栏作为列表第一项跟着走。
  */
@@ -377,11 +377,11 @@ private fun OnlineTopBar(
                     .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OnlinePlatform.entries.forEachIndexed { index, platform ->
+                OnlinePlatform.primaryEntries.forEachIndexed { index, platform ->
                     if (index > 0) Spacer(Modifier.width(22.dp))
                     PlatformTab(
                         label = platform.label,
-                        selected = uiState.platform == platform,
+                        selected = uiState.platform.unified() == platform,
                         onClick = { viewModel.switchPlatform(platform) },
                     )
                 }

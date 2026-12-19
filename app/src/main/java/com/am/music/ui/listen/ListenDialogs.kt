@@ -177,10 +177,10 @@ internal fun AddSongDialog(
         if (query.isEmpty()) return
         scope.launch {
             searching = true
-            // 四个音源一起搜：只搜 QQ 时冷门歌、翻唱、现场版经常一条都不出来，
-            // 用户还得换个源再搜一遍。多源并发 + 结果合并，谁有就显示谁。
+            // 五个音源一起搜：只搜一个源时冷门歌、翻唱、现场版容易一条都不出来，
+            // 多源并发 + 结果合并，谁有就显示谁。
             val found = coroutineScope {
-                OnlinePlatform.entries
+                OnlinePlatform.primaryEntries
                     .map { platform ->
                         async {
                             platform to runCatching {
@@ -294,7 +294,7 @@ internal fun AddSongDialog(
                             value = keyword,
                             onValueChange = { keyword = it },
                             singleLine = true,
-                            label = { Text("搜索歌曲（四个音源一起搜）") },
+                            label = { Text("搜索歌曲（多个音源一起搜）") },
                             shape = RoundedCornerShape(Radius.Card),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
@@ -321,7 +321,7 @@ internal fun AddSongDialog(
                                     onClick = { sourceFilter = null },
                                 )
                             }
-                            OnlinePlatform.entries.forEach { platform ->
+                            OnlinePlatform.primaryEntries.forEach { platform ->
                                 val count = counts[platform] ?: 0
                                 if (count > 0) {
                                     item(key = platform.key) {
@@ -336,10 +336,11 @@ internal fun AddSongDialog(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    val shown = if (sourceFilter == null) results else results.filter { it.platform == sourceFilter }
+                    val shown = if (sourceFilter == null) results
+                    else results.filter { it.platform?.unified() == sourceFilter }
                     when {
                         results.isEmpty() && !searching -> Text(
-                            text = "输入歌名搜一下，QQ/网易/波点/汽水 会一起搜，勾选后批量加入",
+                            text = "输入歌名搜一下，QQ/网易/波点/汽水/酷狗 会一起搜，勾选后批量加入",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

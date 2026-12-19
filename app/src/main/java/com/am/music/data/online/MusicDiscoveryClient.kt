@@ -16,6 +16,7 @@ import org.json.JSONObject
 internal class MusicDiscoveryClient(
     private val http: MusicHttp,
     private val snapshots: MusicFeedSnapshots,
+    private val kugou: KugouRouter,
 ) {
 
     suspend fun hotKeywords(platform: OnlinePlatform, forceRefresh: Boolean = false): List<String> =
@@ -89,8 +90,8 @@ internal class MusicDiscoveryClient(
         forceRefresh: Boolean = false,
     ): List<OnlinePlaylist> =
         withContext(Dispatchers.IO) {
-            // 酷狗页签只展示每日推荐，不借用网易的推荐歌单，免得点开跨源歌单
-            if (platform.isKugou) return@withContext emptyList()
+            // 酷狗/波点页签只展示每日推荐，不借用网易的推荐歌单，免得点开跨源歌单
+            if (platform.isKugou || platform == OnlinePlatform.BODIAN) return@withContext emptyList()
             val body = snapshots.cached(
                 cacheKey = playlistsKey(limit),
                 forceRefresh = forceRefresh,
@@ -246,19 +247,30 @@ internal class MusicDiscoveryClient(
                 parseQqDaily(body).take(limit)
             }
 
-            // 酷狗音乐 / 概念版：每日推荐 `{data:{songs:[Song...]}}`，字段与搜索同一口径
+            // 波点：新接口 /bd/api/daily 回 {data:{songs:[Song]}}，字段与搜索同一口径
+            OnlinePlatform.BODIAN -> {
+                val body = snapshots.cached(
+                    cacheKey = dailyKey(limit, platform),
+                    forceRefresh = forceRefresh,
+                ) { http.request(apiPath("p72"), emptyMap()) } ?: return@withContext emptyList()
+                MusicParsing.bodianSongs(body, "songs").take(limit)
+            }
+
+            // 酷狗统一入口：每日推荐 `{data:{songs:[Song...]}}`，标准版/概念版自动选路与回退
             OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
                 val body = snapshots.cached(
                     cacheKey = dailyKey(limit, platform),
                     forceRefresh = forceRefresh,
-                    path = kugouPath(platform, KugouEndpoint.DAILY),
-                    params = emptyMap(),
-                ) ?: return@withContext emptyList()
+                ) {
+                    kugou.withFallback { edition ->
+                        http.request(kugouPath(edition, KugouEndpoint.DAILY), emptyMap())
+                    }
+                } ?: return@withContext emptyList()
                 MusicParsing.kugouSongs(body, platform, "songs").take(limit)
             }
 
-            // 汽水/波点没有榜单/每日推荐/歌单体系，入口对这两个页签隐藏
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
+            // 汽水没有每日推荐体系，入口对页签隐藏
+            OnlinePlatform.QISHUI -> emptyList()
         }
     }
 
@@ -273,7 +285,8 @@ internal class MusicDiscoveryClient(
             OnlinePlatform.QQ -> parseQqDaily(body).take(limit)
             OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT ->
                 MusicParsing.kugouSongs(body, platform, "songs").take(limit)
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
+            OnlinePlatform.BODIAN -> MusicParsing.bodianSongs(body, "songs").take(limit)
+            OnlinePlatform.QISHUI -> emptyList()
         }
         songs.takeIf { it.isNotEmpty() }
     }

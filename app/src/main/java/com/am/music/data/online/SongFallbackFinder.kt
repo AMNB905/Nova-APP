@@ -46,7 +46,8 @@ class SongFallbackFinder(
     suspend fun find(song: Song, exclude: Set<OnlinePlatform> = emptySet()): Song? {
         val origin = song.platform ?: return null
         if (song.title.isBlank() || song.artist.isBlank()) return null
-        val excluded = exclude + origin
+        // 酷狗标准版/概念版已合并为一个入口，换源时按统一后的平台判断是否已经试过
+        val excludedUnified = (exclude + origin).map { it.unified() }.toSet()
         val now = System.currentTimeMillis()
 
         synchronized(cache) {
@@ -54,15 +55,15 @@ class SongFallbackFinder(
                 if (now - hit.at < CACHE_TTL_MS) {
                     val cached = hit.candidate
                     if (cached == null) return null
-                    if (cached.platform !in excluded) return cached
+                    if (cached.platform?.unified() !in excludedUnified) return cached
                 }
             }
         }
 
         val keyword = "${song.title} ${song.artist}".trim()
         if (keyword.isBlank()) return null
-        val platforms = OnlinePlatform.entries
-            .filter { it !in excluded }
+        val platforms = OnlinePlatform.primaryEntries
+            .filter { it.unified() !in excludedUnified }
             .sortedBy { order(it) }
 
         val found = coroutineScope {
@@ -88,14 +89,14 @@ class SongFallbackFinder(
         return found
     }
 
-    /** 优先顺序：网易 → QQ → 汽水 → 波点 → 酷狗 → 酷狗概念版。 */
+    /** 优先顺序：网易 → QQ → 汽水 → 波点 → 酷狗（标准版/概念版已合并）。 */
     private fun order(platform: OnlinePlatform): Int = when (platform) {
         OnlinePlatform.NETEASE -> 0
         OnlinePlatform.QQ -> 1
         OnlinePlatform.QISHUI -> 2
         OnlinePlatform.BODIAN -> 3
         OnlinePlatform.KUGOU -> 4
-        OnlinePlatform.KUGOU_CONCEPT -> 5
+        OnlinePlatform.KUGOU_CONCEPT -> 4
     }
 
     private suspend fun searchPlatform(song: Song, platform: OnlinePlatform): Song? {
@@ -108,7 +109,7 @@ class SongFallbackFinder(
         }
         val exact = candidates.asSequence()
             .take(MAX_CANDIDATES_PER_PLATFORM)
-            .filter { it.platform == platform && SongExactMatch.sameSong(song, it) }
+            .filter { it.platform?.unified() == platform.unified() && SongExactMatch.sameSong(song, it) }
             .sortedBy { durationDistance(song, it) }
             .toList()
         for (candidate in exact) {

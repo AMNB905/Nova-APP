@@ -42,10 +42,10 @@ data class OnlineUiState(
     val dailySongs: List<Song> = emptyList(),
     val openedPlaylist: OnlinePlaylist? = null,
     /**
-     * 搜索各音源（QQ / 网易 / 汽水 / 波点 / 酷狗 / 酷狗概念版），顺序固定：列不随切音源跳动。
+     * 搜索各音源（QQ / 网易 / 汽水 / 波点 / 酷狗），顺序固定：列不随切音源跳动。
      * [songs] 是各列里已回源的那些按列顺序展开，播放下标都以它为准。
      */
-    val searchColumns: List<SearchColumn> = OnlinePlatform.entries.map { SearchColumn(it) },
+    val searchColumns: List<SearchColumn> = OnlinePlatform.primaryEntries.map { SearchColumn(it) },
     val songs: List<Song> = emptyList(),
     val isSearching: Boolean = false,
     /** 已经有内容在显示、后台还在刷新（此时不该盖骨架屏）。 */
@@ -151,7 +151,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             }
             return
         }
-        val loading = OnlinePlatform.entries.map { SearchColumn(it, status = SearchColumnStatus.Loading) }
+        val loading = OnlinePlatform.primaryEntries.map { SearchColumn(it, status = SearchColumnStatus.Loading) }
         _uiState.update {
             it.copy(
                 isSearching = true,
@@ -165,7 +165,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             val anySuccess = AtomicBoolean(false)
             // 各个音源各发各的：谁先回来谁先渲染，不去等最慢的那一路。
             coroutineScope {
-                OnlinePlatform.entries.forEach { platform ->
+                OnlinePlatform.primaryEntries.forEach { platform ->
                     launch {
                         val result = runCatching { repository.search(keyword, platform) }
                         if (result.isSuccess) anySuccess.set(true)
@@ -245,7 +245,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 query = "",
                 isSearching = false,
-                searchColumns = OnlinePlatform.entries.map { SearchColumn(it) },
+                searchColumns = OnlinePlatform.primaryEntries.map { SearchColumn(it) },
                 songs = emptyList(),
                 message = null,
             )
@@ -389,9 +389,9 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
         viewModelScope.launch {
-            // 汽水/波点只有搜索，没有榜单/每日/歌单这些发现页内容——探活即可，
-            // 不能因为「发现内容为空」误报「音源挂了」。
-            if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN) {
+            // 汽水只有搜索，没有榜单/每日/歌单这些发现页内容——探活即可，
+            // 不能因为「发现内容为空」误报「音源挂了」。波点有每日推荐，走正常发现页取数。
+            if (platform == OnlinePlatform.QISHUI) {
                 val reachable = runCatching { repository.health(platform) }.getOrDefault(false)
                 _uiState.update {
                     if (it.platform == platform) {
@@ -414,8 +414,9 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             }.getOrNull()
             if (fresh == null || fresh.isEmpty) {
                 if (fresh != null) discoverByPlatform[platform] = fresh
-                val kugouEmpty = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT
-                val emptyMessage = if (kugouEmpty && fresh?.reachable == true) {
+                val dailyOnly = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT ||
+                    platform == OnlinePlatform.BODIAN
+                val emptyMessage = if (dailyOnly && fresh?.reachable == true) {
                     "今日推荐暂时取不到，稍后再试"
                 } else {
                     "音源暂时挂了，稍后再试"
@@ -450,8 +451,9 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 isSearching = false,
                 isRefreshing = refreshing,
                 message = if (feed.isEmpty) {
-                    val kugou = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT
-                    if (kugou && feed.reachable == true) "今日推荐暂时取不到，稍后再试"
+                    val dailyOnly = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT ||
+                        platform == OnlinePlatform.BODIAN
+                    if (dailyOnly && feed.reachable == true) "今日推荐暂时取不到，稍后再试"
                     else "音源暂时挂了，稍后再试"
                 } else null,
             )

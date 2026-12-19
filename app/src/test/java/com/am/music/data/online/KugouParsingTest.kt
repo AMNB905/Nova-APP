@@ -1,6 +1,7 @@
 package com.am.music.data.online
 
 import com.am.music.data.lyrics.LrcParser
+import com.am.music.data.model.OnlinePlatform
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -132,5 +133,59 @@ class KugouParsingTest {
             [5000,450]<0,450,0>
         """.trimIndent()
         assertEquals("[00:02.250]晴天", MusicParsing.kugouWordToLrc(raw))
+    }
+
+    @Test
+    fun healthParserReadsLoginAndVipState() {
+        val vip = parseKugouHealth("""{"code":200,"data":{"ok":true,"loggedIn":true,"vip":true}}""")
+        assertTrue(vip.ok)
+        assertTrue(vip.loggedIn)
+        assertTrue(vip.vip)
+        assertEquals(3, vip.score)
+
+        val guest = parseKugouHealth("""{"code":200,"data":{"ok":true,"loggedIn":false}}""")
+        assertTrue(guest.ok)
+        assertFalse(guest.loggedIn)
+        assertEquals(1, guest.score)
+
+        val failed = parseKugouHealth(null)
+        assertFalse(failed.ok)
+        assertEquals(0, failed.score)
+    }
+
+    @Test
+    fun editionChooserPrefersBetterHealthAndTieGoesStandard() {
+        val vip = KugouHealth(ok = true, loggedIn = true, vip = true)
+        val loggedIn = KugouHealth(ok = true, loggedIn = true, vip = false)
+        val guest = KugouHealth(ok = true, loggedIn = false, vip = false)
+        val down = KugouHealth(ok = false, loggedIn = false, vip = false)
+        assertEquals(KugouEdition.STANDARD, chooseKugouEdition(vip, vip))
+        assertEquals(KugouEdition.STANDARD, chooseKugouEdition(vip, loggedIn))
+        assertEquals(KugouEdition.CONCEPT, chooseKugouEdition(down, guest))
+        assertEquals(KugouEdition.CONCEPT, chooseKugouEdition(loggedIn, vip))
+        assertEquals(KugouEdition.STANDARD, chooseKugouEdition(down, down))
+        assertEquals(KugouEdition.CONCEPT, KugouEdition.STANDARD.other())
+        assertEquals(KugouEdition.STANDARD, KugouEdition.CONCEPT.other())
+    }
+
+    @Test
+    fun platformEntriesMergeKugouWhileKeepingLegacyKeyParseable() {
+        assertEquals(
+            listOf(
+                OnlinePlatform.QQ,
+                OnlinePlatform.NETEASE,
+                OnlinePlatform.QISHUI,
+                OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU,
+            ),
+            OnlinePlatform.primaryEntries,
+        )
+        assertEquals("酷狗", OnlinePlatform.KUGOU.label)
+        assertEquals("酷狗", OnlinePlatform.KUGOU_CONCEPT.label)
+        assertEquals(OnlinePlatform.KUGOU, OnlinePlatform.unified(OnlinePlatform.KUGOU_CONCEPT))
+        assertEquals(OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT.unified())
+        assertEquals(OnlinePlatform.BODIAN, OnlinePlatform.unified(OnlinePlatform.BODIAN))
+        assertEquals(OnlinePlatform.KUGOU_CONCEPT, OnlinePlatform.fromKey("kg"))
+        assertEquals(OnlinePlatform.KUGOU, OnlinePlatform.fromKey("kugou"))
     }
 }

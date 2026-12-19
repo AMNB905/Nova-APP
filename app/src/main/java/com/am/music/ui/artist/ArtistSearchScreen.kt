@@ -85,13 +85,17 @@ fun ArtistSearchScreen(
     LaunchedEffect(ui.searched, ui.total) {
         if (viewModel.autoOpenDone || !ui.searched || ui.total == 0) return@LaunchedEffect
         if (initialQuery.isBlank()) return@LaunchedEffect
-        val all = ui.qq + ui.netease + ui.kugou
+        val all = ui.qq + ui.netease + ui.bodian + ui.kugou
+        val preferred = initialPlatform?.unified()
         // 从某首歌点进来时优先落到同音源的歌手主页，别把酷狗的歌跳去 QQ 歌手页
         val best = all.firstOrNull {
-            it.platform == initialPlatform && it.name.normalize() == initialQuery.normalize()
+            it.platform.unified() == preferred && it.name.normalize() == initialQuery.normalize()
         } ?: all.firstOrNull { it.name.normalize() == initialQuery.normalize() }
             ?: all.singleOrNull()
-            ?: all.firstOrNull { initialPlatform != null && it.platform == initialPlatform && all.count { s -> s.name == it.name } == 1 }
+            ?: all.firstOrNull {
+                preferred != null && it.platform.unified() == preferred &&
+                    all.count { s -> s.name == it.name } == 1
+            }
         if (best != null) {
             viewModel.markAutoOpenDone()
             openAuto(best.platform, best.id, best.name)
@@ -165,6 +169,12 @@ fun ArtistSearchScreen(
                             SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
                         }
                     }
+                    if (ui.bodian.isNotEmpty()) {
+                        item(key = "hdr-bd") { ArtistSectionHeader("波点", "${ui.bodian.size} 位") }
+                        items(ui.bodian, key = { "bd-${it.id}" }) { singer ->
+                            SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
+                        }
+                    }
                     if (ui.kugou.isNotEmpty()) {
                         item(key = "hdr-kg") {
                             ArtistSectionHeader(ui.kugou.first().platform.label, "${ui.kugou.size} 位")
@@ -196,7 +206,7 @@ private fun SearchStart(
     if (history.isEmpty()) {
         EmptyState(
             title = "搜歌手",
-            subtitle = "QQ音乐、网易云和酷狗一起搜，点名字进主页",
+            subtitle = "QQ音乐、网易云、波点和酷狗一起搜，点名字进主页",
             modifier = Modifier.fillMaxSize(),
         )
         return

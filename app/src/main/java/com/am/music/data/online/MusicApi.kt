@@ -46,8 +46,9 @@ class MusicApi(
 
     private val http = MusicHttp(baseUrl, security)
     private val snapshots = MusicFeedSnapshots(http, feedCache)
-    private val catalog = MusicCatalogClient(http, snapshots)
-    private val discovery = MusicDiscoveryClient(http, snapshots)
+    private val kugou = KugouRouter(http)
+    private val catalog = MusicCatalogClient(http, snapshots, kugou)
+    private val discovery = MusicDiscoveryClient(http, snapshots, kugou)
     private val playlists = MusicPlaylistClient(http, snapshots)
 
     // ---------------------------------------------------------------- 搜索 / 取流 / 歌词
@@ -188,6 +189,12 @@ class MusicApi(
      */
     internal suspend fun getBody(id: String, params: Map<String, String>): String? =
         http.request(apiPath(id), params)
+
+    /** 酷狗歌手接口（offset 0..3：搜索/详情/作品/专辑）走统一标准版/概念版路由。 */
+    internal suspend fun getKugouArtistBody(offset: Int, params: Map<String, String>): String? =
+        kugou.withFallback { edition ->
+            http.request(apiPath(kugouArtistPathId(edition, offset)), params)
+        }
 
     companion object {
         /**

@@ -24,6 +24,7 @@ import org.json.JSONObject
 internal class MusicCatalogClient(
     private val http: MusicHttp,
     private val snapshots: MusicFeedSnapshots,
+    private val kugou: KugouRouter,
 ) {
 
     /** songmid → 数字 songid 的进程内缓存：一首歌查一次就够，切歌来回不该重复打接口。 */
@@ -36,25 +37,26 @@ internal class MusicCatalogClient(
                 OnlinePlatform.NETEASE -> http.request(apiPath("p02"), mapOf("q" to keyword))
                 // 汽水后端返回的条目与 parseSong 的通用字段一一对应，直接复用解析
                 OnlinePlatform.QISHUI -> http.request(apiPath("p26"), mapOf("q" to keyword, "n" to "30"))
-                // 波点：data 直接是条目数组（id/name/artist/album/cover/durationSec）
-                //
-                // 参数名踩过一次坑：Go 版后端（internal/source/bd）认 keyword/size，
-                // 老 Node 服务（am-bodian）认 q/n；只发老参数会被 Go 判成
-                // 400「缺少 keyword」，data 为空 → 搜索结果里永远没有波点。
-                // 所以先按新契约发，返回空/异常再按老参数补一次，两头都能活。
+                // 波点：新接口 /bd/api/search/songs 回 data.items；失败再退回旧 /bd/api/search 兜底
                 OnlinePlatform.BODIAN -> {
-                    val fresh = http.request(apiPath("p32"), mapOf("keyword" to keyword, "size" to "30"))
+                    val fresh = http.request(apiPath("p70"), mapOf("keyword" to keyword, "limit" to "30"))
                     if (bodianSearchEmpty(fresh)) {
-                        http.request(apiPath("p32"), mapOf("q" to keyword, "n" to "30")) ?: fresh
+                        http.request(apiPath("p32"), mapOf("keyword" to keyword, "size" to "30")) ?: fresh
                     } else {
                         fresh
                     }
                 }
-                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> http.request(
-                    kugouPath(platform, KugouEndpoint.SEARCH),
-                    mapOf("keyword" to keyword, "size" to "30"),
-                )
+                // 酷狗统一入口：标准版/概念版自动选路，失败回退另一版
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> kugou.withFallback { edition ->
+                    http.request(
+                        kugouPath(edition, KugouEndpoint.SEARCH),
+                        mapOf("keyword" to keyword, "size" to "30"),
+                    )
+                }
             } ?: return@withContext emptyList()
+            if (platform == OnlinePlatform.BODIAN) {
+                return@withContext MusicParsing.bodianSongs(body, "items")
+            }
             if (platform.isKugou) {
                 return@withContext MusicParsing.kugouSongs(body, platform, "items")
             }
@@ -86,11 +88,15 @@ internal class MusicCatalogClient(
                     http.request(apiPath("p30"), mapOf("id" to song.id, "quality" to quality))
                         ?: http.request(apiPath("p27"), mapOf("id" to song.id, "quality" to quality))
 
-                // 波点直链：CDN 签名短期有效，与 QQ/网易一样拿到 data.url 即播；
-                // data.ok=false 是上游取链失败（HTTP 仍是 200），按取不到流处理
+                // 新波点：/bd/api/stream 支持按档位取完整曲目；ok=false 或 isTrial=true 都按无流处理
                 OnlinePlatform.BODIAN -> {
-                    val (format, br) = if (quality == "flac") "ff" to "2000kflac" else "mp3" to "320kmp3"
-                    http.request(apiPath("p33"), mapOf("musicId" to song.id, "format" to format, "br" to br))
+                    http.request(
+                        apiPath("p71"),
+                        mapOf("musicId" to song.id, "quality" to bodianQualityParam(quality)),
+                    ) ?: run {
+                        val (format, br) = if (quality == "flac") "ff" to "2000kflac" else "mp3" to "320kmp3"
+                        http.request(apiPath("p33"), mapOf("musicId" to song.id, "format" to format, "br" to br))
+                    }
                 }
 
                 // 酷狗：只传 hash 只能拿 128k，必须带上 album_audio_id / album_id 才能取到高品与无损
@@ -102,7 +108,7 @@ internal class MusicCatalogClient(
                         if (track.albumAudioId.isNotBlank()) put("album_audio_id", track.albumAudioId)
                         if (track.albumId.isNotBlank()) put("album_id", track.albumId)
                     }
-                    kugouLinkBody(kugouPath(platform, KugouEndpoint.LINK), params)
+                    kugouLinkBody(params)
                 }
             } ?: return@withContext null
             runCatching {
@@ -111,8 +117,10 @@ internal class MusicCatalogClient(
                 if (platform == OnlinePlatform.BODIAN && data != null && !data.optBoolean("ok", true)) {
                     return@runCatching null
                 }
-                // 酷狗会员失效时上游可能只给试听片段；不把它当完整曲目播放，交给换源兜底
-                if (platform.isKugou && data?.optBoolean("isTrial", false) == true) {
+                // 酷狗/波点会员失效或版权受限时上游可能只给试听片段；不把它当完整曲目播放，交给换源兜底
+                if ((platform.isKugou || platform == OnlinePlatform.BODIAN) &&
+                    data?.optBoolean("isTrial", false) == true
+                ) {
                     return@runCatching null
                 }
                 val rawUrl = data?.optString("url").orEmpty()
@@ -164,21 +172,23 @@ internal class MusicCatalogClient(
             // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成了逐字 LRC，data 是对象取 content
             OnlinePlatform.QISHUI -> http.request(apiPath("p29"), mapOf("id" to song.id))
                 ?.let { runCatching { JSONObject(it).optJSONObject("data")?.optString("content").orEmpty() }.getOrNull() }
-            // 波点：404 = 歌词不存在（正常业务分支），data.lrc 是已转换好的标准 LRC
+            // 波点：优先用新接口的 wordTimedLyrics（KRC）转逐字 LRC，再退回 originalLrc / lrc
             OnlinePlatform.BODIAN -> {
                 val body = http.request(
                     apiPath("p34"),
                     mapOf("musicId" to song.id, "name" to song.title, "artist" to song.artist),
                 ) ?: return@withContext null
-                runCatching { JSONObject(body).optJSONObject("data")?.optString("lrc").orEmpty() }.getOrNull()
+                MusicParsing.bodianLyrics(body)
             }
-            // 酷狗：优先把 wordTimedLyrics 转成逐字 LRC，没有逐字就退回 originalLrc
+            // 酷狗：统一路由，优先把 wordTimedLyrics 转成逐字 LRC，没有逐字就退回 originalLrc
             OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
                 val track = KugouTrackCodec.decode(song.id) ?: return@withContext null
-                val body = http.request(
-                    kugouPath(platform, KugouEndpoint.LYRICS),
-                    mapOf("hash" to track.hash),
-                ) ?: return@withContext null
+                val body = kugou.withFallback { edition ->
+                    http.request(
+                        kugouPath(edition, KugouEndpoint.LYRICS),
+                        mapOf("hash" to track.hash),
+                    )?.takeIf { MusicParsing.kugouLyrics(it)?.isNotBlank() == true }
+                } ?: return@withContext null
                 MusicParsing.kugouLyrics(body)
             }
         } ?: return@withContext null
@@ -431,13 +441,13 @@ internal class MusicCatalogClient(
     }
 
     suspend fun health(platform: OnlinePlatform): Boolean = withContext(Dispatchers.IO) {
+        if (platform.isKugou) return@withContext kugou.isReachable()
         val body = when (platform) {
             OnlinePlatform.QQ -> http.request(apiPath("p20"), emptyMap())
             OnlinePlatform.NETEASE -> http.request(apiPath("p21"), emptyMap())
             OnlinePlatform.QISHUI -> http.request(apiPath("p28"), emptyMap())
             OnlinePlatform.BODIAN -> http.request(apiPath("p35"), emptyMap())
-            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT ->
-                http.request(kugouPath(platform, KugouEndpoint.HEALTH), emptyMap())
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
         } ?: return@withContext false
         runCatching {
             JSONObject(body).optJSONObject("data")?.optBoolean("ok") ?: false
@@ -463,11 +473,40 @@ internal class MusicCatalogClient(
      * 酷狗取链带重试：[http] 单次失败（上游偶发超时/风控，后端按 424 返回，或链路抖动）
      * 就直接弹「连不上服务器，检查下网络」太脆。重试节奏与预算见 [fetchKugouLinkBody]。
      */
-    private suspend fun kugouLinkBody(path: String, params: Map<String, String>): String? =
-        fetchKugouLinkBody(
-            request = { http.request(path, params, KUGOU_LINK_READ_TIMEOUT_MS) },
+    private suspend fun kugouLinkBody(params: Map<String, String>): String? {
+        val first = kugou.pick()
+        val order = listOf(first, first.other())
+        return fetchKugouLinkBody(
+            request = {
+                var lastBody: String? = null
+                for (edition in order) {
+                    val body = http.request(
+                        kugouPath(edition, KugouEndpoint.LINK),
+                        params,
+                        KUGOU_LINK_READ_TIMEOUT_MS,
+                    )
+                    if (body != null) {
+                        if (lastBody == null) lastBody = body
+                        if (kugouLinkReady(body)) {
+                            if (edition != first) kugou.markPreferred(edition)
+                            return@fetchKugouLinkBody body
+                        }
+                    }
+                }
+                lastBody
+            },
             isReady = ::kugouLinkReady,
         )
+    }
+
+    /** 波点新流媒体接口的档位参数。 */
+    private fun bodianQualityParam(quality: String): String =
+        when (quality.trim().lowercase()) {
+            "flac", "lossless", "sq" -> "LOSSLESS"
+            "320", "320k", "high", "hq" -> "HIGH"
+            "128", "128k", "standard" -> "STANDARD"
+            else -> "LOSSLESS"
+        }
 
     /** 酷狗取链响应里真的带了完整可播地址：非试听片段，且是 http/https 直链。 */
     private fun kugouLinkReady(body: String): Boolean = runCatching {
@@ -476,13 +515,14 @@ internal class MusicCatalogClient(
         kugouStreamUrl(data.optString("url").orEmpty()) != null
     }.getOrDefault(false)
 
-    /** 波点搜索体算不算「没结果」：HTTP 200 但 code≠200、或者 data 为空数组。 */
+    /** 波点搜索体算不算「没结果」：HTTP 200 但 code≠200、或者 data.items / data 为空。 */
     private fun bodianSearchEmpty(body: String?): Boolean {
         if (body.isNullOrBlank()) return true
         return runCatching {
             val json = JSONObject(body)
             val code = if (json.has("code")) json.optInt("code", -1) else 0
-            val array = json.optJSONArray("data")
+            val data = json.optJSONObject("data")
+            val array = data?.optJSONArray("items") ?: json.optJSONArray("data")
             code != 0 && code != 200 || array == null || array.length() == 0
         }.getOrDefault(true)
     }

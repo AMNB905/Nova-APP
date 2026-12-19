@@ -18,6 +18,7 @@ data class ArtistSearchUiState(
     val query: String = "",
     val qq: List<Singer> = emptyList(),
     val netease: List<Singer> = emptyList(),
+    val bodian: List<Singer> = emptyList(),
     val kugou: List<Singer> = emptyList(),
     /** 最近搜过的歌手名（本地 8 条，和在线页共用一份）。 */
     val history: List<String> = emptyList(),
@@ -26,24 +27,22 @@ data class ArtistSearchUiState(
     val failed: Boolean = false,
     val searched: Boolean = false,
 ) {
-    val total: Int get() = qq.size + netease.size + kugou.size
+    val total: Int get() = qq.size + netease.size + bodian.size + kugou.size
 }
 
 /**
- * 歌手搜索：一次搜两个源。
+ * 歌手搜索：一次搜四个源（QQ / 网易云 / 波点 / 酷狗）。
  *
- * 「搜歌手」不该让用户先想清楚记忆里的名字属于哪个平台——同名歌手在两边都有，
- * 一屏摆出来让他自己认人更快。所以不做平台切换，两个源并行发、分组显示。
+ * 「搜歌手」不该让用户先想清楚记忆里的名字属于哪个平台——同名歌手在多个平台都有，
+ * 一屏摆出来让他自己认人更快。所以不做平台切换，多个源并行发、分组显示。
  */
 class ArtistSearchViewModel(
     private val container: AppContainer,
-    /** 从酷狗概念版歌曲点进来时，歌手搜索也走概念版接口，点开的主页沿用概念版音源。 */
+    /** 从歌曲点进来时用于记住偏好；酷狗标准版/概念版已合并为统一「酷狗」入口。 */
     preferredPlatform: OnlinePlatform? = null,
 ) : ViewModel() {
 
-    private val kugouPlatform: OnlinePlatform =
-        if (preferredPlatform == OnlinePlatform.KUGOU_CONCEPT) OnlinePlatform.KUGOU_CONCEPT
-        else OnlinePlatform.KUGOU
+    private val kugouPlatform: OnlinePlatform = OnlinePlatform.KUGOU
 
     private val _ui = MutableStateFlow(ArtistSearchUiState(history = container.searchHistoryRepository.recent()))
     val ui: StateFlow<ArtistSearchUiState> = _ui.asStateFlow()
@@ -75,6 +74,7 @@ class ArtistSearchViewModel(
             _ui.value = _ui.value.copy(
                 qq = emptyList(),
                 netease = emptyList(),
+                bodian = emptyList(),
                 kugou = emptyList(),
                 loading = false,
                 failed = false,
@@ -111,6 +111,7 @@ class ArtistSearchViewModel(
         _ui.value = _ui.value.copy(
             qq = hits.qq,
             netease = hits.netease,
+            bodian = hits.bodian,
             kugou = hits.kugou,
             loading = false,
             searched = true,
@@ -136,25 +137,29 @@ class ArtistSearchViewModel(
         val repo = container.onlineMusicRepository
         val qq = async { runCatching { repo.searchSingers(q, OnlinePlatform.QQ, limit = 20) } }
         val wy = async { runCatching { repo.searchSingers(q, OnlinePlatform.NETEASE, limit = 20) } }
+        val bd = async { runCatching { repo.searchSingers(q, OnlinePlatform.BODIAN, limit = 20) } }
         val kg = async { runCatching { repo.searchSingers(q, kugouPlatform, limit = 20) } }
         val a = qq.await()
         val b = wy.await()
+        val d = bd.await()
         val c = kg.await()
         Hits(
             qq = a.getOrDefault(emptyList()),
             netease = b.getOrDefault(emptyList()),
+            bodian = d.getOrDefault(emptyList()),
             kugou = c.getOrDefault(emptyList()),
-            ok = a.isSuccess || b.isSuccess || c.isSuccess,
+            ok = a.isSuccess || b.isSuccess || d.isSuccess || c.isSuccess,
         )
     }
 
     private data class Hits(
         val qq: List<Singer>,
         val netease: List<Singer>,
+        val bodian: List<Singer>,
         val kugou: List<Singer>,
         val ok: Boolean,
     ) {
-        val isEmpty: Boolean get() = qq.isEmpty() && netease.isEmpty() && kugou.isEmpty()
+        val isEmpty: Boolean get() = qq.isEmpty() && netease.isEmpty() && bodian.isEmpty() && kugou.isEmpty()
     }
 
     private companion object {
