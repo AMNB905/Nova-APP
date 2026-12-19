@@ -167,7 +167,7 @@ class MusicApi(
     // ---------------------------------------------------------------- 工具
 
     /**
-     * 听歌识曲：把 8kHz/16bit/单声道 PCM 原样 POST 给 `qq/api/recognize?pcm=1`。
+     * 听歌识曲：把 8kHz/16bit/单声道 PCM 同时 POST 给 QQ 与酷狗两个识曲接口，先听出有效结果的用。
      */
     suspend fun recognize(pcm: ByteArray): Song? = catalog.recognize(pcm)
 

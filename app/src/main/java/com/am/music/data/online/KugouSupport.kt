@@ -2,7 +2,12 @@ package com.am.music.data.online
 
 import com.am.music.data.model.OnlinePlatform
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 
 /**
  * 酷狗曲目身份：播放/歌词都要 hash，但高音质直链还依赖 album_audio_id 与 album_id。
@@ -118,3 +123,40 @@ internal suspend fun fetchKugouLinkBody(
 }
 
 private fun elapsedMs(startedAtNs: Long): Long = (System.nanoTime() - startedAtNs) / 1_000_000
+
+/** 酷狗识曲单次读超时：后端识曲最长等 30 秒兜底，客户端给足余量拿到它的真实结果。 */
+internal const val KUGOU_RECOGNIZE_READ_TIMEOUT_MS = 35_000
+
+/**
+ * 两路并发、先出结果先用：听歌识曲同时打 QQ 与酷狗，谁先听出有效歌曲就用谁。
+ *
+ * [first] / [second] 同时在 [scope] 上起跑。先返回的一路非空 → 立即用它，另一路取消不再等
+ * （两路都跑在阻塞 IO 上，取消打断不了已经发出去的请求，但不会拖住调用方）；
+ * 先结束的一路是空结果（没听出来/失败）→ 继续等另一路；两路都没结果才返回 null。
+ */
+internal suspend fun <T : Any> raceFirstNonNull(
+    scope: CoroutineScope,
+    first: suspend () -> T?,
+    second: suspend () -> T?,
+): T? {
+    val firstJob = scope.async { safeRecognizeCall(first) }
+    val secondJob = scope.async { safeRecognizeCall(second) }
+    return try {
+        val (done, value) = select<Pair<Deferred<T?>, T?>> {
+            firstJob.onAwait { firstJob to it }
+            secondJob.onAwait { secondJob to it }
+        }
+        value ?: (if (done === firstJob) secondJob else firstJob).await()
+    } finally {
+        firstJob.cancel()
+        secondJob.cancel()
+    }
+}
+
+private suspend fun <T : Any> safeRecognizeCall(block: suspend () -> T?): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    null
+}

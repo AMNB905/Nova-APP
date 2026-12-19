@@ -61,7 +61,8 @@ internal class MusicHttp(
         path: String,
         params: Map<String, String>,
         body: ByteArray,
-    ): String? = execute("POST", path, buildQuery(params), body)
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): String? = execute("POST", path, buildQuery(params), body, readTimeoutMs)
 
     private fun buildQuery(params: Map<String, String>): String =
         params.entries

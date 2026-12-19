@@ -27,8 +27,8 @@ android {
         // 故意对齐参考项目（targetSdk 34）：targetSdk 35/36 上 overlay 悬浮窗的触摸行为
         // 与 34 不同（真机上表现为「看得见但点不动」），先回到 34 验证再决定要不要升。
         targetSdk = 34
-        versionCode = 251
-        versionName = "0.8.38"
+        versionCode = 252
+        versionName = "0.8.39"
 
         // 官方签名证书 SHA-256：下载来的包必须由这把钥匙签过才允许交给系统安装器
         buildConfigField(
@@ -48,6 +48,12 @@ android {
                 keyPassword = signingProp("AMMUSIC_KEY_PASSWORD")
             }
         }
+    }
+
+    // 本地单测跑在 JVM 上：android.jar 里的桩方法默认抛异常，改成返回默认值（null/0），
+    // 这样带 Uri 等类型字段的解析函数也能在单测里跑通
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     buildTypes {
@@ -114,6 +120,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    // 本地单测需要真的 org.json（android.jar 里的只是会抛异常的桩）：用来验证识曲等接口解析
+    testImplementation("org.json:json:20240303")
 }
 
 

@@ -312,6 +312,100 @@ internal object MusicParsing {
         )
     }
 
+    /** 酷狗听歌识曲解析出来的纯字段（不碰 android.net.Uri，本地单测可直接验证）。 */
+    data class KugouRecognizeTrack(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val coverUrl: String?,
+        val sourceId: String,
+    )
+
+    /**
+     * 酷狗听歌识曲（`POST /kugou/api/recognize`）第一首命中 → 曲目字段。
+     *
+     * 响应 `data.hit` / `data.songs[]`：命中项里 hash 按音质分字段给，取第一个非空的当曲目 hash；
+     * `mixsongid` 就是取链要的 album_audio_id，`album_id` 缺省时从 album[0].albumid 兜底。
+     * `album` / `authors` 兼容数组与单个对象两种形态（上游两种都会给）。
+     */
+    fun kugouRecognizeTrack(body: String): KugouRecognizeTrack? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
+        if (!data.optBoolean("hit")) return@runCatching null
+        val obj = data.optJSONArray("songs")?.optJSONObject(0) ?: return@runCatching null
+        val hash = listOf("hash_128", "hash_320", "hash_flac", "hash_high", "hash_hit")
+            .map { obj.optString(it).trim() }
+            .firstOrNull { it.isNotBlank() }
+            ?: return@runCatching null
+        val album = firstObject(obj, "album")
+        val albumId = obj.optString("album_id").trim()
+            .ifBlank { album?.optString("albumid").orEmpty().trim() }
+        val albumAudioId = obj.optString("mixsongid").trim()
+        val cover = kugouCoverUrl(album?.optString("img").orEmpty())
+        val rawDuration = obj.optLong("timelength_128", 0L).takeIf { it > 0L }
+            ?: obj.optLong("timelength_320", 0L).coerceAtLeast(0L)
+        KugouRecognizeTrack(
+            id = KugouTrackCodec.encode(hash, albumAudioId, albumId),
+            title = obj.optString("songname").trim().ifBlank { "未命名歌曲" },
+            artist = kugouRecognizeArtist(obj),
+            album = album?.optString("albumname").orEmpty().trim(),
+            durationMs = kugouDurationMs(rawDuration),
+            coverUrl = cover,
+            sourceId = hash,
+        )
+    }.getOrNull()
+
+    /** 酷狗听歌识曲第一首命中 → [Song]（KUGOU 曲目，id 带 hash/album_audio_id/album_id）。 */
+    fun kugouRecognizeSong(body: String, platform: OnlinePlatform): Song? {
+        val track = kugouRecognizeTrack(body) ?: return null
+        return Song(
+            id = track.id,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            uri = android.net.Uri.EMPTY,
+            albumArtUri = track.coverUrl?.let { android.net.Uri.parse(it) },
+            source = SongSource.ONLINE,
+            platform = platform,
+            coverUrl = track.coverUrl,
+            sourceId = track.sourceId,
+        )
+    }
+
+    /** `album` / `authors` 上游可能给数组也可能给单个对象：统一取第一个对象。 */
+    private fun firstObject(obj: JSONObject, key: String): JSONObject? =
+        obj.optJSONArray(key)?.optJSONObject(0) ?: obj.optJSONObject(key)
+
+    /** 酷狗封面 img 里的 `{size}` 占位符换成 500（与后端取歌封面一致）；不是 http 地址则丢弃。 */
+    private fun kugouCoverUrl(raw: String): String? {
+        val filled = raw.trim().replace("{size}", "500")
+        if (filled.isBlank()) return null
+        return url(filled)
+    }
+
+    /** 识曲歌手：singername 优先，其次 author_name，再退 authors[]；多个用「、」连起来。 */
+    private fun kugouRecognizeArtist(obj: JSONObject): String {
+        val single = obj.optString("singername").trim().ifBlank { obj.optString("author_name").trim() }
+        if (single.isNotBlank()) return single
+        val names = obj.optJSONArray("authors")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.optString("author_name").orEmpty().trim().takeIf { it.isNotBlank() }
+            }
+        } ?: listOfNotNull(
+            obj.optJSONObject("authors")?.optString("author_name").orEmpty().trim().takeIf { it.isNotBlank() },
+        )
+        return names.joinToString("、").ifBlank { "未知艺术家" }
+    }
+
+    /** 识曲给的时长单位没写明（秒或毫秒都可能）：≥ 10000 按毫秒，否则按秒换算。 */
+    private fun kugouDurationMs(raw: Long): Long = when {
+        raw <= 0L -> 0L
+        raw >= 10_000L -> raw
+        else -> raw * 1000L
+    }
+
     /** 酷狗逐字歌词一行：`[行开始ms,行时长ms]` + `<字偏移ms,字时长ms,0>字`。 */
     private val KUGOU_LINE = Regex("^\\[(\\d+),(\\d+)]")
     private val KUGOU_WORD = Regex("<(-?\\d+),(\\d+)(?:,-?\\d+)?>([^<\\[]*)")

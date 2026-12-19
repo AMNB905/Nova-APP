@@ -9,7 +9,9 @@ import com.am.music.data.model.SongSource
 import com.am.music.data.model.VideoClip
 import com.am.music.playback.QishuiStreams
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -323,18 +325,33 @@ internal class MusicCatalogClient(
             }.getOrNull()
         }
 
+    /** 识曲并发用作用域：两路在飞互不拖累，页面取消也不会把已经发出的公共请求打断。 */
+    private val recognizeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
-     * 听歌识曲：把 8kHz/16bit/单声道 PCM 原样 POST 给 `qq/api/recognize?pcm=1`。
-     * 上游 3 秒起可识别，8~12 秒最稳；识别不到时后端返回 `hit=false` / `msg="not_match"`。
+     * 听歌识曲：同一段 8kHz/16bit/单声道 PCM 同时打 QQ 与酷狗两路，谁先听出有效歌曲用谁。
+     *
+     * - QQ：`qq/api/recognize?pcm=1`，上游 3 秒起可识别，8~12 秒最稳；
+     * - 酷狗：`kugou/api/recognize?sample_rate=8000`，服务端按 8k 重采样后送酷狗指纹。
+     *
+     * 两路并发比顺序请求更稳也更快：QQ 命中通常先回来，酷狗慢一点但曲库互补，
+     * 一路没听出来（或失败）时另一路仍有机会；两路都没结果才返回 null。
      */
-    suspend fun recognize(pcm: ByteArray): Song? = withContext(Dispatchers.IO) {
-        val body = http.post(apiPath("p19"), mapOf("pcm" to "1"), pcm) ?: return@withContext null
-        runCatching {
-            val data = JSONObject(body).optJSONObject("data") ?: return@withContext null
-            if (!data.optBoolean("hit")) return@withContext null
-            val song = data.optJSONArray("songs")?.optJSONObject(0) ?: return@withContext null
+    suspend fun recognize(pcm: ByteArray): Song? = raceFirstNonNull(
+        scope = recognizeScope,
+        first = { recognizeQq(pcm) },
+        second = { recognizeKugou(pcm) },
+    )
+
+    /** QQ 识曲：识别不到时后端返回 `hit=false` / `msg="not_match"`。 */
+    private suspend fun recognizeQq(pcm: ByteArray): Song? {
+        val body = http.post(apiPath("p19"), mapOf("pcm" to "1"), pcm) ?: return null
+        return runCatching {
+            val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
+            if (!data.optBoolean("hit")) return@runCatching null
+            val song = data.optJSONArray("songs")?.optJSONObject(0) ?: return@runCatching null
             val mid = song.optString("songmid")
-            if (mid.isBlank()) return@withContext null
+            if (mid.isBlank()) return@runCatching null
             val albumMid = song.optString("albummid")
             val cover = if (albumMid.isBlank()) {
                 ""
@@ -355,6 +372,21 @@ internal class MusicCatalogClient(
                 coverUrl = httpUrl(cover),
             )
         }.getOrNull()
+    }
+
+    /**
+     * 酷狗识曲：同一段 8k PCM 带 `sample_rate=8000` 上传。
+     * 解析出的曲目 id 带 hash / album_audio_id / album_id，后面的取链、歌词与搜进来的酷狗歌同一条链路。
+     * 读超时单独放宽到 [KUGOU_RECOGNIZE_READ_TIMEOUT_MS]：后端最长等 30 秒，不能用默认 20 秒提前掐断。
+     */
+    private suspend fun recognizeKugou(pcm: ByteArray): Song? {
+        val body = http.post(
+            apiPath("p69"),
+            mapOf("sample_rate" to "8000"),
+            pcm,
+            KUGOU_RECOGNIZE_READ_TIMEOUT_MS,
+        ) ?: return null
+        return MusicParsing.kugouRecognizeSong(body, OnlinePlatform.KUGOU)
     }
 
     /**
