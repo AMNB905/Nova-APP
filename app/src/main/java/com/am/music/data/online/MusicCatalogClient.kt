@@ -113,7 +113,10 @@ internal class MusicCatalogClient(
                 if (platform.isKugou && data?.optBoolean("isTrial", false) == true) {
                     return@runCatching null
                 }
-                val url = httpUrl(data?.optString("url").orEmpty()) ?: return@runCatching null
+                val rawUrl = data?.optString("url").orEmpty()
+                // 酷狗概念版 CDN 不支持 HTTPS，不能走通用 http→https 抬升，保留原始协议
+                val url = (if (platform.isKugou) kugouStreamUrl(rawUrl) else httpUrl(rawUrl))
+                    ?: return@runCatching null
                 if (platform == OnlinePlatform.QISHUI && !url.contains("/qs/api/stream")) {
                     // streaminfo 返回的是加密 CDN 直链：登记密钥，播放/下载由 Qishui 解密链路处理
                     data?.optString("key")?.takeIf { it.length == 32 }?.let {

@@ -30,6 +30,16 @@ class KugouParsingTest {
     }
 
     @Test
+    fun kugouStreamUrlKeepsOriginalScheme() {
+        val http = "http://fs.youthandroid2.kugou.com/202612191156/abc/yp/full/song.flac"
+        assertEquals(http, kugouStreamUrl("  $http  "))
+        val https = "https://fsandroid.kugou.com/202612191156/abc/yp/full/song.flac"
+        assertEquals(https, kugouStreamUrl(https))
+        assertEquals(null, kugouStreamUrl(""))
+        assertEquals(null, kugouStreamUrl("ftp://example.com/a.mp3"))
+    }
+
+    @Test
     fun convertsWordTimedLyricsToWordLrc() {
         val raw = """
             [ti:晴天]

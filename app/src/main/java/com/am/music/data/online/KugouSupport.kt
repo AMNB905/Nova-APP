@@ -57,3 +57,15 @@ internal fun kugouQualityParam(quality: String): String =
         "128", "128k", "standard" -> "128"
         else -> "highest"
     }
+
+/**
+ * 酷狗播放直链原样保留 http/https。
+ *
+ * 概念版 CDN（`fs.youthandroid2.kugou.com`）不支持 HTTPS：证书域名不匹配，强行抬成
+ * https 会握手失败放不出声；普通歌曲的 http 直链同样能正常返回音频。
+ * 明文权限只对 `kugou.com` 域名放开，见 `res/xml/network_security_config.xml`。
+ */
+internal fun kugouStreamUrl(raw: String): String? {
+    val value = raw.trim()
+    return value.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+}
