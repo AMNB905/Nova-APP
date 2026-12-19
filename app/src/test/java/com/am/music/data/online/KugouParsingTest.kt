@@ -1,6 +1,7 @@
 package com.am.music.data.online
 
 import com.am.music.data.lyrics.LrcParser
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +38,59 @@ class KugouParsingTest {
         assertEquals(https, kugouStreamUrl(https))
         assertEquals(null, kugouStreamUrl(""))
         assertEquals(null, kugouStreamUrl("ftp://example.com/a.mp3"))
+    }
+
+    @Test
+    fun kugouLinkRetriesTransientFailureUntilReady() = runBlocking {
+        var calls = 0
+        val good = """{"data":{"isTrial":false,"url":"http://fsandroid.kugou.com/a.mp3"}}"""
+        val body = fetchKugouLinkBody(
+            request = {
+                calls++
+                if (calls < 3) null else good
+            },
+            isReady = { it.contains("http://") },
+            delaysMs = longArrayOf(0L, 1L, 1L),
+        )
+        assertEquals(good, body)
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun kugouLinkReturnsFirstReadyBodyWithoutRetry() = runBlocking {
+        var calls = 0
+        val body = fetchKugouLinkBody(
+            request = { calls++; "ready" },
+            isReady = { true },
+            delaysMs = longArrayOf(0L, 1L, 1L),
+        )
+        assertEquals("ready", body)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun kugouLinkGivesUpAfterLastAttemptAndKeepsLastBody() = runBlocking {
+        var calls = 0
+        val empty = """{"code":200,"data":{"url":""}}"""
+        val body = fetchKugouLinkBody(
+            request = { calls++; empty },
+            isReady = { false },
+            delaysMs = longArrayOf(0L, 1L, 1L),
+        )
+        assertEquals(3, calls)
+        assertEquals(empty, body)
+    }
+
+    @Test
+    fun kugouLinkStopsWhenAttemptIsSlow() = runBlocking {
+        var calls = 0
+        fetchKugouLinkBody(
+            request = { calls++; null },
+            isReady = { false },
+            delaysMs = longArrayOf(0L, 1L, 1L),
+            slowAttemptMs = 0L,
+        )
+        assertEquals(1, calls)
     }
 
     @Test

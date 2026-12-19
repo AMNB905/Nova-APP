@@ -100,7 +100,7 @@ internal class MusicCatalogClient(
                         if (track.albumAudioId.isNotBlank()) put("album_audio_id", track.albumAudioId)
                         if (track.albumId.isNotBlank()) put("album_id", track.albumId)
                     }
-                    http.request(kugouPath(platform, KugouEndpoint.LINK), params)
+                    kugouLinkBody(kugouPath(platform, KugouEndpoint.LINK), params)
                 }
             } ?: return@withContext null
             runCatching {
@@ -425,6 +425,23 @@ internal class MusicCatalogClient(
         val array = JSONObject(body ?: return false)
             .optJSONObject("data")?.optJSONArray("songs") ?: return false
         array.length() > 0
+    }.getOrDefault(false)
+
+    /**
+     * 酷狗取链带重试：[http] 单次失败（上游偶发超时/风控，后端按 424 返回，或链路抖动）
+     * 就直接弹「连不上服务器，检查下网络」太脆。重试节奏与预算见 [fetchKugouLinkBody]。
+     */
+    private suspend fun kugouLinkBody(path: String, params: Map<String, String>): String? =
+        fetchKugouLinkBody(
+            request = { http.request(path, params, KUGOU_LINK_READ_TIMEOUT_MS) },
+            isReady = ::kugouLinkReady,
+        )
+
+    /** 酷狗取链响应里真的带了完整可播地址：非试听片段，且是 http/https 直链。 */
+    private fun kugouLinkReady(body: String): Boolean = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return false
+        if (data.optBoolean("isTrial", false)) return false
+        kugouStreamUrl(data.optString("url").orEmpty()) != null
     }.getOrDefault(false)
 
     /** 波点搜索体算不算「没结果」：HTTP 200 但 code≠200、或者 data 为空数组。 */

@@ -2,6 +2,7 @@ package com.am.music.data.online
 
 import com.am.music.data.model.OnlinePlatform
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * 酷狗曲目身份：播放/歌词都要 hash，但高音质直链还依赖 album_audio_id 与 album_id。
@@ -69,3 +70,51 @@ internal fun kugouStreamUrl(raw: String): String? {
     val value = raw.trim()
     return value.takeIf { it.startsWith("http://") || it.startsWith("https://") }
 }
+
+/** 酷狗取链重试间隔：首次立即发，失败后隔 400ms、1s 各再试一次。 */
+internal val KUGOU_LINK_RETRY_DELAYS_MS = longArrayOf(0L, 400L, 1_000L)
+
+/** 酷狗取链单次读超时：后端整条取链最多等 18 秒兜底，给足余量拿到它的真实结果。 */
+internal const val KUGOU_LINK_READ_TIMEOUT_MS = 25_000
+
+/** 一次取链等了这么久还没结果（多半是超时/断网），就不再续试。 */
+internal const val KUGOU_LINK_SLOW_ATTEMPT_MS = 12_000L
+
+/** 重试总预算：超过这个时长直接收手，避免点歌长时间干等。 */
+internal const val KUGOU_LINK_RETRY_BUDGET_MS = 30_000L
+
+/**
+ * 酷狗取链的「带重试取回」。
+ *
+ * 酷狗上游偶发超时/风控（后端按 424 返回）或链路抖动时，单次失败就直接弹
+ * 「连不上服务器，检查下网络」太脆，这里按 [delaysMs] 最多试 3 次（失败后隔 400ms、1s）；
+ * 总耗时控制在 [budgetMs] 内，某次请求等了超过 [slowAttemptMs] 就不再续试，免得点歌干等。
+ *
+ * [isReady] 判断响应体是否真的带了完整可播地址（非试听、http/https 直链）。
+ * 返回第一份能用的响应体；都不行时返回最后一次拿到的响应体，交给调用方按取不到地址处理。
+ */
+internal suspend fun fetchKugouLinkBody(
+    request: suspend () -> String?,
+    isReady: (String) -> Boolean,
+    delaysMs: LongArray = KUGOU_LINK_RETRY_DELAYS_MS,
+    slowAttemptMs: Long = KUGOU_LINK_SLOW_ATTEMPT_MS,
+    budgetMs: Long = KUGOU_LINK_RETRY_BUDGET_MS,
+): String? {
+    val startedAt = System.nanoTime()
+    var lastBody: String? = null
+    for ((attempt, delayMs) in delaysMs.withIndex()) {
+        if (delayMs > 0) delay(delayMs)
+        if (attempt > 0 && elapsedMs(startedAt) >= budgetMs) break
+        val attemptStartedAt = System.nanoTime()
+        val body = request()
+        val cost = elapsedMs(attemptStartedAt)
+        if (body != null) {
+            lastBody = body
+            if (isReady(body)) return body
+        }
+        if (cost >= slowAttemptMs) break
+    }
+    return lastBody
+}
+
+private fun elapsedMs(startedAtNs: Long): Long = (System.nanoTime() - startedAtNs) / 1_000_000
