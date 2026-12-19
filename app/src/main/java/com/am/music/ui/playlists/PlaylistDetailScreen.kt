@@ -110,7 +110,7 @@ fun PlaylistDetailScreen(
     },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val playAction = rememberPlayAction(container)
     // 正在一起听时，整张歌单可以一把推进房间队列
@@ -407,7 +407,7 @@ fun PlaylistDetailScreen(
                                 )
                                 PlaylistSongRow(
                                     song = song,
-                                    isCurrent = playbackState.currentSong?.key == song.key,
+                                    isCurrent = currentSongKey == song.key,
                                     isDragging = isDragging,
                                     showHandle = !searching,
                                     onMore = { actionSong = song },
@@ -433,7 +433,7 @@ fun PlaylistDetailScreen(
                         if (draggingSong != null) {
                             PlaylistSongRow(
                                 song = draggingSong,
-                                isCurrent = playbackState.currentSong?.key == draggingSong.key,
+                                isCurrent = currentSongKey == draggingSong.key,
                                 isDragging = true,
                                 showHandle = !searching,
                                 onMore = {},

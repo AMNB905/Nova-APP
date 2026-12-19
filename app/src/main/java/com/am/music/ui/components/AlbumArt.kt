@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,22 +122,35 @@ fun AlbumArt(
                 animationSpec = Motion.settle(),
                 label = "coverFlip",
             )
-            // 漂移只在播放时跑，暂停时用 700ms 收回去，不会「啪」地停住
-            val driftClock = rememberInfiniteTransition(label = "coverDrift")
-            val driftRaw by driftClock.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(14000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "coverDriftValue",
-            )
+            // 列表缩略图 drift=false，不创建永不停止的时钟；大封面暂停时等回缩动画
+            // 结束后再销毁时钟，保留原来的柔和收尾。
+            var driftClockEnabled by remember(model) { mutableStateOf(drift) }
+            LaunchedEffect(drift, model) {
+                if (drift) driftClockEnabled = true
+            }
             val driftOn by animateFloatAsState(
                 targetValue = if (drift) 1f else 0f,
                 animationSpec = tween(700),
                 label = "coverDriftOn",
+                finishedListener = { value ->
+                    if (!drift && value == 0f) driftClockEnabled = false
+                },
             )
+            val driftRaw = if (driftClockEnabled) {
+                val driftClock = rememberInfiniteTransition(label = "coverDrift")
+                val value by driftClock.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(14000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "coverDriftValue",
+                )
+                value
+            } else {
+                0f
+            }
             AsyncImage(
                 model = request,
                 contentDescription = null,

@@ -81,7 +81,7 @@ fun RecentScreen(
     viewModel: RecentViewModel = viewModel { RecentViewModel(container) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val playAction = rememberPlayAction(container)
 
@@ -227,7 +227,7 @@ modifier = Modifier.weight(1f),
                         ) { index, song ->
                             SongItem(
                                 song = song,
-                                isCurrent = playbackState.currentSong?.key == song.key,
+                                isCurrent = currentSongKey == song.key,
                                 onClick = { playAction(searchList, index) },
                                 onMoreClick = { actionSong = song },
                                 modifier = animateListItem(),
@@ -243,7 +243,7 @@ modifier = Modifier.weight(1f),
                             // animateItem：删掉一首时下面的行滑上来补位，而不是「啪」地跳一格
                             SongItem(
                                 song = entry.song,
-                                isCurrent = playbackState.currentSong?.key == entry.song.key,
+                                isCurrent = currentSongKey == entry.song.key,
                                 onClick = { if (index >= 0) playAction(flatSongs, index) },
                                 onMoreClick = { actionSong = entry.song },
                                 modifier = animateListItem(),

@@ -92,7 +92,7 @@ fun OnlineMusicScreen(
     viewModel: OnlineMusicViewModel = viewModel { OnlineMusicViewModel(container) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val play = rememberPlayAction(container)
@@ -122,7 +122,7 @@ fun OnlineMusicScreen(
                 SearchBoard(
                     columns = uiState.searchColumns,
                     currentPlatform = uiState.platform,
-                    currentKey = playbackState.currentSong?.key,
+                    currentKey = currentSongKey,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     onPlayAt = { index ->
                         keyboard?.hide()
@@ -280,7 +280,7 @@ fun OnlineMusicScreen(
             playlist = uiState.openedPlaylist,
             songs = uiState.songs,
             loading = uiState.isSearching && uiState.songs.isEmpty(),
-            currentKey = playbackState.currentSong?.key,
+            currentKey = currentSongKey,
             onPlayAll = viewModel::playAll,
             onPlayAt = { index ->
                 keyboard?.hide()

@@ -37,11 +37,11 @@ class LocalMusicViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun load() {
+    fun load(forceRefresh: Boolean = false) {
         if (_uiState.value.isLoading) return
         _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
-            val songs = container.localMusicRepository.loadSongs()
+            val songs = container.localMusicRepository.loadSongs(forceRefresh)
             _uiState.update { it.copy(songs = songs, isLoading = false) }
         }
     }

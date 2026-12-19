@@ -104,7 +104,7 @@ fun FavoritesScreen(
     viewModel: FavoritesViewModel = viewModel { FavoritesViewModel(container) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -359,7 +359,7 @@ fun FavoritesScreen(
                                     )
                                     FavoriteSongRow(
                                         song = song,
-                                        isCurrent = playbackState.currentSong?.key == song.key,
+                                        isCurrent = currentSongKey == song.key,
                                         isDragging = isDragging,
                                         showHandle = !searching,
                                         onMore = { actionSong = song },
@@ -385,7 +385,7 @@ fun FavoritesScreen(
                             if (draggingSong != null) {
                                 FavoriteSongRow(
                                     song = draggingSong,
-                                    isCurrent = playbackState.currentSong?.key == draggingSong.key,
+                                    isCurrent = currentSongKey == draggingSong.key,
                                     isDragging = true,
                                     showHandle = !searching,
                                     onMore = {},

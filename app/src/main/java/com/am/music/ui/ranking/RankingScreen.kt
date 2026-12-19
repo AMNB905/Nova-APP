@@ -80,7 +80,7 @@ fun RankingScreen(
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val classify by viewModel.classify.collectAsStateWithLifecycle()
     val classifyNames by viewModel.classifyNames.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     val play = rememberPlayAction(container)
     // 上行 key 与曲目绑成一条记录：上游重复也唯一，且不会出现「key 数组和列表错位」
     val rankRows = remember(songs) { songs.keyedRows { it.key } }
@@ -226,7 +226,7 @@ fun RankingScreen(
                 RankSongRow(
                     rank = index + 1,
                     song = song,
-                    isCurrent = song.key == playbackState.currentSong?.key,
+                    isCurrent = song.key == currentSongKey,
                     onClick = { play(songs, index) },
                     // 换榜（新 key 进场）淡入；同名歌曲换位走 placement 弹簧，行会滑过去而不是瞬移
                     modifier = Modifier.animateItem(

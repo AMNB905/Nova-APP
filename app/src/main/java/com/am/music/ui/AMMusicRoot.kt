@@ -194,7 +194,7 @@ fun AMMusicRoot(container: AppContainer) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
 
     // 冷启动动画：只在进程首次启动播一次；播放期间页面已经在底下加载好
     var showSplash by remember { mutableStateOf(NovaSplashGate.consume()) }
@@ -385,7 +385,7 @@ fun AMMusicRoot(container: AppContainer) {
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
     val showBottomBars = currentRoute != null && currentRoute !in BOTTOM_BARS_HIDDEN_ROUTES
-    val hasMiniPlayer = playbackState.currentSong != null
+    val hasMiniPlayer = currentSongKey != null
     val bottomInset = NAV_BAR_HEIGHT + BOTTOM_GAP + navigationBarBottomPadding() +
         if (hasMiniPlayer) MINI_PLAYER_HEIGHT + BOTTOM_GAP else 0.dp
     // 浮岛收起后，页面内容要一直画到屏幕底边，但最后一行/最后一个按钮不能压在手势条上，
@@ -623,7 +623,7 @@ fun AMMusicRoot(container: AppContainer) {
                                 modifier = inner.fillMaxWidth(),
                             ) {
                                 MiniPlayer(
-                                    state = playbackState,
+                                    stateFlow = container.playbackManager.state,
                                     onTogglePlayPause = container.playbackManager::togglePlayPause,
                                     onNext = container.playbackManager::next,
                                     // 迷你条上右滑回上一首（左滑下一首由组件自己处理）

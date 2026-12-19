@@ -78,7 +78,7 @@ fun ArtistScreen(
     },
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     val playAction = rememberPlayAction(container)
     var actionSong by remember { mutableStateOf<Song?>(null) }
     var briefExpanded by remember { mutableStateOf(false) }
@@ -218,7 +218,7 @@ fun ArtistScreen(
                     itemsIndexed(ui.songs, key = { _, song -> song.key }) { index, song ->
                         SongItem(
                             song = song,
-                            isCurrent = playbackState.currentSong?.key == song.key,
+                            isCurrent = currentSongKey == song.key,
                             onClick = { playAction(ui.songs, index) },
                             onMoreClick = { actionSong = song },
                             modifier = animateListItem(),

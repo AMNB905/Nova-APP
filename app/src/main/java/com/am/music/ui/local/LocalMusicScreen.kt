@@ -99,7 +99,7 @@ fun LocalMusicScreen(
     viewModel: LocalMusicViewModel = viewModel { LocalMusicViewModel(container) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<Song?>(null) }
 
     // 多选：本地页两段（已下载 / 本机）用同一套选择状态，批量删除能一次跨两段
@@ -126,14 +126,20 @@ fun LocalMusicScreen(
     val hasDownloads = uiState.downloads.isNotEmpty()
 
     // 「添加顺序」= 保持扫描顺序；其余按用户选的维度过
-    val comparator: Comparator<Song>? = when (sortIndex) {
-        1 -> compareBy<Song> { it.title.lowercase() }.thenBy { it.artist.lowercase() }
-        2 -> compareBy<Song> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
-        3 -> compareByDescending<Song> { it.durationMs }
-        else -> null
+    val comparator: Comparator<Song>? = remember(sortIndex) {
+        when (sortIndex) {
+            1 -> compareBy<Song> { it.title.lowercase() }.thenBy { it.artist.lowercase() }
+            2 -> compareBy<Song> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
+            3 -> compareByDescending<Song> { it.durationMs }
+            else -> null
+        }
     }
-    val downloads = comparator?.let { uiState.downloads.sortedWith(it) } ?: uiState.downloads
-    val localSongs = comparator?.let { uiState.songs.sortedWith(it) } ?: uiState.songs
+    val downloads = remember(uiState.downloads, comparator) {
+        comparator?.let { uiState.downloads.sortedWith(it) } ?: uiState.downloads
+    }
+    val localSongs = remember(uiState.songs, comparator) {
+        comparator?.let { uiState.songs.sortedWith(it) } ?: uiState.songs
+    }
 
     val q = query.trim()
     val searching = q.isNotEmpty()
@@ -148,7 +154,8 @@ fun LocalMusicScreen(
             }
     }
     // 「播放全部」和点歌都基于当前看到的那一份：搜索结果里点一首，队列就是搜索结果
-    val visible = if (searching) results else downloads + localSongs
+    val allSongs = remember(downloads, localSongs) { downloads + localSongs }
+    val visible = if (searching) results else allSongs
     val localTotalMs = remember(localSongs) { localSongs.sumOf { it.durationMs } }
 
     // 权限 / 扫库 / 空 / 列表 四态之间也走同一套置换：
@@ -298,7 +305,10 @@ fun LocalMusicScreen(
                             }
                         }
                     }
-                    MotionIconButton(onClick = viewModel::load, modifier = Modifier.size(36.dp)) {
+                    MotionIconButton(
+                        onClick = { viewModel.load(forceRefresh = true) },
+                        modifier = Modifier.size(36.dp),
+                    ) {
                         // 扫描时图标自己转：转一圈是「在动」，停住是「扫完了」，不用另加进度条。
                         // 不在扫描时压根不建这个无限动画，省得空转掉帧。
                         val angle = if (uiState.isLoading) {
@@ -393,7 +403,7 @@ fun LocalMusicScreen(
                     itemsIndexed(results, key = { i, song -> "hit:${song.key}@$i" }) { index, song ->
                         SongItem(
                             song = song,
-                            isCurrent = playbackState.currentSong?.key == song.key,
+                            isCurrent = currentSongKey == song.key,
                             modifier = animateListItem(),
                             selectionMode = selecting,
                             selected = song.key in selected,
@@ -427,7 +437,7 @@ fun LocalMusicScreen(
                     itemsIndexed(downloads, key = { i, song -> "dl:${song.key}@$i" }) { index, song ->
                         SongItem(
                             song = song,
-                            isCurrent = playbackState.currentSong?.key == song.key,
+                            isCurrent = currentSongKey == song.key,
                             modifier = animateListItem(),
                             selectionMode = selecting,
                             selected = song.key in selected,
@@ -464,7 +474,7 @@ fun LocalMusicScreen(
                     itemsIndexed(localSongs, key = { i, song -> "local:${song.key}@$i" }) { index, song ->
                         SongItem(
                             song = song,
-                            isCurrent = playbackState.currentSong?.key == song.key,
+                            isCurrent = currentSongKey == song.key,
                             modifier = animateListItem(),
                             selectionMode = selecting,
                             selected = song.key in selected,
@@ -503,7 +513,7 @@ fun LocalMusicScreen(
             container = container,
             downloaded = song.key in downloadKeys,
             onDismiss = { actionSong = null },
-            onChanged = { viewModel.load() },
+            onChanged = { viewModel.load(forceRefresh = true) },
         )
     }
 
@@ -543,7 +553,7 @@ fun LocalMusicScreen(
                                         else -> report.hint ?: "没删掉，文件可能正被占用"
                                     }
                                 )
-                                viewModel.load()
+                                viewModel.load(forceRefresh = true)
                             }
                         }
                     },
@@ -569,7 +579,7 @@ fun LocalMusicScreen(
                     } else {
                         val ok = container.localAudioEditor.rename(song, next)
                         PlaybackNotice.brief(if (ok) "已改名为「${next.trim()}」" else "系统没允许改名")
-                        if (ok) viewModel.load()
+                        if (ok) viewModel.load(forceRefresh = true)
                     }
                 }
             },

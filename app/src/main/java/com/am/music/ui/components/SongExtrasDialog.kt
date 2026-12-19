@@ -58,7 +58,7 @@ fun SimilarSongsDialog(
         songs = runCatching { container.onlineMusicRepository.similarSongs(song) }
             .getOrDefault(emptyList())
     }
-    val playbackState by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
     val play = rememberPlayAction(container)
     val list = songs
 
@@ -94,7 +94,7 @@ fun SimilarSongsDialog(
                 itemsIndexed(list!!, key = { i, item -> "${item.key}@$i" }) { index, item ->
                     SongItem(
                         song = item,
-                        isCurrent = item.key == playbackState.currentSong?.key,
+                        isCurrent = item.key == currentSongKey,
                         onClick = {
                             play(list, index)
                             onDismiss()

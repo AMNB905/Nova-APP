@@ -16,8 +16,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -69,6 +73,12 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    /** 低频 UI 只需知道当前曲目是否变化，避免被 500ms 进度快照反复唤醒。 */
+    val currentSongKey: StateFlow<String?> = state
+        .map { it.currentSong?.key }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, _state.value.currentSong?.key)
 
     /** 落盘（「上次听到哪」）单独交给 [PlaybackSnapshotter]：节流、截队列都在那边。 */
     private val snapshotter = PlaybackSnapshotter(context)

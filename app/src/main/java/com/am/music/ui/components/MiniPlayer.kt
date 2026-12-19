@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -63,12 +64,13 @@ import com.am.music.playback.PlaybackState
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.components.MotionIconButton
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import com.am.music.ui.theme.pressFeedback
 
 @Composable
 fun MiniPlayer(
-    state: PlaybackState,
+    stateFlow: StateFlow<PlaybackState>,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onClick: () -> Unit,
@@ -90,6 +92,7 @@ fun MiniPlayer(
      */
     compact: Boolean = false,
 ) {
+    val state by stateFlow.collectAsStateWithLifecycle()
     val song = state.currentSong ?: return
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
