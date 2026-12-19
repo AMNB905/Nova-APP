@@ -29,6 +29,7 @@ internal class MusicPlaylistClient(
         platform: OnlinePlatform,
         forceRefresh: Boolean = false,
     ): List<Song> = withContext(Dispatchers.IO) {
+        if (platform.isKugou) return@withContext emptyList()
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         val body = snapshots.cached(
             cacheKey = playlistKey(playlistId, platform),
@@ -53,6 +54,7 @@ internal class MusicPlaylistClient(
      */
     suspend fun playlistSongsSnapshot(playlistId: String, platform: OnlinePlatform): List<Song>? =
         withContext(Dispatchers.IO) {
+            if (platform.isKugou) return@withContext null
             snapshots.snapshot(playlistKey(playlistId, platform))
                 ?.let { parsePlaylistSongs(it, platform) }
                 ?.takeIf { it.isNotEmpty() }
@@ -74,6 +76,7 @@ internal class MusicPlaylistClient(
         playlistId: String,
         platform: OnlinePlatform,
     ): PlaylistBundle? = withContext(Dispatchers.IO) {
+        if (platform.isKugou) return@withContext null
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         // 大歌单（实测 742 首）服务端要逐首取，20 秒不够；这一条单独放宽到 90 秒
         val body = http.request(path, mapOf("id" to playlistId), MusicHttp.PLAYLIST_TIMEOUT_MS)

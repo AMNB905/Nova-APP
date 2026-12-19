@@ -57,6 +57,26 @@ data class Singer(
             )
         }
 
+        /** 酷狗 / 酷狗概念版搜索结果与主页 artist 对象（id 为酷狗歌手 ID）。 */
+        fun fromKugou(o: JSONObject, platform: OnlinePlatform): Singer? {
+            val id = o.optString("id").ifBlank { o.optLong("id", 0L).toString() }
+            if (id.isBlank() || id == "0") return null
+            val avatar = o.optString("artworkUrl")
+                .ifBlank { o.optString("avatar") }
+                .ifBlank { o.optString("cover") }
+            return Singer(
+                platform = platform,
+                id = id,
+                name = o.optString("name").ifBlank { "未知歌手" },
+                alias = o.optString("alias"),
+                avatar = MusicParsing.url(avatar),
+                brief = o.optString("intro").ifBlank { o.optString("brief") },
+                fansCount = o.optLong("fansCount", o.optLong("fans_count", 0L)).takeIf { it > 0L },
+                albumCount = o.optInt("albumCount", o.optInt("album_count", 0)).takeIf { it > 0 },
+                songCount = o.optInt("songCount", o.optInt("song_count", 0)).takeIf { it > 0 },
+            )
+        }
+
         private fun aliasText(arr: JSONArray?): String {
             if (arr == null || arr.length() == 0) return ""
             return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
@@ -101,6 +121,22 @@ data class SingerAlbum(
                 company = o.optString("company"),
                 size = o.optInt("size", 0),
                 type = o.optString("sub_type").ifBlank { o.optString("type") },
+            )
+        }
+
+        /** 酷狗专辑条目：`id/name/artworkUrl/releaseDate/songCount`。 */
+        fun fromKugou(o: JSONObject, platform: OnlinePlatform): SingerAlbum? {
+            val id = o.optString("id").ifBlank { o.optLong("id", 0L).toString() }
+            if (id.isBlank() || id == "0") return null
+            return SingerAlbum(
+                platform = platform,
+                id = id,
+                name = o.optString("name").ifBlank { "未命名专辑" },
+                cover = MusicParsing.url(o.optString("artworkUrl").ifBlank { o.optString("cover") }),
+                publishDate = o.optString("releaseDate").ifBlank { o.optString("publish_date") },
+                company = o.optString("company"),
+                size = o.optInt("songCount", o.optInt("song_count", 0)),
+                type = o.optString("type").ifBlank { o.optString("albumType") },
             )
         }
     }

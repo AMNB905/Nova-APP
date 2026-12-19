@@ -9,7 +9,9 @@ enum class OnlinePlatform(val key: String, val label: String) {
     QQ("qq", "QQ音乐"),
     NETEASE("netease", "网易云"),
     QISHUI("qishui", "汽水"),
-    BODIAN("bodian", "波点");
+    BODIAN("bodian", "波点"),
+    KUGOU("kugou", "酷狗音乐"),
+    KUGOU_CONCEPT("kg", "酷狗概念版");
 
     companion object {
         fun fromKey(key: String?): OnlinePlatform? = entries.firstOrNull { it.key == key }

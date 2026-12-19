@@ -133,12 +133,14 @@ fun SongActionsDialog(
                         )
                     }
                 }
-                item {
-                    ActionRow(
-                        icon = Icons.Default.Info,
-                        label = "歌曲资料",
-                        onClick = { overlay = 2 },
-                    )
+                if (song.platform == OnlinePlatform.NETEASE || song.platform == OnlinePlatform.QQ) {
+                    item {
+                        ActionRow(
+                            icon = Icons.Default.Info,
+                            label = "歌曲资料",
+                            onClick = { overlay = 2 },
+                        )
+                    }
                 }
                 if (song.isOnline) {
                     item {

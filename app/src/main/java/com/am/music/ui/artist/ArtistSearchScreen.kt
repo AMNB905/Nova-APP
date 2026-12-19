@@ -61,7 +61,7 @@ fun ArtistSearchScreen(
     /** 名字自动命中时的打开方式：默认和手动点选一样，导航层可以在这里把搜索页摘出返回栈。 */
     onAutoOpenArtist: ((OnlinePlatform, String, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    viewModel: ArtistSearchViewModel = viewModel { ArtistSearchViewModel(container) },
+    viewModel: ArtistSearchViewModel = viewModel { ArtistSearchViewModel(container, initialPlatform) },
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
@@ -85,8 +85,11 @@ fun ArtistSearchScreen(
     LaunchedEffect(ui.searched, ui.total) {
         if (viewModel.autoOpenDone || !ui.searched || ui.total == 0) return@LaunchedEffect
         if (initialQuery.isBlank()) return@LaunchedEffect
-        val all = ui.qq + ui.netease
-        val best = all.firstOrNull { it.name.normalize() == initialQuery.normalize() }
+        val all = ui.qq + ui.netease + ui.kugou
+        // 从某首歌点进来时优先落到同音源的歌手主页，别把酷狗的歌跳去 QQ 歌手页
+        val best = all.firstOrNull {
+            it.platform == initialPlatform && it.name.normalize() == initialQuery.normalize()
+        } ?: all.firstOrNull { it.name.normalize() == initialQuery.normalize() }
             ?: all.singleOrNull()
             ?: all.firstOrNull { initialPlatform != null && it.platform == initialPlatform && all.count { s -> s.name == it.name } == 1 }
         if (best != null) {
@@ -118,7 +121,7 @@ fun ArtistSearchScreen(
         SearchField(
             query = ui.query,
             onQueryChange = viewModel::setQuery,
-            placeholder = "搜歌手，两个音源一起搜",
+            placeholder = "搜歌手，多个音源一起搜",
             onClear = { viewModel.setQuery("") },
             onSearch = { viewModel.searchNow() },
             focusRequester = focus,
@@ -162,6 +165,14 @@ fun ArtistSearchScreen(
                             SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
                         }
                     }
+                    if (ui.kugou.isNotEmpty()) {
+                        item(key = "hdr-kg") {
+                            ArtistSectionHeader(ui.kugou.first().platform.label, "${ui.kugou.size} 位")
+                        }
+                        items(ui.kugou, key = { "kg-${it.platform.key}-${it.id}" }) { singer ->
+                            SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
+                        }
+                    }
                 }
             }
         }
@@ -185,7 +196,7 @@ private fun SearchStart(
     if (history.isEmpty()) {
         EmptyState(
             title = "搜歌手",
-            subtitle = "QQ音乐和网易云一起搜，点名字进主页",
+            subtitle = "QQ音乐、网易云和酷狗一起搜，点名字进主页",
             modifier = Modifier.fillMaxSize(),
         )
         return

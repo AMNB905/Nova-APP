@@ -88,12 +88,14 @@ class SongFallbackFinder(
         return found
     }
 
-    /** 优先顺序：网易 → QQ → 汽水 → 波点。 */
+    /** 优先顺序：网易 → QQ → 汽水 → 波点 → 酷狗 → 酷狗概念版。 */
     private fun order(platform: OnlinePlatform): Int = when (platform) {
         OnlinePlatform.NETEASE -> 0
         OnlinePlatform.QQ -> 1
         OnlinePlatform.QISHUI -> 2
         OnlinePlatform.BODIAN -> 3
+        OnlinePlatform.KUGOU -> 4
+        OnlinePlatform.KUGOU_CONCEPT -> 5
     }
 
     private suspend fun searchPlatform(song: Song, platform: OnlinePlatform): Song? {

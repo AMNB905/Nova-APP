@@ -60,8 +60,9 @@ internal object MusicParsing {
         val id = when (platform) {
             OnlinePlatform.NETEASE -> obj.optString("id")
             OnlinePlatform.QQ -> obj.optString("mid").ifBlank { obj.optString("songmid") }
-            // 汽水/波点没有相似歌曲接口，这个分支只为编译完整保留
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> obj.optString("id")
+            // 汽水/波点/酷狗没有相似歌曲接口，这个分支只为编译完整保留
+            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> obj.optString("id")
         }
         if (id.isBlank()) return null
         val qqAlbumMid = obj.optString("albummid")
@@ -69,13 +70,15 @@ internal object MusicParsing {
             OnlinePlatform.NETEASE -> obj.optString("coverImgUrl")
             OnlinePlatform.QQ -> if (qqAlbumMid.isBlank()) "" else
                 "https://y.qq.com/music/photo_new/T002R500x500M000$qqAlbumMid.jpg"
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> obj.optString("cover")
+            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> obj.optString("cover")
         }
         val durationMs = when (platform) {
             // 网易给的是毫秒（duration），QQ 给的是秒（interval）
             OnlinePlatform.NETEASE -> obj.optLong("duration", 0L)
             OnlinePlatform.QQ -> obj.optLong("interval", 0L) * 1000L
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> obj.optLong("durationMs", 0L)
+            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> obj.optLong("durationMs", 0L)
         }
         return Song(
             id = id,
@@ -83,7 +86,8 @@ internal object MusicParsing {
             artist = when (platform) {
                 OnlinePlatform.NETEASE -> obj.optString("artistNames")
                 OnlinePlatform.QQ -> obj.optString("singer")
-                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> obj.optString("artist")
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> obj.optString("artist")
             }.ifBlank { "未知艺术家" },
             album = obj.optString("album"),
             durationMs = durationMs,
@@ -263,6 +267,85 @@ internal object MusicParsing {
         }
         return false
     }
+
+    // ------------------------------------------------------------------
+    // 酷狗（/kugou、/kg）
+    // ------------------------------------------------------------------
+
+    /**
+     * 酷狗歌曲：`id` 存 `hash-album_audio_id-album_id`，播放与歌词都靠它还原参数；
+     * `data` 下搜索是 `items`、每日推荐是 `songs`。
+     */
+    fun kugouSongs(body: String, platform: OnlinePlatform, arrayKey: String): List<Song> = runCatching {
+        val array = JSONObject(body).optJSONObject("data")?.optJSONArray(arrayKey)
+            ?: return@runCatching emptyList()
+        (0 until array.length()).mapNotNull { index ->
+            kugouSong(array.optJSONObject(index), platform)
+        }
+    }.getOrDefault(emptyList())
+
+    fun kugouSong(obj: JSONObject?, platform: OnlinePlatform): Song? {
+        obj ?: return null
+        val platformData = obj.optJSONObject("platformData")
+        val hash = obj.optString("remoteId").ifBlank { platformData?.optString("hash").orEmpty() }.trim()
+        if (hash.isBlank()) return null
+        val albumAudioId = platformData?.optString("album_audio_id").orEmpty().trim()
+            .ifBlank { obj.optString("id").trim() }
+        val albumId = platformData?.optString("album_id").orEmpty().trim()
+            .ifBlank { obj.optString("albumId").trim() }
+        val cover = obj.optString("artworkUrl").ifBlank { obj.optString("cover") }
+            .ifBlank { obj.optString("coverUrl") }
+        return Song(
+            id = KugouTrackCodec.encode(hash, albumAudioId, albumId),
+            title = obj.optString("title").ifBlank { obj.optString("name") }.ifBlank { "未命名歌曲" },
+            artist = obj.optString("artist").ifBlank { "未知艺术家" },
+            album = obj.optString("album"),
+            durationMs = obj.optLong("durationMs", 0L),
+            uri = android.net.Uri.EMPTY,
+            albumArtUri = url(cover)?.let { android.net.Uri.parse(it) },
+            source = SongSource.ONLINE,
+            platform = platform,
+            coverUrl = url(cover),
+            sourceId = hash,
+        )
+    }
+
+    /** 酷狗逐字歌词一行：`[行开始ms,行时长ms]` + `<字偏移ms,字时长ms,0>字`。 */
+    private val KUGOU_LINE = Regex("^\\[(\\d+),(\\d+)]")
+    private val KUGOU_WORD = Regex("<(-?\\d+),(\\d+)(?:,-?\\d+)?>([^<\\[]*)")
+
+    /**
+     * 酷狗 `wordTimedLyrics` → App 能吃的逐字 LRC（`[00:00.000]晴[00:00.160]天`）。
+     *
+     * 时间同样是「行开始 + 字偏移」的绝对毫秒；空白词保留，否则英文会被粘成一个词。
+     */
+    fun kugouWordToLrc(raw: String): String {
+        if (raw.isBlank()) return ""
+        val out = StringBuilder()
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            val head = KUGOU_LINE.find(trimmed) ?: return@forEach
+            val lineStart = head.groupValues[1].toLongOrNull() ?: return@forEach
+            val body = trimmed.substring(head.range.last + 1)
+            val words = StringBuilder()
+            KUGOU_WORD.findAll(body).forEach { word ->
+                val offset = word.groupValues[1].toLongOrNull() ?: 0L
+                val text = word.groupValues[3]
+                if (text.isNotEmpty()) words.append(lrcTime(lineStart + offset)).append(text)
+            }
+            if (words.isNotEmpty()) out.append(words).append('\n')
+        }
+        return out.toString().trimEnd('\n')
+    }
+
+    /** `/kugou/api/lyrics`、`/kg/api/lyrics` → 逐字 LRC，没有逐字时退回整句 LRC。 */
+    fun kugouLyrics(body: String): String? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
+        val word = data.optString("wordTimedLyrics")
+        val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
+        if (converted.isNotBlank()) converted
+        else data.optString("originalLrc").takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     // ------------------------------------------------------------------
     // 网易云新接口（/wy/api/lyric/full、/wy/api/recommend/daily）

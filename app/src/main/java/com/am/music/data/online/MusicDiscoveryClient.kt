@@ -41,7 +41,8 @@ internal class MusicDiscoveryClient(
                     parseHotNetease(body)
                 }
 
-                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> emptyList()
             }
         }
 
@@ -52,7 +53,8 @@ internal class MusicDiscoveryClient(
             when (platform) {
                 OnlinePlatform.QQ -> parseHotQq(body)
                 OnlinePlatform.NETEASE -> parseHotNetease(body)
-                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> emptyList()
             }.takeIf { it.isNotEmpty() }
         }
 
@@ -87,6 +89,8 @@ internal class MusicDiscoveryClient(
         forceRefresh: Boolean = false,
     ): List<OnlinePlaylist> =
         withContext(Dispatchers.IO) {
+            // 酷狗页签只展示每日推荐，不借用网易的推荐歌单，免得点开跨源歌单
+            if (platform.isKugou) return@withContext emptyList()
             val body = snapshots.cached(
                 cacheKey = playlistsKey(limit),
                 forceRefresh = forceRefresh,
@@ -124,8 +128,8 @@ internal class MusicDiscoveryClient(
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
         forceRefresh: Boolean = false,
     ): List<Song> = withContext(Dispatchers.IO) {
-        // 汽水/波点没有榜单体系，不该走到这里；兜底返回空，别错拿网易的路径
-        if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN) {
+        // 汽水/波点/酷狗没有榜单体系，不该走到这里；兜底返回空，别错拿网易的路径
+        if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN || platform.isKugou) {
             return@withContext emptyList()
         }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p10") else apiPath("p11")
@@ -144,6 +148,7 @@ internal class MusicDiscoveryClient(
         limit: Int = 50,
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>? = withContext(Dispatchers.IO) {
+        if (platform.isKugou) return@withContext null
         snapshots.snapshot(toplistKey(boardId, limit, platform))
             ?.let { parseToplist(it, platform) }
             ?.takeIf { it.isNotEmpty() }
@@ -241,6 +246,17 @@ internal class MusicDiscoveryClient(
                 parseQqDaily(body).take(limit)
             }
 
+            // 酷狗音乐 / 概念版：每日推荐 `{data:{songs:[Song...]}}`，字段与搜索同一口径
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
+                val body = snapshots.cached(
+                    cacheKey = dailyKey(limit, platform),
+                    forceRefresh = forceRefresh,
+                    path = kugouPath(platform, KugouEndpoint.DAILY),
+                    params = emptyMap(),
+                ) ?: return@withContext emptyList()
+                MusicParsing.kugouSongs(body, platform, "songs").take(limit)
+            }
+
             // 汽水/波点没有榜单/每日推荐/歌单体系，入口对这两个页签隐藏
             OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
         }
@@ -255,13 +271,19 @@ internal class MusicDiscoveryClient(
         val songs = when (platform) {
             OnlinePlatform.NETEASE -> parseNeteaseDaily(body)
             OnlinePlatform.QQ -> parseQqDaily(body).take(limit)
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT ->
+                MusicParsing.kugouSongs(body, platform, "songs").take(limit)
             OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> emptyList()
         }
         songs.takeIf { it.isNotEmpty() }
     }
 
     private fun dailyKey(limit: Int, platform: OnlinePlatform): String =
-        if (platform == OnlinePlatform.QQ) "daily-qq" else "daily-netease-$limit"
+        when (platform) {
+            OnlinePlatform.QQ -> "daily-qq"
+            OnlinePlatform.NETEASE -> "daily-netease-$limit"
+            else -> "daily-${platform.key}-$limit"
+        }
 
     private fun parseNeteaseDaily(body: String): List<Song> = runCatching {
         val array = JSONObject(body).optJSONArray("items") ?: JSONArray()

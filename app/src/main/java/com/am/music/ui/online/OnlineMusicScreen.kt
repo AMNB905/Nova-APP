@@ -11,15 +11,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,10 +77,10 @@ import com.am.music.ui.theme.pressFeedback
  * 拆分说明（这一层曾经是 1000 多行的单文件）：
  * - 分块部件在 `OnlineDiscoverParts.kt`（入口行、区块标题、封面墙、歌单卡、消息块）；
  * - 歌单抽屉在 `PlaylistDrawer.kt`；
- * - 数据口径在 `OnlineMusicViewModel`（先盘后网、按音源记忆、四列并行搜索）。
+ * - 数据口径在 `OnlineMusicViewModel`（先盘后网、按音源记忆、多源并行搜索）。
  *
- * 布局说明：**搜索时整页换成四列**（QQ / 网易 / 汽水 / 波点各一列）。
- * 四列各自滚动，谁先回源谁先出结果，慢的那列自己转等待动画；
+ * 布局说明：**搜索时整页换成多源横向并排**（QQ / 网易 / 汽水 / 波点 / 酷狗音乐 / 酷狗概念版）。
+ * 每列宽度固定、横向滑动查看，各自滚动；谁先回源谁先出结果，慢的那列自己转等待动画；
  * 发现页仍是单列滚动，顶栏作为列表第一项跟着走。
  */
 @Composable
@@ -100,7 +100,7 @@ fun OnlineMusicScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (searching) {
-            // 搜索态：顶栏固定，下面四列各占四分之一宽、各自滚动
+            // 搜索态：顶栏固定，下面各音源固定列宽、横向滑动查看，列内各自滚动
             Column(Modifier.fillMaxSize().imePadding()) {
                 Spacer(Modifier.height(statusBarTopPadding()))
                 OnlineTopBar(
@@ -256,7 +256,9 @@ fun OnlineMusicScreen(
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                } else if (uiState.isSearching) {
+                } else if (uiState.isSearching &&
+                    (uiState.platform == OnlinePlatform.QQ || uiState.platform == OnlinePlatform.NETEASE)
+                ) {
                     item(key = "playlist-skeleton") {
                         Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
                             SectionLabel("推荐歌单")
@@ -367,35 +369,22 @@ private fun OnlineTopBar(
 
             Spacer(Modifier.height(14.dp))
 
+            val tabScroll = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(tabScroll)
                     .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlatformTab(
-                    label = OnlinePlatform.QQ.label,
-                    selected = uiState.platform == OnlinePlatform.QQ,
-                    onClick = { viewModel.switchPlatform(OnlinePlatform.QQ) },
-                )
-                Spacer(Modifier.width(26.dp))
-                PlatformTab(
-                    label = OnlinePlatform.NETEASE.label,
-                    selected = uiState.platform == OnlinePlatform.NETEASE,
-                    onClick = { viewModel.switchPlatform(OnlinePlatform.NETEASE) },
-                )
-                Spacer(Modifier.width(26.dp))
-                PlatformTab(
-                    label = OnlinePlatform.QISHUI.label,
-                    selected = uiState.platform == OnlinePlatform.QISHUI,
-                    onClick = { viewModel.switchPlatform(OnlinePlatform.QISHUI) },
-                )
-                Spacer(Modifier.width(26.dp))
-                PlatformTab(
-                    label = OnlinePlatform.BODIAN.label,
-                    selected = uiState.platform == OnlinePlatform.BODIAN,
-                    onClick = { viewModel.switchPlatform(OnlinePlatform.BODIAN) },
-                )
+                OnlinePlatform.entries.forEachIndexed { index, platform ->
+                    if (index > 0) Spacer(Modifier.width(22.dp))
+                    PlatformTab(
+                        label = platform.label,
+                        selected = uiState.platform == platform,
+                        onClick = { viewModel.switchPlatform(platform) },
+                    )
+                }
             }
         } else {
             Row(
@@ -441,10 +430,10 @@ private fun OnlineTopBar(
 }
 
 /**
- * 搜索四列：一屏并排看四个源。
+ * 搜索多源板：每个音源一列，固定列宽横向滑动。
  *
  * 每列都是自己的 LazyColumn（各自滚动、各自 loading），
- * 某一列回源了就只更新那一列，另外三列不动。
+ * 某一列回源了就只更新那一列，其它列不动。
  */
 @Composable
 private fun SearchBoard(
@@ -468,23 +457,26 @@ private fun SearchBoard(
             }
         }
     }
-    val gap = 6.dp
+    val gap = 8.dp
+    val columnWidth = 88.dp
     BoxWithConstraints(modifier) {
-        val cardWidth = ((maxWidth - 24.dp - gap * 3) / 4).coerceAtLeast(48.dp)
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+        val boardHeight = maxHeight
+        LazyRow(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            columns.forEach { column ->
+            items(columns, key = { it.platform.key }) { column ->
                 SearchColumnPane(
                     column = column,
                     highlighted = column.platform == currentPlatform,
-                    cardWidth = cardWidth,
+                    cardWidth = columnWidth,
                     currentKey = currentKey,
                     baseIndex = bases[column.platform] ?: 0,
                     onPlayAt = onPlayAt,
                     onRetry = { onRetryColumn(column.platform) },
                     onMore = onMore,
+                    modifier = Modifier.width(columnWidth).height(boardHeight),
                 )
             }
         }
@@ -493,7 +485,7 @@ private fun SearchBoard(
 
 /** 一列：列头（音源 + 条数）+ 结果 / 骨架 / 重试。 */
 @Composable
-private fun RowScope.SearchColumnPane(
+private fun SearchColumnPane(
     column: SearchColumn,
     highlighted: Boolean,
     cardWidth: Dp,
@@ -502,8 +494,9 @@ private fun RowScope.SearchColumnPane(
     onPlayAt: (Int) -> Unit,
     onRetry: () -> Unit,
     onMore: (Song) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.weight(1f).fillMaxHeight()) {
+    Column(modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -588,7 +581,7 @@ private fun RowScope.SearchColumnPane(
     }
 }
 
-/** 四列里的一格：窄封面 + 两行标题；长按出歌曲操作。 */
+/** 搜索板里的一格：窄封面 + 两行标题；长按出歌曲操作。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BoardSongCard(

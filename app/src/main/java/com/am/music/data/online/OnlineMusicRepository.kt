@@ -290,11 +290,15 @@ class RemoteOnlineMusicRepository(
     override suspend fun discoverSnapshot(platform: OnlinePlatform, dailyLimit: Int): DiscoverFeed? =
         coroutineScope {
             val hot = async { runCatching { api.hotKeywordsSnapshot(platform) }.getOrNull() }
-            val lists = async { runCatching { api.playlistsSnapshot(PLAYLISTS_LIMIT) }.getOrNull() }
+            val lists = async {
+                // 酷狗不展示网易推荐歌单；磁盘快照也不该把网易歌单读进酷狗页
+                if (platform.isKugou) emptyList()
+                else runCatching { api.playlistsSnapshot(PLAYLISTS_LIMIT) }.getOrNull().orEmpty()
+            }
             val daily = async { runCatching { api.dailySongsSnapshot(dailyLimit, platform) }.getOrNull() }
             DiscoverFeed(
                 hotKeywords = hot.await().orEmpty(),
-                playlists = lists.await().orEmpty(),
+                playlists = lists.await(),
                 dailySongs = daily.await().orEmpty(),
             ).takeIf { !it.isEmpty }
         }

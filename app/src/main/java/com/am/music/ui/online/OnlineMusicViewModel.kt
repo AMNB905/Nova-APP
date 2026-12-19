@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class SearchColumnStatus { Idle, Loading, Done, Failed }
 
 /**
- * 一个音源的一列：**四列各走各的请求**。
+ * 一个音源的一列：**各源各走各的请求**。
  *
  * 以前是「四个源一起 awaitAll 再一次性铺开」，最慢的那个源决定整页什么时候出现；
  * 现在谁先回来谁先占位、先渲染，慢的列自己转自己的等待动画。
@@ -42,8 +42,8 @@ data class OnlineUiState(
     val dailySongs: List<Song> = emptyList(),
     val openedPlaylist: OnlinePlaylist? = null,
     /**
-     * 搜索四列（QQ / 网易 / 汽水 / 波点），顺序固定：列不随切音源跳动。
-     * [songs] 是四列里已回源的那些按列顺序展开，播放下标都以它为准。
+     * 搜索各音源（QQ / 网易 / 汽水 / 波点 / 酷狗 / 酷狗概念版），顺序固定：列不随切音源跳动。
+     * [songs] 是各列里已回源的那些按列顺序展开，播放下标都以它为准。
      */
     val searchColumns: List<SearchColumn> = OnlinePlatform.entries.map { SearchColumn(it) },
     val songs: List<Song> = emptyList(),
@@ -62,7 +62,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     /** 每个音源各自一份发现页数据：切回上一个音源时不重新等接口。 */
     private val discoverByPlatform = mutableMapOf<OnlinePlatform, DiscoverFeed>()
 
-    /** 关键词 → 四列结果快照。同一个词再搜、或来回看结果，都不必重新请求。 */
+    /** 关键词 → 各音源结果快照。同一个词再搜、或来回看结果，都不必重新请求。 */
     private val searchByKeyword = mutableMapOf<String, List<SearchColumn>>()
 
     /** 正在跑的那次搜索；新搜索先取消它，避免旧结果回写。 */
@@ -114,7 +114,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 reachable = cached?.reachable,
                 isRefreshing = true,
                 message = null,
-                // 搜索四列是并排看四个源，列序固定、不随音源重排，也不重发请求
+                // 搜索各源并排展示，列序固定、不随音源重排，也不重发请求
             )
         }
         // 内存里没有这份，就先读盘（只读磁盘，不碰网络）
@@ -163,7 +163,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         }
         searchJob = viewModelScope.launch {
             val anySuccess = AtomicBoolean(false)
-            // 四列各发各的：谁先回来谁先渲染，不去等最慢的那一路。
+            // 各个音源各发各的：谁先回来谁先渲染，不去等最慢的那一路。
             coroutineScope {
                 OnlinePlatform.entries.forEach { platform ->
                     launch {
@@ -252,7 +252,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 已回源的四列按列顺序展开；播放下标以它为准，未回源的列不占位。 */
+    /** 已回源的音源按列顺序展开；播放下标以它为准，未回源的列不占位。 */
     private fun flattenDone(columns: List<SearchColumn>): List<Song> =
         columns.filter { it.status == SearchColumnStatus.Done }.flatMap { it.songs }
 
@@ -413,9 +413,21 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 repository.discover(platform, DAILY_LIMIT, forceRefresh)
             }.getOrNull()
             if (fresh == null || fresh.isEmpty) {
+                if (fresh != null) discoverByPlatform[platform] = fresh
+                val kugouEmpty = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT
+                val emptyMessage = if (kugouEmpty && fresh?.reachable == true) {
+                    "今日推荐暂时取不到，稍后再试"
+                } else {
+                    "音源暂时挂了，稍后再试"
+                }
                 _uiState.update {
                     if (it.platform == platform && it.playlists.isEmpty() && it.dailySongs.isEmpty()) {
-                        it.copy(isSearching = false, isRefreshing = false, message = "音源暂时挂了，稍后再试")
+                        it.copy(
+                            reachable = fresh?.reachable ?: it.reachable,
+                            isSearching = false,
+                            isRefreshing = false,
+                            message = emptyMessage,
+                        )
                     } else {
                         it.copy(isSearching = false, isRefreshing = false)
                     }
@@ -437,7 +449,11 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 reachable = feed.reachable ?: it.reachable,
                 isSearching = false,
                 isRefreshing = refreshing,
-                message = if (feed.isEmpty) "音源暂时挂了，稍后再试" else null,
+                message = if (feed.isEmpty) {
+                    val kugou = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT
+                    if (kugou && feed.reachable == true) "今日推荐暂时取不到，稍后再试"
+                    else "音源暂时挂了，稍后再试"
+                } else null,
             )
         }
     }

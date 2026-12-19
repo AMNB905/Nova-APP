@@ -90,8 +90,9 @@ object PlaylistLinkParser {
         val id = when (platform) {
             OnlinePlatform.NETEASE -> params["id"]
             OnlinePlatform.QQ -> params["id"] ?: params["disstid"]
-            // 汽水没有歌单体系，链接解析里到不了这个分支
-            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+            // 汽水/波点/酷狗没有歌单导入体系，链接解析里到不了这些分支
+            OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
         } ?: numericSegment(uri.path)
 
         if (id.isNullOrBlank()) {

@@ -48,7 +48,14 @@ internal class MusicCatalogClient(
                         fresh
                     }
                 }
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> http.request(
+                    kugouPath(platform, KugouEndpoint.SEARCH),
+                    mapOf("keyword" to keyword, "size" to "30"),
+                )
             } ?: return@withContext emptyList()
+            if (platform.isKugou) {
+                return@withContext MusicParsing.kugouSongs(body, platform, "items")
+            }
             runCatching {
                 val json = JSONObject(body)
                 val array = json.optJSONArray("data") ?: JSONArray()
@@ -83,11 +90,27 @@ internal class MusicCatalogClient(
                     val (format, br) = if (quality == "flac") "ff" to "2000kflac" else "mp3" to "320kmp3"
                     http.request(apiPath("p33"), mapOf("musicId" to song.id, "format" to format, "br" to br))
                 }
+
+                // 酷狗：只传 hash 只能拿 128k，必须带上 album_audio_id / album_id 才能取到高品与无损
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
+                    val track = KugouTrackCodec.decode(song.id) ?: return@withContext null
+                    val params = buildMap {
+                        put("hash", track.hash)
+                        put("quality", kugouQualityParam(quality))
+                        if (track.albumAudioId.isNotBlank()) put("album_audio_id", track.albumAudioId)
+                        if (track.albumId.isNotBlank()) put("album_id", track.albumId)
+                    }
+                    http.request(kugouPath(platform, KugouEndpoint.LINK), params)
+                }
             } ?: return@withContext null
             runCatching {
                 val data = JSONObject(body).optJSONObject("data")
                 // 波点取链失败（上游码 20018/20012 等）：ok=false，url 为空串，直接按无流处理
                 if (platform == OnlinePlatform.BODIAN && data != null && !data.optBoolean("ok", true)) {
+                    return@runCatching null
+                }
+                // 酷狗会员失效时上游可能只给试听片段；不把它当完整曲目播放，交给换源兜底
+                if (platform.isKugou && data?.optBoolean("isTrial", false) == true) {
                     return@runCatching null
                 }
                 val url = httpUrl(data?.optString("url").orEmpty()) ?: return@runCatching null
@@ -143,6 +166,15 @@ internal class MusicCatalogClient(
                     mapOf("musicId" to song.id, "name" to song.title, "artist" to song.artist),
                 ) ?: return@withContext null
                 runCatching { JSONObject(body).optJSONObject("data")?.optString("lrc").orEmpty() }.getOrNull()
+            }
+            // 酷狗：优先把 wordTimedLyrics 转成逐字 LRC，没有逐字就退回 originalLrc
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
+                val track = KugouTrackCodec.decode(song.id) ?: return@withContext null
+                val body = http.request(
+                    kugouPath(platform, KugouEndpoint.LYRICS),
+                    mapOf("hash" to track.hash),
+                ) ?: return@withContext null
+                MusicParsing.kugouLyrics(body)
             }
         } ?: return@withContext null
         runCatching {
@@ -208,7 +240,8 @@ internal class MusicCatalogClient(
                     }
                 }
 
-                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
             } ?: return@withContext emptyList()
 
             runCatching {
@@ -267,7 +300,8 @@ internal class MusicCatalogClient(
                     }
                 }
 
-                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+                OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
             } ?: return@withContext null
 
             runCatching {
@@ -280,7 +314,8 @@ internal class MusicCatalogClient(
                         qqFacts(data, song)
                     }
                     OnlinePlatform.NETEASE -> neteaseFacts(data, song)
-                    OnlinePlatform.QISHUI, OnlinePlatform.BODIAN -> null
+                    OnlinePlatform.QISHUI, OnlinePlatform.BODIAN,
+                    OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
                 }
             }.getOrNull()
         }
@@ -366,6 +401,8 @@ internal class MusicCatalogClient(
             OnlinePlatform.NETEASE -> http.request(apiPath("p21"), emptyMap())
             OnlinePlatform.QISHUI -> http.request(apiPath("p28"), emptyMap())
             OnlinePlatform.BODIAN -> http.request(apiPath("p35"), emptyMap())
+            OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT ->
+                http.request(kugouPath(platform, KugouEndpoint.HEALTH), emptyMap())
         } ?: return@withContext false
         runCatching {
             JSONObject(body).optJSONObject("data")?.optBoolean("ok") ?: false
