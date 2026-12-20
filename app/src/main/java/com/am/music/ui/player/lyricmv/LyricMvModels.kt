@@ -45,7 +45,8 @@ internal data class LyricMvUiState(
         get() = effects.firstOrNull { it.id == activeId } ?: effects.firstOrNull { it.active }
 }
 
-internal const val LYRIC_MV_HOST = "nova.local"
+// 与参考项目 WebViewAssetLoader 相同的保留虚拟域：只用于 WebView 本地拦截，不会真的联网。
+internal const val LYRIC_MV_HOST = "appassets.androidplatform.net"
 internal const val LYRIC_MV_MANIFEST_URL = "https://music.xiaorou.top/mv/manifest.json"
 internal const val LYRIC_MV_ASSET_PREFIX = "/lyric-mv/"
 

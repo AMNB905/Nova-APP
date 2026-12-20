@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -19,11 +22,14 @@ import java.io.ByteArrayInputStream
 
 /**
  * 本地壳页面的 WebView 客户端：
- * - `https://nova.local/lyric-mv/` 下从 APK assets 读取最小播放器壳（不含任何效果脚本/预览图）；
+ * - `https://appassets.androidplatform.net/lyric-mv/` 下从 APK assets 读取最小播放器壳（不含任何效果脚本/预览图）；
  * - 壳页面里的 fetch 直接访问 `https://music.xiaorou.top/mv/...`（云端清单与效果包）；
  * - 只允许停留在本地壳，任何外部跳转一律拦截。
  */
-internal class LyricMvAssetClient(private val appContext: Context) : WebViewClient() {
+internal class LyricMvAssetClient(
+    private val appContext: Context,
+    private val onPageError: ((String) -> Unit)? = null,
+) : WebViewClient() {
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         val uri: Uri = request?.url ?: return null
         if (uri.host != LYRIC_MV_HOST) return null
@@ -40,7 +46,11 @@ internal class LyricMvAssetClient(private val appContext: Context) : WebViewClie
                 "utf-8",
                 200,
                 "OK",
-                mapOf("Cache-Control" to "no-cache"),
+                mapOf(
+                    "Cache-Control" to "no-cache",
+                    "Access-Control-Allow-Origin" to "*",
+                    "Cross-Origin-Resource-Policy" to "cross-origin",
+                ),
                 stream,
             )
         } catch (_: Exception) {
@@ -50,6 +60,34 @@ internal class LyricMvAssetClient(private val appContext: Context) : WebViewClie
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         return request?.url?.host != LYRIC_MV_HOST
+    }
+
+    override fun onReceivedError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        error: android.webkit.WebResourceError?,
+    ) {
+        val url = request?.url?.toString().orEmpty()
+        val detail = "页面加载失败：${error?.errorCode} ${error?.description?.toString().orEmpty()}".trim()
+        Log.e(MV_WEB_TAG, "$detail url=$url")
+        if (request?.isForMainFrame == true) onPageError?.invoke(detail)
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        errorResponse: WebResourceResponse?,
+    ) {
+        val url = request?.url?.toString().orEmpty()
+        val status = errorResponse?.statusCode ?: 0
+        Log.w(MV_WEB_TAG, "HTTP $status url=$url")
+        if (request?.isForMainFrame == true && status >= 400) {
+            onPageError?.invoke("页面加载失败：HTTP $status")
+        }
+    }
+
+    override fun onPageFinished(view: WebView?, url: String?) {
+        Log.d(MV_WEB_TAG, "onPageFinished url=$url")
     }
 
     private fun notFound(): WebResourceResponse = WebResourceResponse(
@@ -123,6 +161,25 @@ internal class LyricMvWebController {
         eval(SNAPSHOT_JS)
     }
 
+    /**
+     * 按 WebView 实际像素尺寸重建画布，再注入歌曲配置。
+     * 横竖屏切换后 WebView 尺寸会变，串行调用 resize -> configure，
+     * 确保 renderer 用新尺寸重绘，而不是沿用进入页面前缓存的旧画布。
+     */
+    fun resizeAndConfigure(width: Int, height: Int, configJson: String) {
+        val expression = "(function(){" +
+            "var h=window.LyricMVHub;if(!h||!h.ready())return Promise.resolve(null);" +
+            "var run=function(){" +
+            "var p=(typeof h.resize==='function')?h.resize($width,$height):Promise.resolve(null);" +
+            "return Promise.resolve(p).then(function(){return h.configure($configJson);});" +
+            "};" +
+            "var q=(window.__novaMvApplyQueue||Promise.resolve()).catch(function(){}).then(run);" +
+            "window.__novaMvApplyQueue=q.catch(function(){});" +
+            "return q;" +
+            "})()"
+        callHub(expression, "configure")
+    }
+
     fun setTime(seconds: Double) {
         if (!seconds.isFinite()) return
         eval("(function(){try{var h=window.LyricMVHub;if(h&&h.ready&&h.ready()){h.setTime($seconds);}}catch(_){}})();")
@@ -158,9 +215,20 @@ internal class LyricMvWebController {
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-internal fun createLyricMvWebView(context: Context, controller: LyricMvWebController): WebView {
+internal fun createLyricMvWebView(
+    context: Context,
+    controller: LyricMvWebController,
+    onPageError: ((String) -> Unit)? = null,
+): WebView {
+    // 配置与参考项目 FoliaWebVisualizerView 对齐：
+    // 硬件加速层 + 透明底 + MATCH_PARENT，避免 WebView 在 Compose 全屏页里落成黑块。
     return WebView(context).apply {
-        setBackgroundColor(Color.BLACK)
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        setBackgroundColor(Color.TRANSPARENT)
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
@@ -178,8 +246,22 @@ internal fun createLyricMvWebView(context: Context, controller: LyricMvWebContro
             builtInZoomControls = false
             displayZoomControls = false
         }
-        webViewClient = LyricMvAssetClient(context.applicationContext)
+        webViewClient = LyricMvAssetClient(context.applicationContext, onPageError)
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val line = "[lyricmv][web] ${consoleMessage.message()} " +
+                    "@${consoleMessage.sourceId()}:${consoleMessage.lineNumber()}"
+                when (consoleMessage.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> Log.e(MV_WEB_TAG, line)
+                    ConsoleMessage.MessageLevel.WARNING -> Log.w(MV_WEB_TAG, line)
+                    else -> Log.d(MV_WEB_TAG, line)
+                }
+                return true
+            }
+        }
         addJavascriptInterface(LyricMvBridge(controller), "LyricMVHost")
         controller.attach(this)
     }
 }
+
+private const val MV_WEB_TAG = "LyricMvWeb"

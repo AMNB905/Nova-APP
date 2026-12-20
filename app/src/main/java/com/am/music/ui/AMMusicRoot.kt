@@ -169,6 +169,7 @@ private const val DOCK_IDLE_RESTORE_MS = 1_500L
  */
 private val BOTTOM_BARS_HIDDEN_ROUTES = setOf(
     Screen.Player.route,
+    Screen.LyricMv.route,
     Screen.Queue.route,
     Screen.Recognize.route,
     // 歌单详情也是一整页内容（拖动排序要靠满屏高度），底部浮岛会挡住最后几首

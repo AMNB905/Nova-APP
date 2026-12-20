@@ -82,7 +82,6 @@ import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.DownloadDialog
 import com.am.music.ui.components.AmAlertDialog
-import com.am.music.ui.player.lyricmv.LyricMvScreen
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
@@ -103,6 +102,7 @@ fun PlayerScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenLyricMv: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
@@ -133,8 +133,6 @@ fun PlayerScreen(
     var showSoundDialog by remember { mutableStateOf(false) }
     // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再进「更多」
     var showDownloadDialog by remember { mutableStateOf(false) }
-    // 歌词 MV：全屏沉浸渲染，效果资源走云端按需下载
-    var showLyricMv by remember { mutableStateOf(false) }
     // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
     BackHandler(enabled = clearScreen) { clearScreen = false }
 
@@ -358,7 +356,7 @@ fun PlayerScreen(
                 onBack = leave,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onEnterClearScreen = { clearScreen = true },
-                onOpenLyricMv = { showLyricMv = true },
+                onOpenLyricMv = onOpenLyricMv,
                 speed = state.speed,
                 sleepRemainingSeconds = sleepRemaining,
                 onOpenSpeedPicker = { showSpeedDialog = true },
@@ -539,17 +537,6 @@ fun PlayerScreen(
                     onExit = { clearScreen = false },
                 )
             }
-        }
-
-        // 歌词 MV 直接铺在播放页根布局上（不再套独立 Dialog window）：
-        // 切横屏走 MainActivity configChanges，同一窗口内重排即可铺满整屏，不会黑屏。
-        if (showLyricMv && currentSong != null) {
-            LyricMvScreen(
-                song = currentSong,
-                container = container,
-                lyricsState = lyricsState,
-                onDismiss = { showLyricMv = false },
-            )
         }
     }
 }

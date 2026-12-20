@@ -218,7 +218,7 @@ class LyricMvModelsTest {
     @Test
     fun startUrlAndRenderSizeAreBounded() {
         val url = buildLyricMvStartUrl("luminous", 648, 1440)
-        assertTrue(url.startsWith("https://nova.local/lyric-mv/player.html?"))
+        assertTrue(url.startsWith("https://appassets.androidplatform.net/lyric-mv/player.html?"))
         assertTrue(url.contains("effect=classic"))
         assertTrue(url.contains("width=648&height=1440"))
         assertTrue(url.contains("manifest=https%3A%2F%2Fmusic.xiaorou.top%2Fmv%2Fmanifest.json"))

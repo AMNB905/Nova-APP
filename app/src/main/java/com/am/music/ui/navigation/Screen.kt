@@ -13,6 +13,7 @@ sealed class Screen(val route: String) {
     data object Online : Screen("online")
     data object Ranking : Screen("ranking")
     data object Player : Screen("player")
+    data object LyricMv : Screen("lyric-mv")
     data object Queue : Screen("queue")
     data object Settings : Screen("settings")
     data object Account : Screen("account")

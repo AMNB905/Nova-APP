@@ -48,7 +48,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.lyrics.LrcParser
@@ -80,6 +81,7 @@ import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.rememberCustomCover
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.player.LyricsUiState
+import com.am.music.ui.player.PlayerViewModel
 import com.am.music.ui.theme.Radius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -119,8 +121,8 @@ internal fun LyricMvScreen(
     val currentSong = playback.currentSong ?: song
 
     // 与参考项目对齐：进入歌词 MV 锁传感器横屏，退出还原进入前的方向。
-    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面，
-    // 因此歌词 MV 必须作为播放页内容层全屏覆盖，而不是独立 Dialog window。
+    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面；
+    // 歌词 MV 是顶层独立路由，切入后播放页整页离开组合，只剩自己的全屏 WebView。
     val activity = remember(context) { context.findActivity() }
     DisposableEffect(activity) {
         val prev = activity?.requestedOrientation
@@ -130,19 +132,20 @@ internal fun LyricMvScreen(
         }
     }
 
-    // 隐藏系统栏；旋转虽然不重建 Activity，但方向变化时补一次隐藏，避免系统栏重新露出挤占画面。
-    key(configuration.orientation) { DialogImmersive() }
+    // 隐藏系统栏（对齐参考项目由 AppRoot 顶层统一隐藏；这里再补一次幂等调用）。
+    DialogImmersive()
 
     val prefs = remember(context) { context.getSharedPreferences(MV_PREFS, Context.MODE_PRIVATE) }
     val initialEffect = remember {
         canonicalEffectId(prefs.getString(MV_PREF_EFFECT, "classic")).ifBlank { "classic" }
     }
-    // 歌词 MV 始终横屏渲染：按屏幕长边作宽、短边作高，避免竖屏启动时壳按 9:16 尺寸初始化。
+    // 初始壳尺寸按当前屏幕实际方向计算；进入后锁横屏并随 WebView 布局尺寸重建画布。
     val metrics = context.resources.displayMetrics
     val renderSize = remember(configuration.orientation, metrics.widthPixels, metrics.heightPixels) {
-        val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
-        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
-        fitLyricMvRenderSize(longSide, shortSide)
+        fitLyricMvRenderSize(
+            metrics.widthPixels.coerceAtLeast(320),
+            metrics.heightPixels.coerceAtLeast(320),
+        )
     }
     val startUrl = remember(initialEffect, renderSize) {
         buildLyricMvStartUrl(initialEffect, renderSize.first, renderSize.second)
@@ -150,6 +153,7 @@ internal fun LyricMvScreen(
 
     var ui by remember { mutableStateOf(LyricMvUiState(activeId = initialEffect)) }
     var bootstrapError by remember { mutableStateOf<String?>(null) }
+    var bootTimedOut by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeKey by remember { mutableIntStateOf(0) }
     var libraryOpen by remember { mutableStateOf(false) }
@@ -159,6 +163,17 @@ internal fun LyricMvScreen(
     var lastErrorAt by remember { mutableLongStateOf(0L) }
 
     val controller = remember { LyricMvWebController() }
+    // 与参考项目 FoliaWebVisualizerView 一致：WebView 在组合期创建并 remember，
+    // 由 AndroidView 直接复用，不在 factory 里临时 new 一个再立刻 loadUrl。
+    val webView = remember {
+        createLyricMvWebView(context, controller) { message -> bootstrapError = message }
+    }
+    // WebView 实际布局尺寸：横竖屏切换后跟着重排，用于驱动壳画布 resize 重绘。
+    var viewportSize by remember { mutableStateOf(0 to 0) }
+    val fittedViewport = remember(viewportSize) {
+        val (w, h) = viewportSize
+        if (w > 0 && h > 0) fitLyricMvRenderSize(w, h) else null
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumed by remember {
@@ -188,6 +203,7 @@ internal fun LyricMvScreen(
         when (val type = event.optString("type")) {
             "ready" -> {
                 bootstrapError = null
+                bootTimedOut = false
                 ui = ui.applyEvent(event)
                 val active = canonicalEffectId(ui.activeId).ifBlank { initialEffect }
                 prefs.edit().putString(MV_PREF_EFFECT, active).apply()
@@ -249,6 +265,16 @@ internal fun LyricMvScreen(
         }
     }
 
+    // 兜底：页面/脚本若卡住一直没有 ready，15 秒后给出可见提示与重试，避免只剩黑屏。
+    LaunchedEffect(ui.ready) {
+        if (ui.ready) {
+            bootTimedOut = false
+        } else {
+            delay(15_000L)
+            if (!ui.ready) bootTimedOut = true
+        }
+    }
+
     // 当前歌曲封面 -> data URL。远程封面走 CoverCache（可离线命中），避免 WebView 画布跨域取图。
     val customCover = rememberCustomCover(currentSong.key)
     var coverDataUrl by remember(currentSong.key) { mutableStateOf<String?>(null) }
@@ -283,9 +309,18 @@ internal fun LyricMvScreen(
         )
     }
 
-    LaunchedEffect(ui.ready, configJson) {
+    // 壳页加载放到组合落地后的 LaunchedEffect（对齐参考项目 DisposableEffect 内 host.load()）。
+    LaunchedEffect(webView) {
+        controller.onEvent = onEvent
+        controller.load(startUrl)
+    }
+
+    // 就绪后按 WebView 实际尺寸重建画布并注入配置；
+    // 旋转导致 viewportSize 改变时串行 resize -> configure，强制用新横屏尺寸重绘。
+    LaunchedEffect(ui.ready, configJson, fittedViewport) {
         if (ui.ready) {
-            controller.callHub("window.LyricMVHub.configure($configJson)", "configure")
+            val target = fittedViewport ?: renderSize
+            controller.resizeAndConfigure(target.first, target.second, configJson)
         }
     }
 
@@ -350,11 +385,16 @@ internal fun LyricMvScreen(
             .background(MvCanvas),
     ) {
             AndroidView(
-                factory = { ctx ->
-                    controller.onEvent = onEvent
-                    createLyricMvWebView(ctx, controller).also { it.loadUrl(startUrl) }
-                },
-                modifier = Modifier.fillMaxSize(),
+                factory = { webView },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { size ->
+                        if (size.width > 0 && size.height > 0 &&
+                            (size.width != viewportSize.first || size.height != viewportSize.second)
+                        ) {
+                            viewportSize = size.width to size.height
+                        }
+                    },
             )
 
             // 上下压暗一点，保证悬浮控件在亮色效果上也能看清
@@ -406,12 +446,17 @@ internal fun LyricMvScreen(
 
             notice?.let { MvNoticeBar(message = it, modifier = Modifier.align(Alignment.BottomCenter)) }
 
-            val err = bootstrapError
+            val err = bootstrapError ?: if (bootTimedOut && !ui.ready) {
+                "歌词 MV 加载超时，请检查网络后重试"
+            } else {
+                null
+            }
             if (err != null && !ui.ready) {
                 MvBootstrapErrorOverlay(
                     message = err,
                     onRetry = {
                         bootstrapError = null
+                        bootTimedOut = false
                         ui = LyricMvUiState(activeId = initialEffect)
                         controller.load(startUrl)
                     },
@@ -468,3 +513,28 @@ internal fun LyricMvScreen(
             }
         }
     }
+
+/**
+ * 歌词 MV 的独立路由入口（对齐参考项目 AppPage.LYRIC_MV）。
+ * 自带一个临时 PlayerViewModel 收当前歌曲与歌词；真正的播放由全局 PlaybackManager 继续。
+ */
+@Composable
+internal fun LyricMvRoute(
+    container: AppContainer,
+    onBack: () -> Unit,
+) {
+    val viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) }
+    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val song = playback.currentSong
+    if (song != null) {
+        LyricMvScreen(
+            song = song,
+            container = container,
+            lyricsState = lyricsState,
+            onDismiss = onBack,
+        )
+    } else {
+        LaunchedEffect(Unit) { onBack() }
+    }
+}

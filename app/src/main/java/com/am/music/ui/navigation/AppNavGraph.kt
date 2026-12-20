@@ -35,6 +35,7 @@ import com.am.music.ui.playlists.AddSongsScreen
 import com.am.music.ui.playlists.PlaylistDetailScreen
 import com.am.music.ui.playlists.PlaylistsScreen
 import com.am.music.ui.player.PlayerScreen
+import com.am.music.ui.player.lyricmv.LyricMvRoute
 import com.am.music.ui.queue.QueueScreen
 import com.am.music.ui.ranking.RankingScreen
 import com.am.music.ui.recognize.RecognizeScreen
@@ -326,6 +327,23 @@ fun AppNavGraph(
                 container = container,
                 onBack = { navController.popBackStack() },
                 onOpenQueue = { navController.navigate(Screen.Queue.route) },
+                onOpenLyricMv = {
+                    navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
+                },
+            )
+        }
+        // 歌词 MV 是顶层独立页面（对齐参考项目 AppPage.LYRIC_MV 的切换方式）：
+        // 切入后播放页整页离开组合，只剩自己的全屏 WebView，横屏重排不再叠着旧硬件层。
+        composable(
+            route = Screen.LyricMv.route,
+            enterTransition = { fadeIn(tween(Motion.SWAP)) },
+            exitTransition = { fadeOut(tween(Motion.SWAP)) },
+            popEnterTransition = { fadeIn(tween(Motion.SWAP)) },
+            popExitTransition = { fadeOut(tween(Motion.SWAP)) },
+        ) {
+            LyricMvRoute(
+                container = container,
+                onBack = { navController.popBackStack() },
             )
         }
         composable(Screen.Queue.route) {
