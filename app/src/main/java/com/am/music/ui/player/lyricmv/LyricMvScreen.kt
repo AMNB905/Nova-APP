@@ -7,6 +7,8 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -33,8 +35,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -124,6 +124,7 @@ internal fun LyricMvScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeKey by remember { mutableIntStateOf(0) }
     var libraryOpen by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(false) }
     var clearConfirm by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("all") }
     var lastErrorMsg by remember { mutableStateOf("") }
@@ -254,6 +255,7 @@ internal fun LyricMvScreen(
         val spec = m.mode(id) ?: return
         if (id == activeMode) {
             libraryOpen = false
+            controlsVisible = false
             return
         }
         activeDownloadJob?.cancel()
@@ -262,6 +264,7 @@ internal fun LyricMvScreen(
         activeMode = id
         prefs.edit().putString(MV_PREF_EFFECT, id).apply()
         activePageReady = false
+        controlsVisible = false
         bootstrapError = null
         libraryOpen = false
         runtime = runtime - id
@@ -371,6 +374,17 @@ internal fun LyricMvScreen(
         }
     }
 
+    // 沉浸式控制：进入画面时完全隐藏；切走或重新挂载时复位；显示后数秒自动收起。
+    LaunchedEffect(activePageReady, activeMode, webGeneration) {
+        if (!activePageReady) controlsVisible = false
+    }
+    LaunchedEffect(controlsVisible, libraryOpen) {
+        if (controlsVisible && !libraryOpen) {
+            delay(3500L)
+            if (!libraryOpen) controlsVisible = false
+        }
+    }
+
     // 3) 当前歌曲封面：写入本地虚拟域（不放 config 里的大 data URL），由 Web 端同源加载。
     val customCover = rememberCustomCover(currentSong.key)
     var coverUrl by remember(currentSong.key) { mutableStateOf<String?>(null) }
@@ -434,16 +448,15 @@ internal fun LyricMvScreen(
             persistent = true,
         )
     }
-    val activeLabel = manifest?.mode(activeMode)?.labelZh ?: effectLabelFallback(activeMode)
-    val progress = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
     val canOpenLibrary = manifest != null && packsInstalled
+    val tapInteraction = remember { MutableInteractionSource() }
 
     BackHandler(enabled = true) {
-        if (libraryOpen) libraryOpen = false else onDismiss()
+        when {
+            libraryOpen -> libraryOpen = false
+            controlsVisible -> controlsVisible = false
+            else -> onDismiss()
+        }
     }
 
     Box(
@@ -476,28 +489,15 @@ internal fun LyricMvScreen(
             }
         }
 
+        // 沉浸式：默认只有画面，不画顶栏/底栏/进度条/当前效果。
+        // 透明点击层覆盖全屏，单击画面才显示退出与切换效果按钮；再点空白处收起。
         if (activePageReady) {
             Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(132.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
-                        ),
-                    ),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
-                        ),
-                    ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = tapInteraction, indication = null) {
+                        if (!libraryOpen) controlsVisible = !controlsVisible
+                    },
             )
         }
 
@@ -508,15 +508,6 @@ internal fun LyricMvScreen(
             )
         }
 
-        LyricMvTopBar(
-            modifier = Modifier.align(Alignment.TopCenter),
-            activeLabel = activeLabel,
-            title = currentSong.title,
-            artist = currentSong.artist,
-            onBack = onDismiss,
-            onOpenLibrary = { if (canOpenLibrary) libraryOpen = true },
-        )
-
         if (activePageReady && !hasLyrics) {
             MvNoLyricsHint(
                 lyricsState = lyricsState,
@@ -524,12 +515,17 @@ internal fun LyricMvScreen(
             )
         }
 
-        if (activePageReady) {
-            MvBottomBar(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                activeLabel = activeLabel,
-                progress = progress,
-                onOpenLibrary = { if (canOpenLibrary) libraryOpen = true },
+        if (activePageReady && controlsVisible && !libraryOpen) {
+            MvImmersiveControls(
+                modifier = Modifier.fillMaxSize(),
+                canOpenLibrary = canOpenLibrary,
+                onBack = onDismiss,
+                onOpenLibrary = {
+                    if (canOpenLibrary) {
+                        controlsVisible = true
+                        libraryOpen = true
+                    }
+                },
             )
         }
 

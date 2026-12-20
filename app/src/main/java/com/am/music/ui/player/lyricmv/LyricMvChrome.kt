@@ -20,10 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,67 +41,62 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.components.AmAlertDialog
-import com.am.music.ui.components.MotionIconButton
-import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.player.LyricsUiState
 import com.am.music.ui.theme.Radius
 
+/**
+ * 沉浸式歌词 MV 的浮层控制：默认完全隐藏，点击画面后出现。
+ * 只保留退出与切换效果两个按钮，不显示进度条，也不在画面上展示当前效果名称。
+ */
 @Composable
-internal fun LyricMvTopBar(
+internal fun MvImmersiveControls(
     modifier: Modifier = Modifier,
-    activeLabel: String,
-    title: String,
-    artist: String,
+    canOpenLibrary: Boolean,
     onBack: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    Row(
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-            .padding(start = 10.dp, end = 14.dp, top = statusBarTopPadding()),
-        verticalAlignment = Alignment.CenterVertically,
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
     ) {
-        MotionIconButton(onClick = onBack) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 18.dp, top = 16.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.46f))
+                .border(0.5.dp, MvInk.copy(alpha = 0.16f), CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "退出歌词 MV",
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(20.dp),
                 tint = MvInk,
-            )
-        }
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(
-                text = "歌词 MV",
-                style = MaterialTheme.typography.titleMedium,
-                color = MvInk,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "$activeLabel · $title - $artist",
-                style = MaterialTheme.typography.labelSmall,
-                color = MvInk.copy(alpha = 0.66f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp)
                 .clip(RoundedCornerShape(Radius.Control))
-                .background(Color.Black.copy(alpha = 0.42f))
-                .border(1.dp, MvInk.copy(alpha = 0.18f), RoundedCornerShape(Radius.Control))
-                .clickable(onClick = onOpenLibrary)
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .background(Color.Black.copy(alpha = 0.52f))
+                .border(0.5.dp, MvInk.copy(alpha = 0.16f), RoundedCornerShape(Radius.Control))
+                .clickable(enabled = canOpenLibrary, onClick = onOpenLibrary)
+                .padding(horizontal = 17.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Default.GridView,
                 contentDescription = null,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
                 tint = MvInk,
             )
-            Spacer(Modifier.width(6.dp))
-            Text("效果库", style = MaterialTheme.typography.labelMedium, color = MvInk)
+            Spacer(Modifier.width(7.dp))
+            Text("切换效果", style = MaterialTheme.typography.labelLarge, color = MvInk)
         }
     }
 }
@@ -136,65 +131,6 @@ internal fun MvNoLyricsHint(
     }
 }
 
-@Composable
-internal fun MvBottomBar(
-    modifier: Modifier = Modifier,
-    activeLabel: String,
-    progress: Float,
-    onOpenLibrary: () -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-            .padding(bottom = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(Radius.Control))
-                .background(Color.Black.copy(alpha = 0.50f))
-                .border(1.dp, MvInk.copy(alpha = 0.16f), RoundedCornerShape(Radius.Control))
-                .clickable(onClick = onOpenLibrary)
-                .padding(horizontal = 15.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Movie,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MvInk,
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(activeLabel, style = MaterialTheme.typography.labelMedium, color = MvInk)
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = "切换效果",
-                modifier = Modifier.size(16.dp),
-                tint = MvInk.copy(alpha = 0.55f),
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(MvInk.copy(alpha = 0.18f)),
-        ) {
-            if (progress > 0f) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(MvInk.copy(alpha = 0.86f)),
-                )
-            }
-        }
-    }
-}
 
 @Composable
 internal fun MvNoticeBar(message: String, modifier: Modifier = Modifier) {

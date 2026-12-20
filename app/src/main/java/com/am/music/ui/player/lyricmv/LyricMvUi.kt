@@ -38,9 +38,14 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 internal fun effectLabelFallback(id: String): String = when (id) {
+    "tune" -> "调谐"
     "sonnet" -> "商籁"
     "tempera" -> "凝彩"
     "lumiere" -> "绘光"
+    "hanabi" -> "花火"
+    "machi" -> "町景"
+    "nebbia" -> "雾笺"
+    "metaphor" -> "隐喻"
     "classic" -> "Luminous"
     "cadenza" -> "思维景观"
     "partita" -> "云阶"

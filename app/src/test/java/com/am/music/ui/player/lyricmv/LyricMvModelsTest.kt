@@ -221,6 +221,17 @@ class LyricMvModelsTest {
         assertEquals("classic", canonicalEffectId("luminous"))
         assertEquals("cadenza", canonicalEffectId("cadenze"))
         assertEquals("sonnet", canonicalEffectId("sonnet"))
+        // 从 folia-major 官网仓库补齐的 5 个原版内置效果及其中文回退名称
+        assertEquals(
+            mapOf(
+                "tune" to "调谐",
+                "hanabi" to "花火",
+                "machi" to "町景",
+                "nebbia" to "雾笺",
+                "metaphor" to "隐喻",
+            ),
+            listOf("tune", "hanabi", "machi", "nebbia", "metaphor").associateWith { effectLabelFallback(it) },
+        )
         for (sample in 0..200) {
             val frame = buildSyntheticAudio(sample * 0.07)
             assertTrue(frame.power in 0f..1f)
