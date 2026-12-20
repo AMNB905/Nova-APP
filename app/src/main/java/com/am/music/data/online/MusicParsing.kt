@@ -315,16 +315,20 @@ internal object MusicParsing {
 
     /**
      * `/bd/api/lyrics` → 逐字 LRC，没有逐字时退回整句 LRC。
-     * 新波点的 `wordTimedLyrics` 与酷狗同为 KRC 行格式，复用 [kugouWordToLrc]。
+     * 新波点的 `wordTimedLyrics` 与酷狗同为 KRC 行格式，复用 [kugouWordToLrc]；
+     * 新接口原始响应还带一份 `lrcx`（`[mm:ss.xxx]<偏移,时长>字` 格式），
+     * 作为 `originalLrc` / `lrc` 都缺失时的整句兜底，避免把有词的歌当无词。
      */
     fun bodianLyrics(body: String): String? = runCatching {
         val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
         val word = data.optString("wordTimedLyrics")
         val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
-        val text = converted.takeIf { it.isNotBlank() }
-            ?: data.optString("originalLrc").takeIf { it.isNotBlank() }
-            ?: data.optString("lrc").takeIf { it.isNotBlank() }
-        text
+        val plain = listOf(
+            data.optString("originalLrc"),
+            data.optString("lrc"),
+            lrcxToLrc(data.optString("lrcx")),
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        preferCompleteLyric(converted, plain)
     }.getOrNull()
 
     // ------------------------------------------------------------------
@@ -491,13 +495,12 @@ internal object MusicParsing {
         return out.toString().trimEnd('\n')
     }
 
-    /** `/kugou/api/lyrics`、`/kg/api/lyrics` → 逐字 LRC，没有逐字时退回整句 LRC。 */
+    /** `/kugou/api/lyrics`、`/kg/api/lyrics` → 逐字 LRC，没有逐字（或逐字残缺）时退回整句 LRC。 */
     fun kugouLyrics(body: String): String? = runCatching {
         val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
         val word = data.optString("wordTimedLyrics")
         val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
-        if (converted.isNotBlank()) converted
-        else data.optString("originalLrc").takeIf { it.isNotBlank() }
+        preferCompleteLyric(converted, data.optString("originalLrc"))
     }.getOrNull()
 
     // ------------------------------------------------------------------
@@ -551,6 +554,57 @@ internal object MusicParsing {
         )
     }
 
+    private val LRCX_LINE = Regex("^\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?](.*)$")
+    private val LRCX_WORD = Regex("<[^>]*>")
+
+    /**
+     * 波点 `lrcx` → 整句 LRC。`lrcx` 是 `[mm:ss.xxx]<字偏移,字时长>字` 的逐字格式，
+     * 这里只剥掉字级标签保留行级时间，作为 originalLrc / lrc 缺失时的最后兜底。
+     */
+    fun lrcxToLrc(raw: String): String {
+        if (raw.isBlank()) return ""
+        val out = StringBuilder()
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            val m = LRCX_LINE.find(trimmed) ?: return@forEach
+            val minutes = m.groupValues[1].toLongOrNull() ?: return@forEach
+            val seconds = m.groupValues[2].toLongOrNull() ?: return@forEach
+            val fraction = when (val digits = m.groupValues[3]) {
+                "" -> 0L
+                else -> digits.toLongOrNull()?.times(
+                    when (digits.length) {
+                        1 -> 100L
+                        2 -> 10L
+                        else -> 1L
+                    },
+                ) ?: 0L
+            }
+            val text = LRCX_WORD.replace(m.groupValues[4], "").trim()
+            if (text.isEmpty()) return@forEach
+            out.append(lrcTime(minutes * 60_000L + seconds * 1_000L + fraction)).append(text).append('\n')
+        }
+        return out.toString().trimEnd('\n')
+    }
+
+    private fun lyricLineCount(text: String): Int =
+        text.lineSequence().count { it.isNotBlank() }
+
+    /**
+     * 逐字时间轴与整句 LRC 二选一：逐字为空时用整句；逐字明显残缺（不到整句一半行数，
+     * 例如只给了副歌的 yrc / wordTimedLyrics）时也退回整句，宁可整句显示也不要只显示几行。
+     */
+    private fun preferCompleteLyric(wordTimed: String, plain: String): String? {
+        val word = wordTimed.trim()
+        val plainText = plain.trim()
+        if (word.isEmpty()) return plainText.ifEmpty { null }
+        if (plainText.isNotEmpty()) {
+            val wordLines = lyricLineCount(word)
+            val plainLines = lyricLineCount(plainText)
+            if (plainLines >= 4 && wordLines * 2 < plainLines) return plainText
+        }
+        return word
+    }
+
     /**
      * `/wy/api/lyric/full` → 歌词文本。
      *
@@ -559,12 +613,13 @@ internal object MusicParsing {
      */
     fun neteaseLyricFull(body: String): String? = runCatching {
         val data = JSONObject(body).optJSONObject("data") ?: return null
+        val lrc = data.optString("lrc")
         val yrc = data.optString("yrc")
         if (data.optBoolean("has_word") && yrc.isNotBlank()) {
             val converted = yrcToWordLrc(yrc)
-            if (converted.isNotBlank()) return converted
+            preferCompleteLyric(converted, lrc)?.let { return it }
         }
-        data.optString("lrc").takeIf { it.isNotBlank() }
+        lrc.takeIf { it.isNotBlank() }
     }.getOrNull()
 
     /** `/wy/api/recommend/daily` → Song：data 就是 trackOut 数组，与搜索结果同一口径。 */

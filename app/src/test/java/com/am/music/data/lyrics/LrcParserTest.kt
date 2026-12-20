@@ -114,4 +114,32 @@ class LrcParserTest {
         assertEquals(parsed[0].text, again[0].text)
         assertEquals(parsed[0].parts.map { it.timeMs }, again[0].parts.map { it.timeMs })
     }
+
+    @Test
+    fun keepsRealLyricsThatContainColons() {
+        val lines = LrcParser.parse(
+            "[00:01.00]Say: \"Boy, let's not talk too much\"\n" +
+                "[00:02.00]男：你好\n" +
+                "[00:03.00]女：再见",
+        )
+        assertEquals(3, lines.size)
+        assertEquals("Say: \"Boy, let's not talk too much\"", lines[0].text)
+        assertEquals("男：你好", lines[1].text)
+        assertEquals("女：再见", lines[2].text)
+    }
+
+    @Test
+    fun stillDropsProductionCredits() {
+        val lines = LrcParser.parse(
+            "[00:00.00]夜曲 - 周杰伦\n" +
+                "[00:01.00]词：方文山\n" +
+                "[00:02.00]曲：周杰伦\n" +
+                "[00:03.00]编曲 : 林迈可\n" +
+                "[00:04.00]制作人 : 周杰伦\n" +
+                "[00:05.00]Lyrics by：Ed Sheeran\n" +
+                "[00:06.00]录音工程 : 玉乃井光紀\n" +
+                "[00:10.00]一群嗜血的蚂蚁 被腐肉所吸引",
+        )
+        assertEquals(listOf("一群嗜血的蚂蚁 被腐肉所吸引"), lines.map { it.text })
+    }
 }

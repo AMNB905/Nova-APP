@@ -11,6 +11,7 @@ import com.am.music.data.model.LyricLine
 import com.am.music.data.model.Song
 import com.am.music.playback.PlaybackState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -316,11 +317,23 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         return LyricsUiState.Ready(shiftLines(memo.lines, memo.offsetMs))
     }
 
-    /** 在线取词：先解析，解析空视为没有。 */
+    /**
+     * 在线取词：先解析，解析空视为没有。
+     *
+     * 歌词接口偶尔会被上游/CDN 瞬时打断（实测网易云接口会返回 502 HTML 页），
+     * 以前一次失败就直接当无词，进歌词页/MV 就一直空着；这里对「完全没拿到响应」
+     * 的瞬时失败补一次重试，仍然失败才按无词处理。
+     */
     private suspend fun onlineLines(song: Song): List<LyricLine>? {
         if (!song.isOnline) return null
-        val raw = runCatching { container.onlineMusicRepository.lyrics(song) }.getOrNull() ?: return null
-        return LrcParser.parse(raw).takeIf { it.isNotEmpty() }
+        var raw: String? = null
+        for (attempt in 0 until 2) {
+            raw = runCatching { container.onlineMusicRepository.lyrics(song) }.getOrNull()
+            if (!raw.isNullOrBlank()) break
+            if (attempt == 0) delay(350L)
+        }
+        val text = raw?.takeIf { it.isNotBlank() } ?: return null
+        return LrcParser.parse(text).takeIf { it.isNotEmpty() }
     }
 
     private fun publishLines() {

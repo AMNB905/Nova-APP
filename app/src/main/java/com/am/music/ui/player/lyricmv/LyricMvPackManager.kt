@@ -407,6 +407,6 @@ internal class LyricMvPackManager(context: Context) {
         private const val CONNECT_TIMEOUT_SHORT_MS = 6_000
         private const val READ_TIMEOUT_SHORT_MS = 10_000
         private const val WEB_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Nova/0.8.49"
+            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Nova/0.8.50"
     }
 }

@@ -18,8 +18,9 @@ import java.util.Locale
  * 「作词 / 作曲 / 编曲 / 人声录音 / 混音」这类制作名单，歌词真正开始前高亮一直停在这些行上，
  * 观感上就像歌词整段慢半拍。这些行对听歌没有意义，直接丢掉；末尾的「发行 / 特别支持」同理。
  *
- * 判定方式不堆词表，而是看「短标签 + 冒号」的形状：`^[^:：，。！？]{1,16}[:：]`
- * （「词：周杰伦」「Vocal edite：汝文博」「录音工程 : 玉乃井光紀」全中），真实歌词极少带冒号。
+ * 只过滤真正的制作名单标签（词/曲/编曲/制作人/Lyrics by/Composed by…），不能再按
+ * 「短标签 + 冒号」一刀切：歌词里合法的 `Say: …`、对唱 `男：… / 女：…`、旁白 `我说：…`
+ * 也带冒号，旧规则会把它们当制作名单删掉，整首对唱甚至可能被删成 0 行。
  */
 object LrcParser {
 
@@ -27,8 +28,19 @@ object LrcParser {
     private val OFFSET_TAG = Regex("^\\[offset:([+-]?\\d+)]$", RegexOption.IGNORE_CASE)
     private val METADATA_TAG = Regex("^\\[(ti|ar|al|by|re|ve|tool|au|length):.*]$", RegexOption.IGNORE_CASE)
 
-    /** 制作名单行：短标签 + 冒号。 */
-    private val LABEL_LINE = Regex("^[^:：，。！？,.!?]{1,16}[:：]")
+    /** 制作名单行：只认常见的词曲/编曲/录音/发行类标签 + 冒号，避免误删带冒号的正常歌词。 */
+    private val LABEL_LINE = Regex(
+        "^\\s*(?:" +
+            "词曲|作词|作曲|词|曲|编曲|制作人|制作|监制|出品人|出品|发行公司|发行|策划|统筹|" +
+            "演唱|原唱|翻唱|录音工程|录音室|录音|混音|母带|后期|和声|伴唱|" +
+            "吉他|贝斯|鼓|键盘|弦乐|管乐|人声|版权|OP|SP|ISRC|" +
+            "Vocal(?:\\s*edite?)?|Backing\\s*Vocal|Lyrics\\s*by|Composed\\s*by|" +
+            "Produced\\s*by|Arranged\\s*by|Written\\s*by|Music\\s*by|Mixed\\s*by|" +
+            "Mastered\\s*by|Recorded\\s*(?:by|at)|Producer|Composer|Lyricist|" +
+            "Arranger|Mixing|Mastering|Guitar|Bass|Drums|Keyboard|Strings" +
+            ")\\s*[:：]",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** 「歌名 - 歌手」这类标题行（只在开头 5 秒内判定，避免误杀正式歌词）。 */
     private val TITLE_LINE = Regex("\\s[-–—]\\s")

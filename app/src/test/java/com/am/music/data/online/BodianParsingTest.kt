@@ -90,6 +90,45 @@ class BodianParsingTest {
     }
 
     @Test
+    fun lyricsFallBackToLrcxWhenPlainFieldsMissing() {
+        val body = """
+            {"code":200,"data":{
+              "lrcx":"[ml:1.0]\n[00:02.120]<0,111>故<111,111>事<222,111>的<333,111>小<444,111>黄<555,111>花\n[00:05.000]<0,0> <0,0> "
+            }}
+        """.trimIndent()
+        assertEquals("[00:02.120]故事的小黄花", MusicParsing.bodianLyrics(body))
+    }
+
+    @Test
+    fun incompleteWordTimingFallsBackToCompletePlainLrc() {
+        val body = """
+            {"code":200,"data":{
+              "wordTimedLyrics":"[2250,600]<0,300,0>故<300,300,0>事",
+              "originalLrc":"[00:02.25]故事的小黄花\n[00:05.00]第二句\n[00:08.00]第三句\n[00:11.00]第四句"
+            }}
+        """.trimIndent()
+        assertEquals(
+            "[00:02.25]故事的小黄花\n[00:05.00]第二句\n[00:08.00]第三句\n[00:11.00]第四句",
+            MusicParsing.bodianLyrics(body),
+        )
+    }
+
+    @Test
+    fun neteaseIncompleteYrcFallsBackToLrc() {
+        val body = """
+            {"code":200,"data":{
+              "has_word":true,
+              "yrc":"[1000,1000](0,300,0)故(300,300,0)事",
+              "lrc":"[00:01.00]故事的小黄花\n[00:04.00]第二句\n[00:07.00]第三句\n[00:10.00]第四句"
+            }}
+        """.trimIndent()
+        assertEquals(
+            "[00:01.00]故事的小黄花\n[00:04.00]第二句\n[00:07.00]第三句\n[00:10.00]第四句",
+            MusicParsing.neteaseLyricFull(body),
+        )
+    }
+
+    @Test
     fun parsesBodianSingerAndAlbumFields() {
         val singer = Singer.fromBodian(
             org.json.JSONObject(
