@@ -1,6 +1,8 @@
 package com.am.music.ui.player.lyricmv
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.ui.graphics.Color
@@ -26,6 +28,13 @@ internal const val MV_PREF_EFFECT = "last_effect"
 private const val MAX_COVER_BYTES = 900_000
 
 internal data class MvFilter(val key: String, val label: String)
+
+/** 从任意 Context 向上查找 Activity（处理 ContextWrapper 包装链），供歌词 MV 强制横屏使用。 */
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 internal fun effectLabelFallback(id: String): String = when (id) {
     "tune" -> "调谐"

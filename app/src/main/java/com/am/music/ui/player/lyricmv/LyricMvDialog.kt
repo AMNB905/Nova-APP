@@ -1,6 +1,7 @@
 package com.am.music.ui.player.lyricmv
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Base64
@@ -116,13 +117,27 @@ internal fun LyricMvDialog(
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
     val currentSong = playback.currentSong ?: song
 
+    // 与参考项目对齐：进入歌词 MV 锁传感器横屏，退出还原进入前的方向。
+    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面。
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity) {
+        val prev = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            activity?.requestedOrientation = prev ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     val prefs = remember(context) { context.getSharedPreferences(MV_PREFS, Context.MODE_PRIVATE) }
     val initialEffect = remember {
         canonicalEffectId(prefs.getString(MV_PREF_EFFECT, "classic")).ifBlank { "classic" }
     }
-    val metrics = remember(context) { context.resources.displayMetrics }
-    val renderSize = remember(metrics) {
-        fitLyricMvRenderSize(metrics.widthPixels, metrics.heightPixels)
+    // 歌词 MV 始终横屏渲染：按屏幕长边作宽、短边作高，避免竖屏启动时壳按 9:16 尺寸初始化。
+    val metrics = context.resources.displayMetrics
+    val renderSize = remember(metrics.widthPixels, metrics.heightPixels) {
+        val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
+        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
+        fitLyricMvRenderSize(longSide, shortSide)
     }
     val startUrl = remember(initialEffect, renderSize) {
         buildLyricMvStartUrl(initialEffect, renderSize.first, renderSize.second)
