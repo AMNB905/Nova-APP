@@ -42,7 +42,7 @@ ui/theme/、ui/navigation/、util/ → 横切关注点
   - `PlayerLyricsStage.kt` — 歌词三态、回封面手势
   - `PlayerTransportBar.kt` — 进度条、时间、控制键、标题区
   - `ClearScreenPlayer.kt` — 清屏模式
-- `ui/player/lyricmv/` — 播放页歌词 MV 内嵌功能：`LyricMvDialog.kt`（编排/时钟/生命周期）、`LyricMvChrome.kt`（顶栏/底栏/提示/错误遮罩/效果库容器）、`LyricMvLibrary.kt`（效果网格与卡片）、`LyricMvUi.kt`（主题常量/封面 data URL/格式化）、`LyricMvModels.kt`（状态归约/配置/URL）、`LyricMvWeb.kt`（本地壳拦截/JS 桥/WebView）。
+- `ui/player/lyricmv/` — 播放页歌词 MV 内嵌功能：`LyricMvScreen.kt`（播放页内容层全屏编排/横屏锁定/时钟/生命周期）、`LyricMvChrome.kt`（顶栏/底栏/提示/错误遮罩/效果库容器）、`LyricMvLibrary.kt`（效果网格与卡片）、`LyricMvUi.kt`（主题常量/封面 data URL/格式化）、`LyricMvModels.kt`（状态归约/配置/URL）、`LyricMvWeb.kt`（本地壳拦截/JS 桥/WebView）。
 - `ui/navigation/AppNavGraph.kt` — 全部路由与转场从根布局里独立出来；
   `ui/AMMusicRoot.kt` 只保留壳层（权限、系统栏、浮岛、启动弹窗、新手引导）。
 - `data/onboarding/` + `ui/onboarding/` — 新手引导按「数据（看过没）+ 展示（遮罩层）」两层分开。

@@ -82,6 +82,7 @@ import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.DownloadDialog
 import com.am.music.ui.components.AmAlertDialog
+import com.am.music.ui.player.lyricmv.LyricMvScreen
 import com.am.music.ui.social.ShareSongSheet
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
@@ -338,15 +339,6 @@ fun PlayerScreen(
             onDismiss = { showDownloadDialog = false },
         )
     }
-    if (showLyricMv && currentSong != null) {
-        com.am.music.ui.player.lyricmv.LyricMvDialog(
-            song = currentSong,
-            container = container,
-            lyricsState = lyricsState,
-            onDismiss = { showLyricMv = false },
-        )
-    }
-
     Box(modifier = modifier.fillMaxSize()) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
@@ -547,6 +539,17 @@ fun PlayerScreen(
                     onExit = { clearScreen = false },
                 )
             }
+        }
+
+        // 歌词 MV 直接铺在播放页根布局上（不再套独立 Dialog window）：
+        // 切横屏走 MainActivity configChanges，同一窗口内重排即可铺满整屏，不会黑屏。
+        if (showLyricMv && currentSong != null) {
+            LyricMvScreen(
+                song = currentSong,
+                container = container,
+                lyricsState = lyricsState,
+                onDismiss = { showLyricMv = false },
+            )
         }
     }
 }

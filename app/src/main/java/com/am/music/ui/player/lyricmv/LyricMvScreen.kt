@@ -48,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,13 +60,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -107,18 +107,20 @@ private data class MvClockAnchor(
  * 云端，APK 只带一个约 180KB 的播放器壳（不含任何效果），用户按需下载、离线缓存。
  */
 @Composable
-internal fun LyricMvDialog(
+internal fun LyricMvScreen(
     song: Song,
     container: AppContainer,
     lyricsState: LyricsUiState,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
     val currentSong = playback.currentSong ?: song
 
     // 与参考项目对齐：进入歌词 MV 锁传感器横屏，退出还原进入前的方向。
-    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面。
+    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面，
+    // 因此歌词 MV 必须作为播放页内容层全屏覆盖，而不是独立 Dialog window。
     val activity = remember(context) { context.findActivity() }
     DisposableEffect(activity) {
         val prev = activity?.requestedOrientation
@@ -128,13 +130,16 @@ internal fun LyricMvDialog(
         }
     }
 
+    // 隐藏系统栏；旋转虽然不重建 Activity，但方向变化时补一次隐藏，避免系统栏重新露出挤占画面。
+    key(configuration.orientation) { DialogImmersive() }
+
     val prefs = remember(context) { context.getSharedPreferences(MV_PREFS, Context.MODE_PRIVATE) }
     val initialEffect = remember {
         canonicalEffectId(prefs.getString(MV_PREF_EFFECT, "classic")).ifBlank { "classic" }
     }
     // 歌词 MV 始终横屏渲染：按屏幕长边作宽、短边作高，避免竖屏启动时壳按 9:16 尺寸初始化。
     val metrics = context.resources.displayMetrics
-    val renderSize = remember(metrics.widthPixels, metrics.heightPixels) {
+    val renderSize = remember(configuration.orientation, metrics.widthPixels, metrics.heightPixels) {
         val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
         val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(320)
         fitLyricMvRenderSize(longSide, shortSide)
@@ -335,17 +340,15 @@ internal fun LyricMvDialog(
         0f
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        DialogImmersive()
-        BackHandler(enabled = libraryOpen) { libraryOpen = false }
+    BackHandler(enabled = true) {
+        if (libraryOpen) libraryOpen = false else onDismiss()
+    }
 
-        Box(Modifier.fillMaxSize().background(MvCanvas)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MvCanvas),
+    ) {
             AndroidView(
                 factory = { ctx ->
                     controller.onEvent = onEvent
@@ -463,7 +466,5 @@ internal fun LyricMvDialog(
                     onDismiss = { clearConfirm = false },
                 )
             }
-
         }
     }
-}
