@@ -132,6 +132,8 @@ fun PlayerScreen(
     var showSoundDialog by remember { mutableStateOf(false) }
     // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再进「更多」
     var showDownloadDialog by remember { mutableStateOf(false) }
+    // 歌词 MV：全屏沉浸渲染，效果资源走云端按需下载
+    var showLyricMv by remember { mutableStateOf(false) }
     // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
     BackHandler(enabled = clearScreen) { clearScreen = false }
 
@@ -336,6 +338,14 @@ fun PlayerScreen(
             onDismiss = { showDownloadDialog = false },
         )
     }
+    if (showLyricMv && currentSong != null) {
+        com.am.music.ui.player.lyricmv.LyricMvDialog(
+            song = currentSong,
+            container = container,
+            lyricsState = lyricsState,
+            onDismiss = { showLyricMv = false },
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
@@ -356,6 +366,7 @@ fun PlayerScreen(
                 onBack = leave,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onEnterClearScreen = { clearScreen = true },
+                onOpenLyricMv = { showLyricMv = true },
                 speed = state.speed,
                 sleepRemainingSeconds = sleepRemaining,
                 onOpenSpeedPicker = { showSpeedDialog = true },

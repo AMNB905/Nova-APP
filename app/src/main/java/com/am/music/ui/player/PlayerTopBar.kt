@@ -96,6 +96,7 @@ internal fun PlayerTopBar(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEnterClearScreen: () -> Unit,
+    onOpenLyricMv: () -> Unit,
     speed: Float,
     sleepRemainingSeconds: Long,
     onOpenSpeedPicker: () -> Unit,
@@ -174,6 +175,14 @@ internal fun PlayerTopBar(
                         onClick = {
                             onEnterClearScreen()
                             onMenuExpandedChange(false)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("歌词 MV") },
+                        leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null) },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onOpenLyricMv()
                         },
                     )
                     // 队列在下方播放条右侧已经有一个图标入口了，菜单里再放一遍是重复的
