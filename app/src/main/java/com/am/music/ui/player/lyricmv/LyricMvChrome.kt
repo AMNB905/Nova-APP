@@ -332,7 +332,7 @@ internal fun MvClearCacheDialog(
 ) {
     AmAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("清空效果缓存") },
+        title = { Text("清空已下载效果") },
         text = {
             Text("已下载的歌词 MV 效果会从本机删除；当前使用中的效果需要重新下载后才能继续显示。")
         },

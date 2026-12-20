@@ -2,68 +2,41 @@ package com.am.music.ui.player.lyricmv
 
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
-import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -71,28 +44,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.am.music.AppContainer
-import com.am.music.data.lyrics.LrcParser
 import com.am.music.data.model.Song
-import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.DialogImmersive
-import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.rememberCustomCover
-import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.player.LyricsUiState
 import com.am.music.ui.player.PlayerViewModel
-import com.am.music.ui.theme.Radius
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.InputStream
-import java.util.Locale
 import kotlin.math.roundToInt
-
 
 private data class MvClockAnchor(
     val positionMs: Long,
@@ -101,12 +64,17 @@ private data class MvClockAnchor(
     val atMs: Long,
 )
 
+private fun friendlyMvError(error: Throwable): String =
+    error.message?.trim()?.takeIf { it.isNotEmpty() } ?: "网络异常，请稍后重试"
+
 /**
  * 歌词 MV：入口在播放页「更多」菜单。
  *
- * 页面是 Nova 自己的全屏界面，视觉渲染在本地 WebView 壳里完成；歌词、当前歌曲和
- * 播放进度由原生注入，壳只负责 Canvas 渲染。效果清单、效果脚本与预览图全部来自
- * 云端，APK 只带一个约 180KB 的播放器壳（不含任何效果），用户按需下载、离线缓存。
+ * 渲染内核是原版 Folia visualizer-web 产物（React / PixiJS / three.js / WebGL），
+ * 不是 Canvas 近似重写。原生只负责：
+ * - 从云端读取模式清单，按需下载并校验「基础运行时 + 当前模式」分包到私有目录；
+ * - 用虚拟域拦截把本地分包交给 WebView，APK 不内置任何页面/效果脚本/资源；
+ * - 按参考项目协议推送 config / clock / audio，并保留 Nova 的横屏全屏和原生悬浮栏。
  */
 @Composable
 internal fun LyricMvScreen(
@@ -116,13 +84,11 @@ internal fun LyricMvScreen(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
+    val appContext = context.applicationContext
     val playback by container.playbackManager.state.collectAsStateWithLifecycle()
     val currentSong = playback.currentSong ?: song
 
     // 与参考项目对齐：进入歌词 MV 锁传感器横屏，退出还原进入前的方向。
-    // MainActivity 声明 orientation|screenSize 的 configChanges，旋转时不会重建页面；
-    // 歌词 MV 是顶层独立路由，切入后播放页整页离开组合，只剩自己的全屏 WebView。
     val activity = remember(context) { context.findActivity() }
     DisposableEffect(activity) {
         val prev = activity?.requestedOrientation
@@ -132,28 +98,29 @@ internal fun LyricMvScreen(
         }
     }
 
-    // 隐藏系统栏（对齐参考项目由 AppRoot 顶层统一隐藏；这里再补一次幂等调用）。
     DialogImmersive()
 
     val prefs = remember(context) { context.getSharedPreferences(MV_PREFS, Context.MODE_PRIVATE) }
-    val initialEffect = remember {
-        canonicalEffectId(prefs.getString(MV_PREF_EFFECT, "classic")).ifBlank { "classic" }
-    }
-    // 初始壳尺寸按当前屏幕实际方向计算；进入后锁横屏并随 WebView 布局尺寸重建画布。
-    val metrics = context.resources.displayMetrics
-    val renderSize = remember(configuration.orientation, metrics.widthPixels, metrics.heightPixels) {
-        fitLyricMvRenderSize(
-            metrics.widthPixels.coerceAtLeast(320),
-            metrics.heightPixels.coerceAtLeast(320),
+    val packManager = remember(appContext) { LyricMvPackManager(appContext) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val scope = rememberCoroutineScope()
+
+    var activeMode by remember {
+        mutableStateOf(
+            canonicalEffectId(prefs.getString(MV_PREF_EFFECT, LYRIC_MV_DEFAULT_MODE))
+                .ifBlank { LYRIC_MV_DEFAULT_MODE },
         )
     }
-    val startUrl = remember(initialEffect, renderSize) {
-        buildLyricMvStartUrl(initialEffect, renderSize.first, renderSize.second)
-    }
-
-    var ui by remember { mutableStateOf(LyricMvUiState(activeId = initialEffect)) }
+    var manifest by remember { mutableStateOf<MvManifest?>(null) }
+    var manifestOffline by remember { mutableStateOf(false) }
+    var installed by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var runtime by remember { mutableStateOf<Map<String, MvRuntimeState>>(emptyMap()) }
+    var activePageReady by remember { mutableStateOf(false) }
     var bootstrapError by remember { mutableStateOf<String?>(null) }
-    var bootTimedOut by remember { mutableStateOf(false) }
+    var bootstrapLabel by remember { mutableStateOf("正在读取云端效果清单…") }
+    var bootstrapProgress by remember { mutableStateOf<Float?>(null) }
+    var initToken by remember { mutableIntStateOf(0) }
+    var webGeneration by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeKey by remember { mutableIntStateOf(0) }
     var libraryOpen by remember { mutableStateOf(false) }
@@ -161,19 +128,8 @@ internal fun LyricMvScreen(
     var filter by remember { mutableStateOf("all") }
     var lastErrorMsg by remember { mutableStateOf("") }
     var lastErrorAt by remember { mutableLongStateOf(0L) }
-
-    val controller = remember { LyricMvWebController() }
-    // 与参考项目 FoliaWebVisualizerView 一致：WebView 在组合期创建并 remember，
-    // 由 AndroidView 直接复用，不在 factory 里临时 new 一个再立刻 loadUrl。
-    val webView = remember {
-        createLyricMvWebView(context, controller) { message -> bootstrapError = message }
-    }
-    // WebView 实际布局尺寸：横竖屏切换后跟着重排，用于驱动壳画布 resize 重绘。
-    var viewportSize by remember { mutableStateOf(0 to 0) }
-    val fittedViewport = remember(viewportSize) {
-        val (w, h) = viewportSize
-        if (w > 0 && h > 0) fitLyricMvRenderSize(w, h) else null
-    }
+    var activeDownloadJob by remember { mutableStateOf<Job?>(null) }
+    var downloadSeq by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumed by remember {
@@ -186,9 +142,6 @@ internal fun LyricMvScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    DisposableEffect(Unit) {
-        onDispose { controller.release() }
-    }
 
     fun pushNotice(message: String) {
         val now = SystemClock.uptimeMillis()
@@ -199,63 +152,216 @@ internal fun LyricMvScreen(
         noticeKey += 1
     }
 
-    val onEvent: (JSONObject) -> Unit = { event ->
-        when (val type = event.optString("type")) {
-            "ready" -> {
-                bootstrapError = null
-                bootTimedOut = false
-                ui = ui.applyEvent(event)
-                val active = canonicalEffectId(ui.activeId).ifBlank { initialEffect }
-                prefs.edit().putString(MV_PREF_EFFECT, active).apply()
-                controller.requestSnapshot()
-            }
+    // 1) 读取云端清单（离线回退上次缓存），同步版本，再按需下载基础运行时 + 当前模式分包。
+    LaunchedEffect(initToken) {
+        bootstrapError = null
+        activePageReady = false
+        bootstrapProgress = null
+        bootstrapLabel = "正在读取云端效果清单…"
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { packManager.loadManifest() }.getOrNull()
+        }
+        if (loaded == null) {
+            bootstrapError = "无法连接歌词 MV 资源服务，请检查网络后重试"
+            return@LaunchedEffect
+        }
+        val m = loaded.manifest
+        manifest = m
+        manifestOffline = loaded.fromCache
+        withContext(Dispatchers.IO) { packManager.syncRevision(m) }
+        installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
 
-            "state", "effect-status", "effect-loaded", "effect-downloaded",
-            "effect-removed", "cache-cleared", "manifest-loaded", "nova-snapshot" -> {
-                ui = ui.applyEvent(event)
-                if (type == "effect-loaded") {
-                    val id = canonicalEffectId(event.optString("effect"))
-                    if (id.isNotBlank()) prefs.edit().putString(MV_PREF_EFFECT, id).apply()
-                    controller.requestSnapshot()
-                } else if (
-                    type == "effect-downloaded" || type == "effect-removed" ||
-                    type == "cache-cleared" || type == "manifest-loaded"
-                ) {
-                    controller.requestSnapshot()
-                }
-            }
+        val targetMode = if (m.mode(activeMode) != null) {
+            activeMode
+        } else {
+            val fallback = if (m.mode(LYRIC_MV_DEFAULT_MODE) != null) LYRIC_MV_DEFAULT_MODE else m.modes.first().id
+            activeMode = fallback
+            prefs.edit().putString(MV_PREF_EFFECT, fallback).apply()
+            fallback
+        }
+        val spec = m.mode(targetMode) ?: run {
+            bootstrapError = "效果清单缺少可用模式"
+            return@LaunchedEffect
+        }
 
-            "error" -> {
-                val msg = event.optString("message").ifBlank { "歌词 MV 加载失败" }
-                if (!ui.ready || event.optString("stage") == "bootstrap") {
-                    bootstrapError = msg
-                } else {
-                    pushNotice(msg)
-                    controller.dismissShellOverlay()
+        if (!m.isBaseInstalled(installed)) {
+            bootstrapLabel = "正在下载歌词 MV 基础运行时…"
+            bootstrapProgress = 0f
+            runtime = runtime + ("base" to MvRuntimeState("downloading", 0f))
+            try {
+                withContext(Dispatchers.IO) {
+                    packManager.ensureBase(m) { progress ->
+                        mainHandler.post {
+                            bootstrapProgress = progress
+                            runtime = runtime + ("base" to MvRuntimeState("downloading", progress))
+                        }
+                    }
                 }
+            } catch (e: Exception) {
+                runtime = runtime - "base"
+                bootstrapProgress = null
+                bootstrapError = "基础运行时下载失败：${friendlyMvError(e)}"
+                return@LaunchedEffect
             }
+            installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
+            runtime = runtime - "base"
+        }
 
-            "nova-call-error" -> {
-                val action = event.optString("action")
-                val raw = event.optString("message").ifBlank { "操作失败" }
-                val msg = when (action) {
-                    "setEffect" -> "切换效果失败：$raw"
-                    "downloadEffect" -> "下载效果失败：$raw"
-                    "removeEffect" -> "删除效果失败：$raw"
-                    "clearCache" -> "清空缓存失败：$raw"
-                    "configure" -> "歌词渲染失败：$raw"
-                    else -> raw
+        if (!m.isModeInstalled(targetMode, installed)) {
+            bootstrapLabel = "正在下载「${spec.labelZh}」效果…"
+            bootstrapProgress = 0f
+            runtime = runtime + (targetMode to MvRuntimeState("downloading", 0f))
+            try {
+                withContext(Dispatchers.IO) {
+                    packManager.ensureMode(m, spec) { progress ->
+                        mainHandler.post {
+                            if (activeMode == targetMode) bootstrapProgress = progress
+                            runtime = runtime + (targetMode to MvRuntimeState("downloading", progress))
+                        }
+                    }
                 }
-                if (!ui.ready) {
-                    bootstrapError = msg
-                } else {
-                    pushNotice(msg)
-                    controller.dismissShellOverlay()
+            } catch (e: Exception) {
+                val message = friendlyMvError(e)
+                runtime = runtime + (targetMode to MvRuntimeState("error", error = "下载失败：$message"))
+                bootstrapProgress = null
+                bootstrapError = "「${spec.labelZh}」下载失败：$message"
+                return@LaunchedEffect
+            }
+            installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
+            runtime = runtime - targetMode
+        } else {
+            runtime = runtime - targetMode
+        }
+        bootstrapProgress = null
+        bootstrapLabel = "正在挂载「${spec.labelZh}」视觉器…"
+    }
+
+    // 2) 页面加载超时兜底。
+    val packsInstalled = manifest?.let { m ->
+        m.isBaseInstalled(installed) && m.isModeInstalled(activeMode, installed)
+    } == true
+    LaunchedEffect(packsInstalled, activePageReady, activeMode, webGeneration, initToken) {
+        if (packsInstalled && !activePageReady) {
+            delay(20_000L)
+            if (!activePageReady) {
+                bootstrapError = "歌词 MV 加载超时，请检查网络后重试"
+            }
+        }
+    }
+
+    fun selectMode(id: String) {
+        val m = manifest ?: return
+        val spec = m.mode(id) ?: return
+        if (id == activeMode) {
+            libraryOpen = false
+            return
+        }
+        activeDownloadJob?.cancel()
+        downloadSeq += 1
+        val seq = downloadSeq
+        activeMode = id
+        prefs.edit().putString(MV_PREF_EFFECT, id).apply()
+        activePageReady = false
+        bootstrapError = null
+        libraryOpen = false
+        runtime = runtime - id
+        if (m.isModeInstalled(id, installed)) {
+            bootstrapLabel = "正在挂载「${spec.labelZh}」视觉器…"
+            bootstrapProgress = null
+            webGeneration += 1
+            return
+        }
+        bootstrapLabel = "正在下载「${spec.labelZh}」效果…"
+        bootstrapProgress = 0f
+        runtime = runtime + (id to MvRuntimeState("downloading", 0f))
+        activeDownloadJob = scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    packManager.ensureMode(m, spec) { progress ->
+                        mainHandler.post {
+                            if (seq == downloadSeq && activeMode == id) {
+                                bootstrapProgress = progress
+                                runtime = runtime + (id to MvRuntimeState("downloading", progress))
+                            }
+                        }
+                    }
+                }
+                installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
+                if (seq == downloadSeq && activeMode == id) {
+                    runtime = runtime - id
+                    bootstrapProgress = null
+                    bootstrapLabel = "正在挂载「${spec.labelZh}」视觉器…"
+                    webGeneration += 1
+                }
+            } catch (e: Exception) {
+                if (seq == downloadSeq && activeMode == id) {
+                    val message = friendlyMvError(e)
+                    runtime = runtime + (id to MvRuntimeState("error", error = "下载失败：$message"))
+                    bootstrapProgress = null
+                    bootstrapError = "「${spec.labelZh}」下载失败：$message"
                 }
             }
         }
     }
-    SideEffect { controller.onEvent = onEvent }
+
+    fun downloadModeInBackground(id: String) {
+        val m = manifest ?: return
+        val spec = m.mode(id) ?: return
+        if (m.isModeInstalled(id, installed) || runtime[id]?.status == "downloading") return
+        runtime = runtime + (id to MvRuntimeState("downloading", 0f))
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    packManager.ensureMode(m, spec) { progress ->
+                        mainHandler.post {
+                            runtime = runtime + (id to MvRuntimeState("downloading", progress))
+                        }
+                    }
+                }
+                installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
+                runtime = runtime - id
+            } catch (e: Exception) {
+                runtime = runtime + (id to MvRuntimeState("error", error = "下载失败：${friendlyMvError(e)}"))
+            }
+        }
+    }
+
+    fun removeMode(id: String) {
+        val m = manifest ?: return
+        if (id == activeMode) return
+        scope.launch {
+            withContext(Dispatchers.IO) { packManager.removeMode(m, id) }
+            installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
+            runtime = runtime - id
+        }
+    }
+
+    fun clearCache() {
+        clearConfirm = false
+        activeDownloadJob?.cancel()
+        downloadSeq += 1
+        scope.launch {
+            withContext(Dispatchers.IO) { packManager.clearAll() }
+            installed = emptyMap()
+            runtime = emptyMap()
+            activePageReady = false
+            bootstrapError = null
+            bootstrapProgress = null
+            initToken += 1
+        }
+    }
+
+    fun retryCurrent() {
+        bootstrapError = null
+        val m = manifest
+        if (m != null && m.isModeInstalled(activeMode, installed)) {
+            activePageReady = false
+            bootstrapLabel = "正在重新加载「${m.mode(activeMode)?.labelZh ?: effectLabelFallback(activeMode)}」…"
+            webGeneration += 1
+        } else {
+            initToken += 1
+        }
+    }
 
     LaunchedEffect(noticeKey) {
         val mine = noticeKey
@@ -265,115 +371,76 @@ internal fun LyricMvScreen(
         }
     }
 
-    // 兜底：页面/脚本若卡住一直没有 ready，15 秒后给出可见提示与重试，避免只剩黑屏。
-    LaunchedEffect(ui.ready) {
-        if (ui.ready) {
-            bootTimedOut = false
-        } else {
-            delay(15_000L)
-            if (!ui.ready) bootTimedOut = true
-        }
-    }
-
-    // 当前歌曲封面 -> data URL。远程封面走 CoverCache（可离线命中），避免 WebView 画布跨域取图。
+    // 3) 当前歌曲封面：写入本地虚拟域（不放 config 里的大 data URL），由 Web 端同源加载。
     val customCover = rememberCustomCover(currentSong.key)
-    var coverDataUrl by remember(currentSong.key) { mutableStateOf<String?>(null) }
+    var coverUrl by remember(currentSong.key) { mutableStateOf<String?>(null) }
     LaunchedEffect(currentSong.key, currentSong.artworkUri?.toString(), customCover?.path) {
-        coverDataUrl = null
-        val data = withContext(Dispatchers.IO) {
-            loadCoverDataUrl(context, container, currentSong.artworkUri, customCover?.path)
+        coverUrl = null
+        val bytes = withContext(Dispatchers.IO) {
+            loadCoverBytes(context, container, currentSong.artworkUri, customCover?.path)
         }
-        if (data != null) coverDataUrl = data
+        if (bytes != null) {
+            coverUrl = withContext(Dispatchers.IO) { packManager.cacheCover(bytes) }
+        }
     }
 
-    val lyricsText = remember(lyricsState) {
-        (lyricsState as? LyricsUiState.Ready)?.let { LrcParser.serialize(it.lines) }.orEmpty()
-    }
-    val hasLyrics = lyricsState is LyricsUiState.Ready && lyricsText.isNotBlank()
+    val lyricLines = (lyricsState as? LyricsUiState.Ready)?.lines.orEmpty()
+    val hasLyrics = lyricsState is LyricsUiState.Ready && lyricLines.isNotEmpty()
     val configJson = remember(
         currentSong.key,
         currentSong.title,
         currentSong.artist,
         currentSong.album,
         playback.durationMs,
-        lyricsText,
-        coverDataUrl,
+        lyricLines,
+        coverUrl,
+        activeMode,
     ) {
-        buildLyricMvConfigJson(
-            title = currentSong.title,
-            artist = currentSong.artist,
-            album = currentSong.album,
-            lyrics = lyricsText,
+        buildFoliaConfigJson(
+            song = currentSong,
+            lines = lyricLines,
             durationMs = playback.durationMs,
-            coverDataUrl = coverDataUrl,
+            coverDataUrl = coverUrl,
+            modeId = activeMode,
         )
     }
-
-    // 壳页加载放到组合落地后的 LaunchedEffect（对齐参考项目 DisposableEffect 内 host.load()）。
-    LaunchedEffect(webView) {
-        controller.onEvent = onEvent
-        controller.load(startUrl)
-    }
-
-    // 就绪后按 WebView 实际尺寸重建画布并注入配置；
-    // 旋转导致 viewportSize 改变时串行 resize -> configure，强制用新横屏尺寸重绘。
-    LaunchedEffect(ui.ready, configJson, fittedViewport) {
-        if (ui.ready) {
-            val target = fittedViewport ?: renderSize
-            controller.resizeAndConfigure(target.first, target.second, configJson)
+    val resolvedDurationSec = remember(lyricLines, playback.durationMs) {
+        if (playback.durationMs > 0L) {
+            playback.durationMs / 1000.0
+        } else {
+            val last = lyricLines.lastOrNull()?.timeMs?.div(1000.0) ?: 0.0
+            if (last > 0.0) last + 8.0 else 0.0
         }
     }
 
-    // 原生音频作为唯一时钟：PlaybackState 每 500ms 同步一次，这里在其间按倍速插值到 20Hz。
-    val anchor = remember {
-        mutableStateOf(
-            MvClockAnchor(
-                positionMs = playback.positionMs.coerceAtLeast(0L),
-                playing = playback.isPlaying,
-                speed = playback.speed.takeIf { it > 0f } ?: 1f,
-                atMs = SystemClock.uptimeMillis(),
-            ),
+    val effectBuild = remember(manifest, installed, activeMode, activePageReady, runtime) {
+        buildMvEffectBuild(
+            manifest = manifest,
+            installed = installed,
+            activeId = activeMode,
+            activePageReady = activePageReady,
+            runtime = runtime,
         )
     }
-    LaunchedEffect(playback.positionMs, playback.isPlaying, playback.speed, currentSong.key) {
-        anchor.value = MvClockAnchor(
-            positionMs = playback.positionMs.coerceAtLeast(0L),
-            playing = playback.isPlaying,
-            speed = playback.speed.takeIf { it > 0f } ?: 1f,
-            atMs = SystemClock.uptimeMillis(),
+    val ui = remember(effectBuild, manifest, manifestOffline, activeMode) {
+        LyricMvUiState(
+            ready = manifest != null,
+            activeId = activeMode,
+            manifestVersion = manifest?.version.orEmpty(),
+            effects = effectBuild.effects,
+            cachedCount = effectBuild.cachedCount,
+            cachedBytes = effectBuild.cachedBytes,
+            offlineMirror = manifestOffline,
+            persistent = true,
         )
     }
-    LaunchedEffect(ui.ready, currentSong.key, playback.durationMs) {
-        var lastSent = Long.MIN_VALUE
-        while (true) {
-            if (resumed && ui.ready) {
-                val a = anchor.value
-                val now = SystemClock.uptimeMillis()
-                val raw = if (a.playing) {
-                    a.positionMs + ((now - a.atMs).coerceAtLeast(0L) * a.speed).toLong()
-                } else {
-                    a.positionMs
-                }
-                val bounded = if (playback.durationMs > 0L) {
-                    raw.coerceIn(0L, playback.durationMs)
-                } else {
-                    raw.coerceAtLeast(0L)
-                }
-                if (bounded != lastSent) {
-                    controller.setTime(bounded / 1000.0)
-                    lastSent = bounded
-                }
-            }
-            delay(50L)
-        }
-    }
-
-    val activeLabel = ui.activeEffect?.labelZh ?: effectLabelFallback(ui.activeId)
+    val activeLabel = manifest?.mode(activeMode)?.labelZh ?: effectLabelFallback(activeMode)
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val canOpenLibrary = manifest != null && packsInstalled
 
     BackHandler(enabled = true) {
         if (libraryOpen) libraryOpen = false else onDismiss()
@@ -384,20 +451,32 @@ internal fun LyricMvScreen(
             .fillMaxSize()
             .background(MvCanvas),
     ) {
-            AndroidView(
-                factory = { webView },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { size ->
-                        if (size.width > 0 && size.height > 0 &&
-                            (size.width != viewportSize.first || size.height != viewportSize.second)
-                        ) {
-                            viewportSize = size.width to size.height
-                        }
+        if (packsInstalled && manifest != null) {
+            key(activeMode, webGeneration) {
+                FoliaVisualizerStage(
+                    context = context,
+                    packManager = packManager,
+                    configJson = configJson,
+                    songKey = currentSong.key,
+                    positionMs = playback.positionMs.coerceAtLeast(0L),
+                    isPlaying = playback.isPlaying,
+                    playbackSpeed = playback.speed.takeIf { it > 0f } ?: 1f,
+                    durationSec = resolvedDurationSec,
+                    resumed = resumed,
+                    onReady = {
+                        activePageReady = true
+                        bootstrapError = null
                     },
-            )
+                    onPageError = { message ->
+                        activePageReady = false
+                        bootstrapError = message
+                    },
+                    onBridgeError = { message -> pushNotice(message) },
+                )
+            }
+        }
 
-            // 上下压暗一点，保证悬浮控件在亮色效果上也能看清
+        if (activePageReady) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -420,99 +499,255 @@ internal fun LyricMvScreen(
                         ),
                     ),
             )
+        }
 
-            LyricMvTopBar(
-                modifier = Modifier.align(Alignment.TopCenter),
-                activeLabel = activeLabel,
-                title = currentSong.title,
-                artist = currentSong.artist,
-                onBack = onDismiss,
-                onOpenLibrary = { libraryOpen = true },
+        if (!activePageReady && bootstrapError == null) {
+            MvLoadingOverlay(
+                label = bootstrapLabel,
+                progress = bootstrapProgress,
             )
+        }
 
-            if (!hasLyrics) {
-                MvNoLyricsHint(
-                    lyricsState = lyricsState,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
+        LyricMvTopBar(
+            modifier = Modifier.align(Alignment.TopCenter),
+            activeLabel = activeLabel,
+            title = currentSong.title,
+            artist = currentSong.artist,
+            onBack = onDismiss,
+            onOpenLibrary = { if (canOpenLibrary) libraryOpen = true },
+        )
 
+        if (activePageReady && !hasLyrics) {
+            MvNoLyricsHint(
+                lyricsState = lyricsState,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        if (activePageReady) {
             MvBottomBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 activeLabel = activeLabel,
                 progress = progress,
-                onOpenLibrary = { libraryOpen = true },
+                onOpenLibrary = { if (canOpenLibrary) libraryOpen = true },
             )
+        }
 
-            notice?.let { MvNoticeBar(message = it, modifier = Modifier.align(Alignment.BottomCenter)) }
+        notice?.let { MvNoticeBar(message = it, modifier = Modifier.align(Alignment.BottomCenter)) }
 
-            val err = bootstrapError ?: if (bootTimedOut && !ui.ready) {
-                "歌词 MV 加载超时，请检查网络后重试"
+        if (bootstrapError != null && !activePageReady) {
+            MvBootstrapErrorOverlay(
+                message = bootstrapError.orEmpty(),
+                onRetry = { retryCurrent() },
+                onDismiss = onDismiss,
+            )
+        }
+
+        if (libraryOpen) {
+            MvLibrarySheet(
+                ui = ui,
+                filter = filter,
+                onFilterChange = { filter = it },
+                onSelect = { id -> selectMode(id) },
+                onDownload = { id -> downloadModeInBackground(id) },
+                onRemove = { id -> removeMode(id) },
+                onClearCache = { clearConfirm = true },
+                onClose = { libraryOpen = false },
+            )
+        }
+
+        if (clearConfirm) {
+            MvClearCacheDialog(
+                onConfirm = { clearCache() },
+                onDismiss = { clearConfirm = false },
+            )
+        }
+    }
+}
+
+/**
+ * 原版 Folia Web 视觉器宿主：创建 WebView、加载本地虚拟域、通过 coomi-bridge 推送三条通道。
+ * 生命周期与参考项目 FoliaWebVisualizerHost 对齐：组合后 load，退出时 release。
+ */
+@Composable
+private fun FoliaVisualizerStage(
+    context: Context,
+    packManager: LyricMvPackManager,
+    configJson: String,
+    songKey: String,
+    positionMs: Long,
+    isPlaying: Boolean,
+    playbackSpeed: Float,
+    durationSec: Double,
+    resumed: Boolean,
+    onReady: () -> Unit,
+    onPageError: (String) -> Unit,
+    onBridgeError: (String) -> Unit,
+) {
+    val controller = remember { LyricMvWebController() }
+    val webView = remember {
+        createLyricMvWebView(context, controller, packManager) { message -> onPageError(message) }
+    }
+    var pageReady by remember { mutableStateOf(false) }
+    val latestConfig = rememberUpdatedState(configJson)
+    val latestOnReady = rememberUpdatedState(onReady)
+    val latestOnBridgeError = rememberUpdatedState(onBridgeError)
+
+    SideEffect {
+        controller.onReady = {
+            if (!pageReady) pageReady = true
+            latestOnReady.value()
+        }
+        controller.onError = { message -> latestOnBridgeError.value(message) }
+        controller.onResyncRequest = {
+            controller.pushConfig(latestConfig.value, force = true)
+            controller.pushClock(
+                currentTime = positionMs / 1000.0,
+                duration = durationSec,
+                playerState = if (isPlaying) "PLAYING" else "PAUSED",
+                sentAtMs = System.currentTimeMillis(),
+                playbackRate = playbackSpeed,
+            )
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { controller.release() }
+    }
+    LaunchedEffect(webView) {
+        pageReady = false
+        controller.load(LYRIC_MV_LOCAL_URL)
+    }
+    LaunchedEffect(pageReady, configJson) {
+        if (pageReady) controller.pushConfig(configJson)
+    }
+
+    // 时钟：PlaybackState 变化时立即对齐锚点；播放中按 4Hz 外推，Web 端按 OBS 同款算法自行插值。
+    var anchor by remember {
+        mutableStateOf(MvClockAnchor(positionMs, isPlaying, playbackSpeed, SystemClock.uptimeMillis()))
+    }
+    LaunchedEffect(positionMs, isPlaying, playbackSpeed) {
+        anchor = MvClockAnchor(positionMs, isPlaying, playbackSpeed, SystemClock.uptimeMillis())
+        if (pageReady && resumed) {
+            val state = when {
+                isPlaying -> "PLAYING"
+                positionMs > 0L -> "PAUSED"
+                else -> "IDLE"
+            }
+            controller.pushClock(
+                currentTime = positionMs / 1000.0,
+                duration = durationSec,
+                playerState = state,
+                sentAtMs = System.currentTimeMillis(),
+                playbackRate = playbackSpeed,
+            )
+        }
+    }
+    LaunchedEffect(pageReady, resumed, songKey, durationSec) {
+        if (!pageReady) return@LaunchedEffect
+        while (true) {
+            if (resumed) {
+                val a = anchor
+                val now = SystemClock.uptimeMillis()
+                val raw = if (a.playing) {
+                    a.positionMs + ((now - a.atMs).coerceAtLeast(0L) * a.speed).toLong()
+                } else {
+                    a.positionMs
+                }
+                val bounded = if (durationSec > 0.0) {
+                    raw.coerceIn(0L, (durationSec * 1000.0).toLong())
+                } else {
+                    raw.coerceAtLeast(0L)
+                }
+                val state = when {
+                    a.playing -> "PLAYING"
+                    bounded > 0L -> "PAUSED"
+                    else -> "IDLE"
+                }
+                controller.pushClock(
+                    currentTime = bounded / 1000.0,
+                    duration = durationSec,
+                    playerState = state,
+                    sentAtMs = System.currentTimeMillis(),
+                    playbackRate = a.speed,
+                )
+            }
+            delay(250L)
+        }
+    }
+
+    // 音频响应：Nova 未暴露系统 Visualizer 会话，使用平滑合成频谱驱动 Folia 的音频通道；
+    // 暂停/后台时停发，Web 端自然衰减静止。
+    LaunchedEffect(pageReady, resumed, isPlaying, songKey) {
+        if (!pageReady || !resumed || !isPlaying) return@LaunchedEffect
+        while (true) {
+            val frame = buildSyntheticAudio(SystemClock.uptimeMillis() / 1000.0)
+            controller.pushAudio(
+                audioPower = frame.power,
+                bass = frame.bass,
+                lowMid = frame.lowMid,
+                mid = frame.mid,
+                vocal = frame.vocal,
+                treble = frame.treble,
+                spectrum = frame.spectrum,
+            )
+            delay(50L)
+        }
+    }
+
+    AndroidView(
+        factory = { webView },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun MvLoadingOverlay(
+    label: String,
+    progress: Float?,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MvCanvas),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.size(30.dp),
+                    strokeWidth = 2.4.dp,
+                    color = MvInk,
+                    trackColor = MvInk.copy(alpha = 0.16f),
+                )
             } else {
-                null
-            }
-            if (err != null && !ui.ready) {
-                MvBootstrapErrorOverlay(
-                    message = err,
-                    onRetry = {
-                        bootstrapError = null
-                        bootTimedOut = false
-                        ui = LyricMvUiState(activeId = initialEffect)
-                        controller.load(startUrl)
-                    },
-                    onDismiss = onDismiss,
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.2.dp,
+                    color = MvInk,
                 )
             }
-
-            if (libraryOpen) {
-                MvLibrarySheet(
-                    ui = ui,
-                    filter = filter,
-                    onFilterChange = { filter = it },
-                    onSelect = { id ->
-                        if (ui.ready) {
-                            if (id == ui.activeId) {
-                                libraryOpen = false
-                            } else {
-                                libraryOpen = false
-                                controller.callHub(
-                                    "window.LyricMVHub.setEffect(${JSONObject.quote(id)})",
-                                    "setEffect",
-                                    id,
-                                )
-                            }
-                        }
-                    },
-                    onDownload = { id ->
-                        controller.callHub(
-                            "window.LyricMVHub.downloadEffect(${JSONObject.quote(id)})",
-                            "downloadEffect",
-                            id,
-                        )
-                    },
-                    onRemove = { id ->
-                        controller.callHub(
-                            "window.LyricMVHub.removeEffect(${JSONObject.quote(id)})",
-                            "removeEffect",
-                            id,
-                        )
-                    },
-                    onClearCache = { clearConfirm = true },
-                    onClose = { libraryOpen = false },
-                )
-            }
-
-            if (clearConfirm) {
-                MvClearCacheDialog(
-                    onConfirm = {
-                        clearConfirm = false
-                        controller.callHub("window.LyricMVHub.clearCache()", "clearCache")
-                    },
-                    onDismiss = { clearConfirm = false },
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MvInk.copy(alpha = 0.9f),
+                textAlign = TextAlign.Center,
+            )
+            if (progress != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "${(progress * 100f).roundToInt().coerceIn(0, 100)}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MvMuted,
                 )
             }
         }
     }
+}
 
 /**
  * 歌词 MV 的独立路由入口（对齐参考项目 AppPage.LYRIC_MV）。

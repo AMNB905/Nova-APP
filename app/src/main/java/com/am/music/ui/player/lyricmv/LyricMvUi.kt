@@ -25,6 +25,7 @@ internal val MvDanger = Color(0xFFE98A92)
 
 internal const val MV_PREFS = "nova_lyric_mv"
 internal const val MV_PREF_EFFECT = "last_effect"
+internal const val MV_WEB_PREFS = "nova_lyric_mv_web"
 private const val MAX_COVER_BYTES = 900_000
 
 internal data class MvFilter(val key: String, val label: String)
@@ -37,28 +38,20 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 internal fun effectLabelFallback(id: String): String = when (id) {
-    "tune" -> "调谐"
     "sonnet" -> "商籁"
     "tempera" -> "凝彩"
     "lumiere" -> "绘光"
-    "hanabi" -> "花火"
-    "machi" -> "町景"
-    "nebbia" -> "雾笺"
-    "metaphor" -> "隐喻"
-    "classic" -> "流光"
-    "cadenza" -> "心象"
+    "classic" -> "Luminous"
+    "cadenza" -> "思维景观"
     "partita" -> "云阶"
-    "fume" -> "浮名"
-    "tilt" -> "倾诉"
-    "claddagh" -> "回环"
-    "monet" -> "莫奈"
-    "pendolo" -> "时计"
+    "fume" -> "烟雾"
+    "tilt" -> "倾斜"
+    "claddagh" -> "环形"
+    "monet" -> "画派"
+    "pendolo" -> "钟摆"
     "cappella" -> "群唱"
     "diorama" -> "镜台"
     "still" -> "静止"
-    "cinematic" -> "电影感"
-    "karaoke" -> "卡拉OK"
-    "minimal" -> "极简"
     else -> "歌词 MV"
 }
 
@@ -71,13 +64,13 @@ internal fun formatBytes(bytes: Long): String = when {
 internal fun formatMvSize(bytes: Long): String =
     if (bytes <= 0L) "按需下载" else formatBytes(bytes)
 
-/** 读取当前歌曲封面并转成 data URL；超限或读取失败返回 null。 */
-internal suspend fun loadCoverDataUrl(
+/** 读取当前歌曲封面字节；超限或读取失败返回 null。由 [LyricMvPackManager] 写入本地虚拟域供 Web 视觉器加载。 */
+internal suspend fun loadCoverBytes(
     context: Context,
     container: AppContainer,
     uri: Uri?,
     customPath: String?,
-): String? {
+): ByteArray? {
     val bytes: ByteArray? = when {
         !customPath.isNullOrBlank() -> withContext(Dispatchers.IO) {
             runCatching {
@@ -114,8 +107,7 @@ internal suspend fun loadCoverDataUrl(
 
         else -> null
     }
-    val data = bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_COVER_BYTES } ?: return null
-    return "data:${sniffImageMime(data)};base64," + Base64.encodeToString(data, Base64.NO_WRAP)
+    return bytes?.takeIf { it.isNotEmpty() && it.size <= MAX_COVER_BYTES }
 }
 
 private fun readLimited(input: InputStream, max: Int): ByteArray? {
@@ -132,7 +124,7 @@ private fun readLimited(input: InputStream, max: Int): ByteArray? {
     return out.toByteArray()
 }
 
-private fun sniffImageMime(bytes: ByteArray): String = when {
+internal fun sniffImageMime(bytes: ByteArray): String = when {
     bytes.size >= 3 &&
         bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
 

@@ -1,14 +1,20 @@
 package com.am.music.ui.player.lyricmv
 
+import com.am.music.data.model.LyricLine
+import com.am.music.data.model.LyricWord
+import com.am.music.data.model.Song
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.roundToInt
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * 歌词 MV 效果条目（来自云端 manifest / `LyricMVHub.listEffects()`）。
+ * 歌词 MV 模式条目。
  *
- * 效果脚本与预览图都不打进 APK：原生只持有元数据，脚本由本地壳页面按需从
- * `music.xiaorou.top` 下载并缓存在 WebView 的 IndexedDB 里。
+ * 渲染内核是原版 Folia visualizer-web 产物：基础运行时和每个模式分包都存放在云端，
+ * APK 不内置任何页面/脚本/资源；原生只保存清单、下载并缓存分包，然后交给本地
+ * WebView 虚拟域加载。字段名沿用效果库 UI 的命名，便于复用卡片和筛选组件。
  */
 internal data class MvEffectItem(
     val id: String,
@@ -45,10 +51,55 @@ internal data class LyricMvUiState(
         get() = effects.firstOrNull { it.id == activeId } ?: effects.firstOrNull { it.active }
 }
 
-// 与参考项目 WebViewAssetLoader 相同的保留虚拟域：只用于 WebView 本地拦截，不会真的联网。
+internal data class MvPackRef(
+    val id: String,
+    val url: String,
+    val size: Long,
+    val sha256: String,
+    val files: List<String>,
+)
+
+internal data class MvModeSpec(
+    val id: String,
+    val labelZh: String,
+    val label: String,
+    val group: String,
+    val groupZh: String,
+    val description: String,
+    val order: Int,
+    val pack: MvPackRef,
+    val previewUrl: String,
+)
+
+internal data class MvManifest(
+    val name: String,
+    val version: String,
+    val revision: String,
+    val base: MvPackRef,
+    val modes: List<MvModeSpec>,
+) {
+    fun mode(id: String): MvModeSpec? = modes.firstOrNull { it.id == id }
+}
+
+internal data class MvRuntimeState(
+    val status: String = "idle",
+    val progress: Float? = null,
+    val error: String? = null,
+)
+
+internal data class MvEffectBuild(
+    val effects: List<MvEffectItem>,
+    val cachedCount: Int,
+    val cachedBytes: Long,
+)
+
+// 与参考项目 FoliaWebVisualizerHost 相同的保留虚拟域：只用于 WebView 本地拦截，不会真的联网。
 internal const val LYRIC_MV_HOST = "appassets.androidplatform.net"
-internal const val LYRIC_MV_MANIFEST_URL = "https://music.xiaorou.top/mv/manifest.json"
-internal const val LYRIC_MV_ASSET_PREFIX = "/lyric-mv/"
+internal const val LYRIC_MV_MANIFEST_URL = "https://music.xiaorou.top/visualizer-web/nova/manifest.json"
+internal const val LYRIC_MV_WEB_BASE_URL = "https://music.xiaorou.top/visualizer-web/"
+internal const val LYRIC_MV_ASSET_PREFIX = "/visualizer-web/"
+internal const val LYRIC_MV_LOCAL_URL = "https://$LYRIC_MV_HOST$LYRIC_MV_ASSET_PREFIX" + "index.html?obs=1"
+internal const val LYRIC_MV_DEFAULT_MODE = "classic"
 
 internal fun canonicalEffectId(raw: String?): String = when (val id = raw?.trim().orEmpty()) {
     "luminous" -> "classic"
@@ -56,266 +107,322 @@ internal fun canonicalEffectId(raw: String?): String = when (val id = raw?.trim(
     else -> id
 }
 
-internal fun parseMvEffects(array: JSONArray?): List<MvEffectItem> {
-    if (array == null) return emptyList()
-    val out = ArrayList<MvEffectItem>(array.length())
-    for (i in 0 until array.length()) {
-        val o = array.optJSONObject(i) ?: continue
-        val id = canonicalEffectId(o.optString("id"))
+internal fun parseMvManifest(raw: String): MvManifest? {
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    if (root.optString("name") != "folia-visualizer-web") return null
+    val version = root.optString("version").trim()
+    val revision = root.optString("revision").trim()
+    if (version.isEmpty() || revision.isEmpty()) return null
+    val base = parsePack(root.optJSONObject("base"), "base") ?: return null
+    val modesJson = root.optJSONArray("modes") ?: return null
+    val modes = ArrayList<MvModeSpec>(modesJson.length())
+    for (i in 0 until modesJson.length()) {
+        val o = modesJson.optJSONObject(i) ?: continue
+        val id = o.optString("id").trim()
         if (id.isEmpty()) continue
-        out += MvEffectItem(
+        val pack = parsePack(o, "mode-$id") ?: continue
+        val labelZh = o.optString("labelZh").ifBlank { o.optString("label").ifBlank { id } }
+        modes += MvModeSpec(
             id = id,
-            labelZh = o.optString("labelZh").ifBlank { o.optString("label").ifBlank { id } },
+            labelZh = labelZh,
             label = o.optString("label"),
             group = o.optString("group"),
             groupZh = o.optString("groupZh").ifBlank { o.optString("group") },
             description = o.optString("description"),
-            size = o.optLong("size", 0L),
-            sha256 = o.optString("sha256"),
+            order = o.optInt("order", 1000 + i),
+            pack = pack,
             previewUrl = o.optString("preview"),
-            cached = o.optBoolean("cached", false),
-            loaded = o.optBoolean("loaded", false),
-            active = o.optBoolean("active", false),
-            status = o.optString("status").ifBlank { "idle" },
         )
+    }
+    if (modes.isEmpty()) return null
+    modes.sortWith(compareBy<MvModeSpec> { it.order }.thenBy { it.id })
+    return MvManifest(
+        name = root.optString("name"),
+        version = version,
+        revision = revision,
+        base = base,
+        modes = modes,
+    )
+}
+
+private fun parsePack(o: JSONObject?, fallbackId: String): MvPackRef? {
+    if (o == null) return null
+    val url = o.optString("url").trim()
+    val sha = o.optString("sha256").trim().lowercase(Locale.US)
+    val size = o.optLong("size", 0L)
+    if (url.isEmpty() || !url.startsWith("https://") || sha.length != 64 || size <= 0L) return null
+    val filesJson = o.optJSONArray("files") ?: return null
+    val files = ArrayList<String>(filesJson.length())
+    for (i in 0 until filesJson.length()) {
+        val name = filesJson.optString(i).trim()
+        if (name.isNotEmpty() && isSafeMvRelPath(name)) files += name
+    }
+    if (files.isEmpty()) return null
+    return MvPackRef(
+        id = o.optString("id").ifBlank { fallbackId },
+        url = url,
+        size = size,
+        sha256 = sha,
+        files = files.distinct(),
+    )
+}
+
+internal fun isSafeMvRelPath(rel: String): Boolean {
+    if (rel.isBlank() || rel.length > 512) return false
+    if (rel.startsWith("/") || rel.endsWith("/") || rel.contains('\\') || rel.contains('\u0000')) return false
+    val segments = rel.split('/')
+    if (segments.any { it.isEmpty() || it == "." || it == ".." || it.startsWith(".") }) return false
+    return true
+}
+
+internal fun MvManifest.isBaseInstalled(installed: Map<String, String>): Boolean =
+    installed["base"] == base.sha256
+
+internal fun MvManifest.isModeInstalled(modeId: String, installed: Map<String, String>): Boolean {
+    val spec = mode(modeId) ?: return false
+    return isBaseInstalled(installed) && installed[modeId] == spec.pack.sha256
+}
+
+/**
+ * 纯函数：把云端清单 + 本地已安装包哈希 + 下载/加载状态合成为效果库 UI 状态。
+ */
+internal fun buildMvEffectBuild(
+    manifest: MvManifest?,
+    installed: Map<String, String>,
+    activeId: String,
+    activePageReady: Boolean,
+    runtime: Map<String, MvRuntimeState>,
+): MvEffectBuild {
+    if (manifest == null) return MvEffectBuild(emptyList(), 0, 0L)
+    val baseInstalled = manifest.isBaseInstalled(installed)
+    var cachedBytes = if (baseInstalled) manifest.base.size else 0L
+    var cachedCount = 0
+    val effects = manifest.modes.map { spec ->
+        val cached = baseInstalled && installed[spec.id] == spec.pack.sha256
+        if (cached) {
+            cachedCount += 1
+            cachedBytes += spec.pack.size
+        }
+        val isActive = spec.id == activeId
+        val rt = runtime[spec.id]
+        val status = rt?.status?.takeIf { it.isNotBlank() && it != "idle" }
+            ?: when {
+                isActive && cached && activePageReady -> "loaded"
+                isActive && cached -> "loading"
+                cached -> "cached"
+                else -> "idle"
+            }
+        val effectiveStatus = when {
+            status == "error" -> "error"
+            status == "downloading" -> "downloading"
+            status == "loading" && cached && activePageReady -> "loaded"
+            else -> status
+        }
+        MvEffectItem(
+            id = spec.id,
+            labelZh = spec.labelZh,
+            label = spec.label,
+            group = spec.group,
+            groupZh = spec.groupZh,
+            description = spec.description,
+            size = spec.pack.size,
+            sha256 = spec.pack.sha256,
+            previewUrl = spec.previewUrl,
+            cached = cached,
+            loaded = isActive && cached && activePageReady,
+            active = isActive,
+            status = effectiveStatus,
+            progress = if (effectiveStatus == "downloading") rt?.progress else null,
+            error = rt?.error?.takeIf { effectiveStatus == "error" },
+        )
+    }
+    return MvEffectBuild(effects = effects, cachedCount = cachedCount, cachedBytes = cachedBytes)
+}
+
+/** 把当前歌曲与歌词组装成 Folia OBS 浏览器源配置（coomi-bridge 的 config 事件）。 */
+internal fun buildFoliaConfigJson(
+    song: Song,
+    lines: List<LyricLine>,
+    durationMs: Long,
+    coverDataUrl: String?,
+    modeId: String,
+): String = buildFoliaConfigJson(
+    songId = song.id,
+    title = song.title,
+    artist = song.artist,
+    album = song.album,
+    lines = lines,
+    durationMs = durationMs,
+    coverUrl = coverDataUrl,
+    modeId = modeId,
+    songKey = song.key,
+)
+
+internal fun buildFoliaConfigJson(
+    songId: String,
+    title: String,
+    artist: String,
+    album: String,
+    lines: List<LyricLine>,
+    durationMs: Long,
+    coverUrl: String?,
+    modeId: String,
+    songKey: String = songId,
+): String {
+    val lyricLines = buildFoliaLyricLines(lines)
+    val lastEnd = lyricLines.optJSONObject(lyricLines.length() - 1)?.optDouble("endTime", 0.0) ?: 0.0
+    val durationSec = when {
+        durationMs > 0L -> durationMs / 1000.0
+        lastEnd > 0.0 -> lastEnd + 2.0
+        else -> 0.0
+    }
+    val theme = JSONObject().apply {
+        put("name", "Nova")
+        put("backgroundColor", "rgba(7,9,12,1)")
+        put("primaryColor", "rgba(243,245,248,1)")
+        put("accentColor", "rgba(96,165,250,1)")
+        put("secondaryColor", "rgba(243,245,248,0.72)")
+        put("animationIntensity", "normal")
+        put("fontStyle", "sans")
+        put("fontWeight", 700)
+        put("lyricsIcons", JSONArray())
+        put("wordColors", JSONArray())
+    }
+    val mode = canonicalEffectId(modeId).ifBlank { LYRIC_MV_DEFAULT_MODE }
+    return JSONObject().apply {
+        put("activePlaybackContext", "main")
+        put("stageSource", JSONObject.NULL)
+        put("hasTrack", true)
+        put("song", JSONObject().apply {
+            put("id", songId.ifBlank { "nova-${songKey.hashCode()}" })
+            put("name", title.ifBlank { "未知歌曲" })
+        })
+        put("songArtist", artist.ifBlank { "未知歌手" })
+        put("songAlbum", album)
+        put("coverUrl", coverUrl?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+        put("lyrics", JSONObject().apply { put("lines", lyricLines) })
+        put("theme", theme)
+        put("subtitleTheme", theme)
+        put("isDaylight", false)
+        put("visualizerMode", mode)
+        put("staticMode", false)
+        put("paused", false)
+        put("showText", true)
+        put("seed", "default")
+        put("duration", durationSec)
+        put("lyricsFontScale", 1.0)
+        put("subtitleFontScale", 1.0)
+        put("visualizerOpacity", 1.0)
+        put("subtitleOverlayOpacity", 0.6)
+        put("subtitleOverlayBackground", true)
+        put("subtitleUpcomingLyricsBlur", true)
+        put("hideTranslationSubtitle", false)
+        put("showSubtitleTranslation", false)
+        put("isPlayerChromeHidden", true)
+        put("isPreviewMode", false)
+        put("alwaysShowBackButton", false)
+    }.toString()
+}
+
+internal fun buildFoliaLyricLines(lines: List<LyricLine>): JSONArray {
+    val visible = lines.filter { it.text.isNotBlank() }
+    val out = JSONArray()
+    for (index in visible.indices) {
+        val line = visible[index]
+        val start = (line.timeMs.coerceAtLeast(0L) / 1000.0)
+        val nextStart = visible.getOrNull(index + 1)?.timeMs?.div(1000.0)
+        val baseEnd = when {
+            nextStart != null && nextStart > start + 0.25 -> nextStart
+            else -> start + fallbackLineSeconds(line.text)
+        }
+        val end = max(baseEnd, start + 0.4)
+        val words = buildFoliaWords(line, start, end)
+        out.put(JSONObject().apply {
+            put("startTime", round3(start))
+            put("endTime", round3(end))
+            put("fullText", line.text)
+            put("words", words)
+            put("translation", JSONObject.NULL)
+        })
     }
     return out
 }
 
-/**
- * 页面事件 -> 原生 UI 状态的纯归约函数，便于单测覆盖缓存/进度/切换语义。
- * 备注：页面已经对别名做过归一化，这里再兜底一次。
- */
-internal fun LyricMvUiState.applyEvent(event: JSONObject): LyricMvUiState {
-    return when (event.optString("type")) {
-        "ready" -> {
-            val state = event.optJSONObject("state")
-            val list = parseMvEffects(event.optJSONArray("effects"))
-            val active = canonicalEffectId(event.optString("effect")).ifBlank {
-                list.firstOrNull { it.active }?.id ?: activeId
-            }
-            copy(
-                ready = true,
-                activeId = active,
-                manifestVersion = event.optString("manifestVersion")
-                    .ifBlank { state?.optString("manifestVersion").orEmpty() },
-                effects = list,
-                cachedCount = state?.optInt("cachedCount", list.count { it.cached && !it.outdated })
-                    ?: list.count { it.cached && !it.outdated },
-                offlineMirror = state?.optBoolean("offlineMirror", false) ?: false,
-                persistent = state?.optBoolean("persistent", true) ?: true,
-            )
+private fun buildFoliaWords(line: LyricLine, lineStart: Double, lineEnd: Double): JSONArray {
+    val out = JSONArray()
+    val timeline = line.timeline
+    if (timeline.size >= 2) {
+        for (i in timeline.indices) {
+            val word: LyricWord = timeline[i]
+            val text = word.text
+            if (text.isBlank()) continue
+            val start = (word.timeMs.coerceAtLeast(0L) / 1000.0).coerceIn(lineStart, lineEnd)
+            val next = timeline.getOrNull(i + 1)?.timeMs?.div(1000.0)
+            val end = when {
+                next != null && next > start + 0.01 -> next.coerceAtMost(lineEnd)
+                else -> lineEnd
+            }.coerceAtLeast(start + 0.04)
+            out.put(wordJson(text, start, end.coerceAtMost(lineEnd).coerceAtLeast(start + 0.04)))
         }
-
-        "state" -> {
-            val effect = canonicalEffectId(event.optString("effect")).ifBlank { activeId }
-            val loadedFlag = event.has("loaded") && event.optBoolean("loaded")
-            val needsFlagUpdate = loadedFlag && effects.any { item ->
-                if (item.id == effect) !item.active || !item.cached || !item.loaded else item.active
-            }
-            val effects = if (needsFlagUpdate) {
-                effects.map { if (it.id == effect) it.copy(active = true, cached = true, loaded = true) else it.copy(active = false) }
-            } else {
-                effects
-            }
-            copy(
-                activeId = effect,
-                manifestVersion = event.optString("manifestVersion").ifBlank { manifestVersion },
-                effects = effects,
-                cachedCount = event.optInt("cachedCount", cachedCount),
-                offlineMirror = event.optBoolean("offlineMirror", offlineMirror),
-                persistent = event.optBoolean("persistent", persistent),
-            )
-        }
-
-        "nova-snapshot" -> mergeSnapshot(event)
-
-        "effect-status" -> {
-            val id = canonicalEffectId(event.optString("effect"))
-            if (id.isEmpty()) return this
-            val status = event.optString("status").ifBlank { "idle" }
-            val progress = if (!event.isNull("progress") && event.has("progress")) {
-                event.optDouble("progress").toFloat().takeIf { it.isFinite() }
-            } else {
-                null
-            }
-            val error = event.optString("error").takeIf { it.isNotBlank() }
-            val next = effects.map { item ->
-                if (item.id != id) return@map item
-                val nowCached = item.cached || status == "cached" || status == "loading" || status == "loaded"
-                item.copy(
-                    cached = nowCached,
-                    loaded = when (status) {
-                        "loaded" -> true
-                        "error", "idle" -> false
-                        else -> item.loaded
-                    },
-                    status = status,
-                    progress = progress.takeIf { status == "downloading" },
-                    error = error.takeIf { status == "error" },
-                )
-            }
-            val cachedCount = next.count { it.cached && !it.outdated }
-            copy(effects = next, cachedCount = cachedCount)
-        }
-
-        "effect-loaded" -> {
-            val id = canonicalEffectId(event.optString("effect"))
-            if (id.isEmpty()) return this
-            val next = effects.map { item ->
-                if (item.id == id) {
-                    item.copy(active = true, cached = true, loaded = true, status = "loaded", progress = null, error = null)
-                } else {
-                    item.copy(active = false)
-                }
-            }
-            copy(
-                activeId = id,
-                effects = next,
-                cachedCount = next.count { it.cached && !it.outdated },
-                cachedBytes = maxOf(cachedBytes, next.filter { it.cached && !it.outdated }.sumOf { it.size }),
-            )
-        }
-
-        "effect-downloaded" -> {
-            val id = canonicalEffectId(event.optString("effect"))
-            if (id.isEmpty()) return this
-            val next = effects.map { item ->
-                if (item.id != id) return@map item
-                item.copy(
-                    cached = true,
-                    status = if (item.loaded) "loaded" else "cached",
-                    progress = null,
-                    error = null,
-                )
-            }
-            copy(
-                effects = next,
-                cachedCount = next.count { it.cached && !it.outdated },
-                cachedBytes = maxOf(cachedBytes, next.filter { it.cached && !it.outdated }.sumOf { it.size }),
-            )
-        }
-
-        "effect-removed" -> {
-            val id = canonicalEffectId(event.optString("effect"))
-            if (id.isEmpty()) return this
-            var removedBytes = 0L
-            val next = effects.map { item ->
-                if (item.id != id) return@map item
-                if (item.cached) removedBytes = item.size
-                item.copy(cached = false, loaded = false, active = false, status = "idle", progress = null, error = null, outdated = false)
-            }
-            copy(
-                effects = next,
-                cachedCount = next.count { it.cached && !it.outdated },
-                cachedBytes = (cachedBytes - removedBytes).coerceAtLeast(0L),
-            )
-        }
-
-        "cache-cleared" -> {
-            val next = effects.map { item ->
-                item.copy(
-                    cached = false,
-                    loaded = false,
-                    outdated = false,
-                    status = if (item.active || item.id == activeId) "loading" else "idle",
-                    progress = null,
-                    error = null,
-                )
-            }
-            copy(effects = next, cachedCount = 0, cachedBytes = 0L)
-        }
-
-        "manifest-loaded" -> copy(manifestVersion = event.optString("version").ifBlank { manifestVersion })
-
-        else -> this
+        if (out.length() > 0) return out
     }
+    val tokens = tokenizeLine(line.text)
+    if (tokens.isEmpty()) {
+        out.put(wordJson(line.text, lineStart, lineEnd))
+        return out
+    }
+    val weights = tokens.map { max(1, it.codePointCount(0, it.length)) }
+    val total = weights.sum().toDouble().coerceAtLeast(1.0)
+    var cursor = lineStart
+    for (i in tokens.indices) {
+        val span = (lineEnd - lineStart) * (weights[i] / total)
+        val end = if (i == tokens.lastIndex) lineEnd else (cursor + span).coerceAtMost(lineEnd)
+        out.put(wordJson(tokens[i], cursor, max(end, cursor + 0.02).coerceAtMost(lineEnd.coerceAtLeast(cursor + 0.02))))
+        cursor = end
+    }
+    return out
 }
 
-private fun LyricMvUiState.mergeSnapshot(event: JSONObject): LyricMvUiState {
-    val state = event.optJSONObject("state")
-    val cached = event.optJSONObject("cached")
-    val outdatedMap = HashMap<String, Boolean>()
-    var bytes = 0L
-    cached?.optJSONArray("items")?.let { items ->
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            val id = canonicalEffectId(item.optString("id"))
-            if (id.isEmpty()) continue
-            outdatedMap[id] = item.optBoolean("outdated", false)
-            bytes += item.optLong("size", 0L)
+private fun wordJson(text: String, start: Double, end: Double): JSONObject = JSONObject().apply {
+    put("text", text)
+    put("startTime", round3(start))
+    put("endTime", round3(end))
+}
+
+private fun fallbackLineSeconds(text: String): Double {
+    val count = text.codePointCount(0, text.length).coerceAtLeast(1)
+    return (1.6 + count * 0.24).coerceIn(2.0, 10.0)
+}
+
+internal fun tokenizeLine(text: String): List<String> {
+    val out = ArrayList<String>()
+    val current = StringBuilder()
+    fun flush() {
+        if (current.isNotEmpty()) {
+            out += current.toString()
+            current.setLength(0)
         }
     }
-    val base = parseMvEffects(event.optJSONArray("effects"))
-    val next = if (base.isEmpty()) {
-        effects
-    } else {
-        base.map { item -> item.copy(outdated = outdatedMap[item.id] ?: false) }
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val ch = String(Character.toChars(cp))
+        i += Character.charCount(cp)
+        when {
+            ch.isBlank() -> flush()
+            cp < 128 && (ch[0].isLetterOrDigit() || ch[0] == '\'') -> current.append(ch)
+            cp < 128 -> {
+                flush()
+                out += ch
+            }
+            else -> {
+                flush()
+                out += ch
+            }
+        }
     }
-    val nextActive = canonicalEffectId(state?.optString("effect"))
-        .ifBlank { next.firstOrNull { it.active }?.id ?: activeId }
-    return copy(
-        activeId = nextActive,
-        manifestVersion = state?.optString("manifestVersion").orEmpty().ifBlank { manifestVersion },
-        effects = next,
-        cachedCount = next.count { it.cached && !it.outdated },
-        cachedBytes = if (cached != null) bytes else cachedBytes,
-        offlineMirror = state?.optBoolean("offlineMirror", offlineMirror) ?: offlineMirror,
-        persistent = cached?.optBoolean("persistent", persistent)
-            ?: state?.optBoolean("persistent", persistent)
-            ?: persistent,
-    )
+    flush()
+    return out
 }
 
-/** 把当前歌曲与歌词组装成 `LyricMVHub.configure(options)` 的 JSON。 */
-internal fun buildLyricMvConfigJson(
-    title: String,
-    artist: String,
-    album: String,
-    lyrics: String,
-    durationMs: Long,
-    coverDataUrl: String?,
-): String = JSONObject().apply {
-    put("title", title.ifBlank { "未知歌曲" })
-    put("artist", artist.ifBlank { "未知歌手" })
-    put("album", album)
-    put("filename", "nova.lrc")
-    put("lyrics", lyrics)
-    if (durationMs > 0L) {
-        put("duration", durationMs / 1000.0)
-    } else {
-        put("duration", JSONObject.NULL)
-    }
-    if (!coverDataUrl.isNullOrBlank()) {
-        put("cover", coverDataUrl)
-    } else {
-        put("cover", JSONObject.NULL)
-    }
-    put("showMeta", false)
-    put("showTranslation", false)
-    put("showProgress", false)
-    put("transparent", false)
-    put("fps", 30)
-}.toString()
-
-/** 本地壳页面地址：壳从 APK assets 加载，清单与效果脚本全部走云端。 */
-internal fun buildLyricMvStartUrl(effectId: String, width: Int, height: Int): String {
-    val id = canonicalEffectId(effectId).ifBlank { "classic" }
-    val manifest = java.net.URLEncoder.encode(LYRIC_MV_MANIFEST_URL, "UTF-8")
-    return "https://$LYRIC_MV_HOST$LYRIC_MV_ASSET_PREFIX" +
-        "player.html?effect=$id&manifest=$manifest&width=$width&height=$height" +
-        "&theme=aurora&meta=0&translation=0&time=0"
-}
-
-/** 渲染分辨率：长边压到 1440 以内，兼顾清晰度与 Canvas 性能；宽高保持偶数。 */
-internal fun fitLyricMvRenderSize(screenWidth: Int, screenHeight: Int): Pair<Int, Int> {
-    val w = screenWidth.coerceAtLeast(320).toFloat()
-    val h = screenHeight.coerceAtLeast(320).toFloat()
-    val longSide = maxOf(w, h)
-    val scale = if (longSide > 1440f) 1440f / longSide else 1f
-    fun even(value: Float): Int {
-        val v = value.roundToInt().coerceIn(320, 3840)
-        return (v / 2 * 2).coerceIn(320, 3840)
-    }
-    return even(w * scale) to even(h * scale)
-}
+private fun round3(value: Double): Double = Math.round(value * 1000.0) / 1000.0

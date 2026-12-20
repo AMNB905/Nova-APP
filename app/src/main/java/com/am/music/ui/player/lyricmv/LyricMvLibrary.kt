@@ -64,7 +64,7 @@ internal fun MvLibraryPanel(
     val filters = remember(ui.effects, ui.cachedCount) {
         buildList {
             add(MvFilter("all", "全部 ${ui.effects.size}"))
-            add(MvFilter("cached", "已缓存 ${ui.cachedCount}"))
+            add(MvFilter("cached", "已下载 ${ui.cachedCount}"))
             val groups = ui.effects.map { it.group to it.groupZh }.filter { it.first.isNotBlank() }.distinct()
             groups.forEach { (key, label) -> add(MvFilter(key, label.ifBlank { key })) }
         }
@@ -92,7 +92,7 @@ internal fun MvLibraryPanel(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = buildString {
-                        append("${ui.cachedCount}/${ui.effects.size} 已缓存 · ${formatBytes(ui.cachedBytes)}")
+                        append("${ui.cachedCount}/${ui.effects.size} 已下载 · ${formatBytes(ui.cachedBytes)}")
                         if (ui.offlineMirror) append(" · 离线清单")
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -101,7 +101,7 @@ internal fun MvLibraryPanel(
             }
             if (ui.cachedCount > 0) {
                 Text(
-                    text = "清空缓存",
+                    text = "清空下载",
                     style = MaterialTheme.typography.labelSmall,
                     color = MvDanger,
                     modifier = Modifier
@@ -179,7 +179,7 @@ internal fun MvLibraryPanel(
             filtered.isEmpty() -> {
                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "还没有下载效果，点任意效果右下角的下载按钮即可离线缓存",
+                        text = "还没有下载效果，点任意效果右下角的下载按钮即可下载到本机",
                         style = MaterialTheme.typography.bodySmall,
                         color = MvMuted,
                         textAlign = TextAlign.Center,
@@ -353,7 +353,7 @@ private fun MvEffectCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "删除${effect.labelZh}缓存",
+                            contentDescription = "删除${effect.labelZh}下载",
                             modifier = Modifier.size(17.dp),
                             tint = MvMuted,
                         )
