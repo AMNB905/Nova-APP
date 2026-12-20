@@ -80,6 +80,10 @@ internal fun kugouRankPath(edition: KugouEdition, endpoint: KugouRankEndpoint): 
     return apiPath(String.format(Locale.US, "p%02d", base + endpoint.ordinal))
 }
 
+/** 酷狗推荐歌单端点：路径表 p81（标准版）/ p82（概念版）。 */
+internal fun kugouRecommendPath(edition: KugouEdition): String =
+    apiPath(if (edition == KugouEdition.CONCEPT) "p82" else "p81")
+
 internal data class KugouHealth(
     val ok: Boolean,
     val loggedIn: Boolean,

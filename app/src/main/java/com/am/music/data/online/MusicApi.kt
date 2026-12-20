@@ -88,8 +88,11 @@ class MusicApi(
     ): List<OnlinePlaylist> = discovery.playlists(platform, limit, forceRefresh)
 
     /** 只读磁盘快照（不发网络）：冷启动先把它画出来，页面不必对着骨架等接口。 */
-    suspend fun playlistsSnapshot(limit: Int = 12): List<OnlinePlaylist>? =
-        discovery.playlistsSnapshot(limit)
+    suspend fun playlistsSnapshot(
+        platform: OnlinePlatform = OnlinePlatform.NETEASE,
+        limit: Int = 12,
+    ): List<OnlinePlaylist>? =
+        discovery.playlistsSnapshot(platform, limit)
 
     /**
      * 榜单：网易云走 `sy/netease_toplist.php`，QQ 走 `sy/qq_toplist.php`（topid）。

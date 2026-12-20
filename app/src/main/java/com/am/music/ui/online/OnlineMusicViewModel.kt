@@ -414,13 +414,7 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
             }.getOrNull()
             if (fresh == null || fresh.isEmpty) {
                 if (fresh != null) discoverByPlatform[platform] = fresh
-                val dailyOnly = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT ||
-                    platform == OnlinePlatform.BODIAN
-                val emptyMessage = if (dailyOnly && fresh?.reachable == true) {
-                    "今日推荐暂时取不到，稍后再试"
-                } else {
-                    "音源暂时挂了，稍后再试"
-                }
+                val emptyMessage = discoverEmptyMessage(platform, fresh?.reachable == true)
                 _uiState.update {
                     if (it.platform == platform && it.playlists.isEmpty() && it.dailySongs.isEmpty()) {
                         it.copy(
@@ -451,13 +445,17 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
                 isSearching = false,
                 isRefreshing = refreshing,
                 message = if (feed.isEmpty) {
-                    val dailyOnly = platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT ||
-                        platform == OnlinePlatform.BODIAN
-                    if (dailyOnly && feed.reachable == true) "今日推荐暂时取不到，稍后再试"
-                    else "音源暂时挂了，稍后再试"
+                    discoverEmptyMessage(platform, feed.reachable == true)
                 } else null,
             )
         }
+    }
+
+    private fun discoverEmptyMessage(platform: OnlinePlatform, reachable: Boolean): String = when {
+        !reachable -> "音源暂时挂了，稍后再试"
+        platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT -> "推荐内容暂时取不到，稍后再试"
+        platform == OnlinePlatform.BODIAN -> "今日推荐暂时取不到，稍后再试"
+        else -> "音源暂时挂了，稍后再试"
     }
 
     private companion object {

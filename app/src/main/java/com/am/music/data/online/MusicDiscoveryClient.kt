@@ -80,10 +80,12 @@ internal class MusicDiscoveryClient(
     /**
      * 首页「推荐歌单」。
      *
-     * **两个平台共用同一份网易云歌单**：QQ 的 `qq/api/playlist/recommend` 给的是它自己的
-     * 歌单，点开后要么歌名对不上、要么直链拿不到，实际可用度低；网易那份
-     * (`sy/netease_playlists.php`) 有封面、曲目数、可完整取歌，所以统一用它，
-     * 与顶部平台页签（QQ / 网易云）无关。参数 `platform` 只为签名兼容保留。
+     * - QQ / 网易云共用同一份网易云歌单：QQ 的 `qq/api/playlist/recommend` 给的是它自己的
+     *   歌单，点开后要么歌名对不上、要么直链拿不到，实际可用度低；网易那份
+     *   (`sy/netease_playlists.php`) 有封面、曲目数、可完整取歌，所以统一用它。
+     * - 酷狗（标准版/概念版统一入口）走自家推荐歌单接口（p81/p82，自动选路与回退），
+     *   返回的 specialid 可直接交给酷狗歌单导入接口打开。
+     * - 波点页签只展示每日推荐，不借用别的音源推荐歌单。
      */
     suspend fun playlists(
         platform: OnlinePlatform,
@@ -91,10 +93,23 @@ internal class MusicDiscoveryClient(
         forceRefresh: Boolean = false,
     ): List<OnlinePlaylist> =
         withContext(Dispatchers.IO) {
-            // 酷狗/波点页签只展示每日推荐，不借用网易的推荐歌单，免得点开跨源歌单
-            if (platform.isKugou || platform == OnlinePlatform.BODIAN) return@withContext emptyList()
+            if (platform == OnlinePlatform.BODIAN) return@withContext emptyList()
+            if (platform.isKugou) {
+                val body = snapshots.cached(
+                    cacheKey = playlistsKey(platform, limit),
+                    forceRefresh = forceRefresh,
+                ) {
+                    kugou.withFallback { edition ->
+                        http.request(
+                            kugouRecommendPath(edition),
+                            mapOf("page" to "1", "pagesize" to limit.toString()),
+                        )
+                    }
+                } ?: return@withContext emptyList()
+                return@withContext KugouRecommendParsing.playlists(body, platform).take(limit)
+            }
             val body = snapshots.cached(
-                cacheKey = playlistsKey(limit),
+                cacheKey = playlistsKey(platform, limit),
                 forceRefresh = forceRefresh,
                 path = apiPath("p09"),
                 params = mapOf("limit" to limit.toString()),
@@ -103,12 +118,22 @@ internal class MusicDiscoveryClient(
         }
 
     /** 只读磁盘快照（不发网络）：冷启动先把它画出来，页面不必对着骨架等接口。 */
-    suspend fun playlistsSnapshot(limit: Int = 12): List<OnlinePlaylist>? =
+    suspend fun playlistsSnapshot(
+        platform: OnlinePlatform = OnlinePlatform.NETEASE,
+        limit: Int = 12,
+    ): List<OnlinePlaylist>? =
         withContext(Dispatchers.IO) {
-            snapshots.snapshot(playlistsKey(limit))?.let(::parsePlaylists)?.takeIf { it.isNotEmpty() }
+            val body = snapshots.snapshot(playlistsKey(platform, limit)) ?: return@withContext null
+            val list = if (platform.isKugou) {
+                KugouRecommendParsing.playlists(body, platform)
+            } else {
+                parsePlaylists(body)
+            }
+            list.takeIf { it.isNotEmpty() }
         }
 
-    private fun playlistsKey(limit: Int): String = "playlists-netease-$limit"
+    private fun playlistsKey(platform: OnlinePlatform, limit: Int): String =
+        if (platform.isKugou) "playlists-${platform.key}-$limit" else "playlists-netease-$limit"
 
     private fun parsePlaylists(body: String): List<OnlinePlaylist> = runCatching {
         val json = JSONObject(body)

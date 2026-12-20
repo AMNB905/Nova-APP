@@ -297,9 +297,9 @@ class RemoteOnlineMusicRepository(
         coroutineScope {
             val hot = async { runCatching { api.hotKeywordsSnapshot(platform) }.getOrNull() }
             val lists = async {
-                // 酷狗/波点不展示网易推荐歌单；磁盘快照也不该把网易歌单读进它们页面
-                if (platform.isKugou || platform == OnlinePlatform.BODIAN) emptyList()
-                else runCatching { api.playlistsSnapshot(PLAYLISTS_LIMIT) }.getOrNull().orEmpty()
+                // 波点不展示推荐歌单；酷狗使用自己的推荐歌单接口，磁盘快照按平台隔离
+                if (platform == OnlinePlatform.BODIAN) emptyList()
+                else runCatching { api.playlistsSnapshot(platform, PLAYLISTS_LIMIT) }.getOrNull().orEmpty()
             }
             val daily = async { runCatching { api.dailySongsSnapshot(dailyLimit, platform) }.getOrNull() }
             DiscoverFeed(
