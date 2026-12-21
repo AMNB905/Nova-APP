@@ -158,6 +158,16 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         scope = appScope,
     )
 
+    /** 听歌统计本地采集：按真实播放时长、小时、歌曲落库，不依赖登录上报。 */
+    val listeningStatsRepository = com.am.music.data.stats.ListeningStatsRepository(
+        dao = database.listeningStatsDao(),
+    )
+    val listeningStatsTracker = com.am.music.data.stats.ListeningStatsTracker(
+        playbackManager = playbackManager,
+        repository = listeningStatsRepository,
+        scope = appScope,
+    )
+
     /**
      * 一起听同步内核（0.7.72）：进程级，只要在房间里就一直跟，
      * 不依赖「一起听页面是否在屏幕上」——进页不再闪、房主是唯一曲目来源。
@@ -295,6 +305,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
 
         // 在听状态 / 在线心跳 / 听歌时长三条上报：进程级常驻，播放状态一变就自己记账
         listeningReporter.start()
+        listeningStatsTracker.start()
 
         // 私信 / 好友申请：本地轮询发现新消息就发系统通知 + 震动
         socialWatcher.start()

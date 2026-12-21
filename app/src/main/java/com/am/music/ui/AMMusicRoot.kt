@@ -177,6 +177,7 @@ private val BOTTOM_BARS_HIDDEN_ROUTES = setOf(
     // 本地歌单（我喜欢的 / 最近听过）同样是整页列表，浮岛会挡住最后几首，拖动也容易误触
     Screen.Favorites.route,
     Screen.Recent.route,
+    Screen.ListeningStats.route,
     Screen.Account.route,
     Screen.Friends.route,
     Screen.ListenTogether.route,

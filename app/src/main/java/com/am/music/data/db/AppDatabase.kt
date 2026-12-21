@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistSongEntity::class,
         RecentSongEntity::class,
         DownloadEntity::class,
+        ListenStatEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun recentSongsDao(): RecentSongsDao
     abstract fun downloadsDao(): DownloadsDao
+    abstract fun listeningStatsDao(): ListeningStatsDao
 
     companion object {
 
@@ -109,9 +111,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 7 → 8：新增听歌统计表（按本地日期 + 小时 + 歌曲累计真实收听时长）。 */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `listen_stats` (" +
+                        "`dayKey` TEXT NOT NULL, " +
+                        "`hour` INTEGER NOT NULL, " +
+                        "`songKey` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`artist` TEXT NOT NULL, " +
+                        "`album` TEXT NOT NULL, " +
+                        "`coverUrl` TEXT, " +
+                        "`uri` TEXT, " +
+                        "`durationMs` INTEGER NOT NULL, " +
+                        "`lastPlayedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`dayKey`, `hour`, `songKey`))"
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "am_music.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .build()
     }
 }

@@ -131,6 +131,14 @@ fun AppDrawerContent(
             )
 
             DividerLine()
+            // 听歌统计存本地，不登录也能看
+            DrawerEntryRow(
+                label = "听歌统计",
+                subtitle = "时长分布、最活跃时段和榜单",
+                onClick = { onNavigate(Screen.ListeningStats) },
+            )
+
+            DividerLine()
             DrawerEntryRow(
                 label = "好友",
                 subtitle = user?.let { "${it.friendsCount} 位好友" },

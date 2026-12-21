@@ -40,6 +40,7 @@ import com.am.music.ui.queue.QueueScreen
 import com.am.music.ui.ranking.RankingScreen
 import com.am.music.ui.recognize.RecognizeScreen
 import com.am.music.ui.recent.RecentScreen
+import com.am.music.ui.stats.ListeningStatsScreen
 import com.am.music.ui.social.ChatScreen
 import com.am.music.ui.social.MessagesScreen
 import com.am.music.ui.social.UserProfileScreen
@@ -196,6 +197,12 @@ fun AppNavGraph(
         }
         composable(Screen.Recent.route) {
             RecentScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Screen.ListeningStats.route) {
+            ListeningStatsScreen(
                 container = container,
                 onBack = { navController.popBackStack() },
             )
