@@ -26,6 +26,7 @@ internal data class MvEffectItem(
     val size: Long = 0L,
     val sha256: String = "",
     val previewUrl: String = "",
+    val previewPath: String = "",
     val cached: Boolean = false,
     val loaded: Boolean = false,
     val active: Boolean = false,
@@ -192,6 +193,7 @@ internal fun buildMvEffectBuild(
     activeId: String,
     activePageReady: Boolean,
     runtime: Map<String, MvRuntimeState>,
+    previewPaths: Map<String, String> = emptyMap(),
 ): MvEffectBuild {
     if (manifest == null) return MvEffectBuild(emptyList(), 0, 0L)
     val baseInstalled = manifest.isBaseInstalled(installed)
@@ -228,6 +230,7 @@ internal fun buildMvEffectBuild(
             size = spec.pack.size,
             sha256 = spec.pack.sha256,
             previewUrl = spec.previewUrl,
+            previewPath = previewPaths[spec.id].orEmpty(),
             cached = cached,
             loaded = isActive && cached && activePageReady,
             active = isActive,

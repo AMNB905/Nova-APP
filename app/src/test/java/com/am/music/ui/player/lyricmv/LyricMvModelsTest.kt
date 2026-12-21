@@ -240,4 +240,26 @@ class LyricMvModelsTest {
             assertTrue(frame.bass in 0..255 && frame.treble in 0..255)
         }
     }
+
+    @Test
+    fun effectBuildCarriesPersistentPreviewPathsAndSafeNames() {
+        val manifest = parseMvManifest(sampleManifest())!!
+        val previews = mapOf("classic" to "/data/lyric-mv-previews/classic.jpg")
+        val build = buildMvEffectBuild(
+            manifest,
+            emptyMap(),
+            "classic",
+            false,
+            emptyMap(),
+            previewPaths = previews,
+        )
+        assertEquals(
+            "/data/lyric-mv-previews/classic.jpg",
+            build.effects.first { it.id == "classic" }.previewPath,
+        )
+        assertEquals("", build.effects.first { it.id == "lumiere" }.previewPath)
+        assertEquals("classic.jpg", mvPreviewFileName("classic"))
+        assertEquals("a_b_c.jpg", mvPreviewFileName("a/b c"))
+        assertEquals("preview.jpg", mvPreviewFileName("  "))
+    }
 }

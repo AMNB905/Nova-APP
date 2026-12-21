@@ -43,11 +43,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.am.music.ui.theme.Radius
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -218,6 +221,10 @@ private fun MvEffectCard(
 ) {
     val shape = RoundedCornerShape(Radius.Card)
     val borderColor = if (effect.active) MvInk else MvInk.copy(alpha = 0.08f)
+    val context = LocalContext.current
+    val localPreview = remember(effect.previewPath) {
+        effect.previewPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -235,9 +242,17 @@ private fun MvEffectCard(
                 .background(MvThumb),
             contentAlignment = Alignment.Center,
         ) {
-            if (effect.previewUrl.isNotBlank()) {
+            if (effect.previewUrl.isNotBlank() || localPreview != null) {
+                val previewModel = localPreview ?: effect.previewUrl
+                val previewKey = localPreview?.let {
+                    "mv-preview:${effect.id}:${it.length()}:${it.lastModified()}"
+                } ?: "mv-preview:${effect.id}:${effect.previewUrl}"
                 AsyncImage(
-                    model = effect.previewUrl,
+                    model = ImageRequest.Builder(context)
+                        .data(previewModel)
+                        .crossfade(false)
+                        .memoryCacheKey(previewKey)
+                        .build(),
                     contentDescription = "${effect.labelZh}效果预览",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

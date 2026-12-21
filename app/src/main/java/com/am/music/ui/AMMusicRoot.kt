@@ -204,6 +204,17 @@ fun AMMusicRoot(container: AppContainer) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
 
+    // 歌词 MV 是全屏横屏页面，不属于主界面层级：进入后强制把全局侧边栏收回去，
+    // 且切走时不允许任何残留点击/状态恢复把它重新展开。
+    val inLyricMv = currentRoute == Screen.LyricMv.route
+    LaunchedEffect(inLyricMv, drawerState.currentValue, drawerState.targetValue) {
+        if (inLyricMv &&
+            (drawerState.currentValue != DrawerValue.Closed || drawerState.targetValue != DrawerValue.Closed)
+        ) {
+            runCatching { drawerState.snapTo(DrawerValue.Closed) }
+        }
+    }
+
     // 灵动岛点「封面/歌名」时把用户送回播放页：App 在前台走这里，不闪 Activity
     DisposableEffect(navController) {
         IslandNavigator.inAppOpenPlayer = { navController.navigate(Screen.Player.route) { launchSingleTop = true } }
@@ -505,7 +516,11 @@ fun AMMusicRoot(container: AppContainer) {
         // 组合的，罩在内部的话抽屉里读不到 LocalDrawerClose（关闭按钮点了没反应）
         CompositionLocalProvider(
             LocalBottomBarInset provides if (showBottomBars) bottomInset else collapsedBottomInset,
-            LocalDrawerOpen provides { drawerScope.launch { drawerState.open() } },
+            LocalDrawerOpen provides {
+                if (currentRoute != Screen.LyricMv.route) {
+                    drawerScope.launch { drawerState.open() }
+                }
+            },
             LocalDrawerClose provides { drawerScope.launch { drawerState.close() } },
         ) {
             ModalNavigationDrawer(

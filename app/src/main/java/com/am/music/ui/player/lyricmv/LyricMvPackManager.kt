@@ -25,6 +25,7 @@ internal class LyricMvPackManager(context: Context) {
     private val appContext = context.applicationContext
     private val rootDir = File(appContext.filesDir, "lyric-mv-web")
     private val coverDir = File(appContext.filesDir, "lyric-mv")
+    private val previewDir = File(appContext.filesDir, "lyric-mv-previews")
     private val prefs = appContext.getSharedPreferences(MV_WEB_PREFS, Context.MODE_PRIVATE)
     private val lock = Any()
 
@@ -52,6 +53,7 @@ internal class LyricMvPackManager(context: Context) {
         synchronized(lock) {
             if (prefs.getString(KEY_REVISION, null) != manifest.revision) {
                 rootDir.deleteRecursively()
+                previewDir.deleteRecursively()
                 prefs.edit()
                     .putString(KEY_REVISION, manifest.revision)
                     .remove(KEY_INSTALLED)
@@ -173,6 +175,44 @@ internal class LyricMvPackManager(context: Context) {
         val ext = rel.removePrefix("__nova_cover__.").substringBefore('?')
         if (ext !in setOf("jpg", "png", "webp", "gif")) return null
         return File(coverDir, "cover.$ext").takeIf { it.isFile }
+    }
+
+    /**
+     * 效果库预览图持久缓存：首次拉取后落到 filesDir，之后每次进入歌词 MV 直接读本地文件，
+     * 不再依赖 Coil 的临时缓存或重新走网络（也不会因为交互动画出现“重新加载”的闪烁）。
+     */
+    fun previewFile(modeId: String): File =
+        File(previewDir, mvPreviewFileName(modeId))
+
+    fun existingPreviewPaths(manifest: MvManifest): Map<String, String> = synchronized(lock) {
+        val out = LinkedHashMap<String, String>()
+        for (mode in manifest.modes) {
+            val file = previewFile(mode.id)
+            if (file.isFile && file.length() > 0L) out[mode.id] = file.absolutePath
+        }
+        out
+    }
+
+    fun ensurePreview(mode: MvModeSpec): File? {
+        if (mode.previewUrl.isBlank()) return null
+        val target = previewFile(mode.id)
+        synchronized(lock) {
+            if (target.isFile && target.length() > 0L) return target
+            val data = runCatching { httpGetBytes(mode.previewUrl, MAX_PREVIEW_BYTES) }.getOrNull()
+                ?: return null
+            if (data.isEmpty()) return null
+            return runCatching {
+                previewDir.mkdirs()
+                val part = File(previewDir, target.name + ".part")
+                FileOutputStream(part).use { it.write(data) }
+                if (target.exists()) target.delete()
+                if (!part.renameTo(target)) {
+                    target.writeBytes(data)
+                    part.delete()
+                }
+                target.takeIf { it.isFile && it.length() > 0L }
+            }.getOrNull()
+        }
     }
 
     /**
@@ -399,6 +439,7 @@ internal class LyricMvPackManager(context: Context) {
         private const val KEY_INSTALLED = "installed_json"
         private const val MAX_PACK_BYTES = 40L * 1024 * 1024
         private const val MAX_FALLBACK_BYTES = 24 * 1024 * 1024
+        private const val MAX_PREVIEW_BYTES = 4 * 1024 * 1024
         private const val MAX_SINGLE_FILE_BYTES = 48L * 1024 * 1024
         private const val MAX_EXTRACTED_BYTES = 160L * 1024 * 1024
         private const val MAX_MANIFEST_BYTES = 1024 * 1024

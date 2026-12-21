@@ -1,5 +1,7 @@
 package com.am.music.ui.components
 
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
@@ -8,8 +10,12 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -71,14 +77,45 @@ fun bottomBarInset(): Dp = LocalBottomBarInset.current
  * 用 `ViewCompat.getWindowInsetsController(view)` 拿**本视图所在窗口**的控制器（不需要
  * 冒任何类型转换的风险），在弹窗自己的窗口上再 hide 一次即可。
  */
+/** 在当前 View 所在窗口隐藏状态栏、导航栏与标题栏，并允许从边缘滑动临时唤出。 */
+fun hideSystemBars(view: View) {
+    val controller = ViewCompat.getWindowInsetsController(view) ?: return
+    controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.systemBars())
+}
+
 @Composable
 fun DialogImmersive() {
     val view = LocalView.current
-    DisposableEffect(view) {
-        val controller = ViewCompat.getWindowInsetsController(view)
-        controller?.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { }
+    val configuration = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // 旋转屏幕、分屏尺寸变化或从后台回到前台时系统可能重新显示导航栏（横屏时贴在侧边），
+    // 这些时机都要重新隐藏，不能只在首次进入组合时调一次。
+    DisposableEffect(
+        view,
+        lifecycleOwner,
+        configuration.orientation,
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+    ) {
+        hideSystemBars(view)
+        view.post { hideSystemBars(view) }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) hideSystemBars(view)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        // 横屏旋转后系统栏可能晚一两帧才重新出现，布局变化时再兜底藏一次。
+        val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            val insets = ViewCompat.getRootWindowInsets(view)
+            if (insets != null && insets.isVisible(WindowInsetsCompat.Type.systemBars())) {
+                hideSystemBars(view)
+            }
+        }
+        view.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            view.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        }
     }
 }

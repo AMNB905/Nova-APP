@@ -35,7 +35,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,13 +49,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
 import com.am.music.data.model.Song
 import com.am.music.ui.components.DialogImmersive
+import com.am.music.ui.components.hideSystemBars
 import com.am.music.ui.components.rememberCustomCover
 import com.am.music.ui.player.LyricsUiState
 import com.am.music.ui.player.PlayerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -99,6 +105,17 @@ internal fun LyricMvScreen(
     }
 
     DialogImmersive()
+    val windowView = LocalView.current
+    val configuration = LocalConfiguration.current
+    // 进入歌词 MV 会切到横屏，系统导航栏（横屏时贴在屏幕侧边）会在旋转后重新出现；
+    // 这里在方向/尺寸变化时重新隐藏系统栏，保证始终铺满全屏。
+    LaunchedEffect(
+        configuration.orientation,
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+    ) {
+        hideSystemBars(windowView)
+    }
 
     val prefs = remember(context) { context.getSharedPreferences(MV_PREFS, Context.MODE_PRIVATE) }
     val packManager = remember(appContext) { LyricMvPackManager(appContext) }
@@ -113,6 +130,7 @@ internal fun LyricMvScreen(
     }
     var manifest by remember { mutableStateOf<MvManifest?>(null) }
     var manifestOffline by remember { mutableStateOf(false) }
+    var previewPaths by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var installed by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var runtime by remember { mutableStateOf<Map<String, MvRuntimeState>>(emptyMap()) }
     var activePageReady by remember { mutableStateOf(false) }
@@ -125,6 +143,7 @@ internal fun LyricMvScreen(
     var noticeKey by remember { mutableIntStateOf(0) }
     var libraryOpen by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(false) }
+    var controlsArmedAfter by remember { mutableLongStateOf(0L) }
     var clearConfirm by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("all") }
     var lastErrorMsg by remember { mutableStateOf("") }
@@ -142,6 +161,9 @@ internal fun LyricMvScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(activePageReady, resumed) {
+        if (activePageReady && resumed) hideSystemBars(windowView)
     }
 
     fun pushNotice(message: String) {
@@ -167,9 +189,11 @@ internal fun LyricMvScreen(
             return@LaunchedEffect
         }
         val m = loaded.manifest
-        manifest = m
         manifestOffline = loaded.fromCache
         withContext(Dispatchers.IO) { packManager.syncRevision(m) }
+        val existingPreviews = withContext(Dispatchers.IO) { packManager.existingPreviewPaths(m) }
+        manifest = m
+        previewPaths = existingPreviews
         installed = withContext(Dispatchers.IO) { packManager.installedState(m) }
 
         val targetMode = if (m.mode(activeMode) != null) {
@@ -235,6 +259,31 @@ internal fun LyricMvScreen(
         }
         bootstrapProgress = null
         bootstrapLabel = "正在挂载「${spec.labelZh}」视觉器…"
+    }
+
+    // 1.5) 效果库预览图：已有本地文件立即复用，缺失的在后台补齐并落盘；下次进入不再网络加载。
+    LaunchedEffect(manifest) {
+        val m = manifest ?: return@LaunchedEffect
+        val missing = m.modes.filter { spec ->
+            spec.previewUrl.isNotBlank() && previewPaths[spec.id].isNullOrBlank()
+        }
+        if (missing.isEmpty()) return@LaunchedEffect
+        coroutineScope {
+            val gate = Semaphore(4)
+            missing.forEach { spec ->
+                launch(Dispatchers.IO) {
+                    gate.withPermit {
+                        val file = runCatching { packManager.ensurePreview(spec) }.getOrNull()
+                            ?: return@withPermit
+                        withContext(Dispatchers.Main) {
+                            if (manifest?.revision == m.revision) {
+                                previewPaths = previewPaths + (spec.id to file.absolutePath)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 2) 页面加载超时兜底。
@@ -375,8 +424,15 @@ internal fun LyricMvScreen(
     }
 
     // 沉浸式控制：进入画面时完全隐藏；切走或重新挂载时复位；显示后数秒自动收起。
+    // 画面 ready 后短暂屏蔽点击，避免进入页面/旋转时的残留触摸把控制层或效果库弹出来。
     LaunchedEffect(activePageReady, activeMode, webGeneration) {
-        if (!activePageReady) controlsVisible = false
+        libraryOpen = false
+        if (!activePageReady) {
+            controlsVisible = false
+            controlsArmedAfter = Long.MAX_VALUE
+        } else {
+            controlsArmedAfter = SystemClock.uptimeMillis() + 450L
+        }
     }
     LaunchedEffect(controlsVisible, libraryOpen) {
         if (controlsVisible && !libraryOpen) {
@@ -427,13 +483,14 @@ internal fun LyricMvScreen(
         }
     }
 
-    val effectBuild = remember(manifest, installed, activeMode, activePageReady, runtime) {
+    val effectBuild = remember(manifest, installed, activeMode, activePageReady, runtime, previewPaths) {
         buildMvEffectBuild(
             manifest = manifest,
             installed = installed,
             activeId = activeMode,
             activePageReady = activePageReady,
             runtime = runtime,
+            previewPaths = previewPaths,
         )
     }
     val ui = remember(effectBuild, manifest, manifestOffline, activeMode) {
@@ -496,7 +553,9 @@ internal fun LyricMvScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .clickable(interactionSource = tapInteraction, indication = null) {
-                        if (!libraryOpen) controlsVisible = !controlsVisible
+                        if (!libraryOpen && SystemClock.uptimeMillis() >= controlsArmedAfter) {
+                            controlsVisible = !controlsVisible
+                        }
                     },
             )
         }

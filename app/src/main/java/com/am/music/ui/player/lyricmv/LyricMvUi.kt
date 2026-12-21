@@ -69,6 +69,14 @@ internal fun formatBytes(bytes: Long): String = when {
 internal fun formatMvSize(bytes: Long): String =
     if (bytes <= 0L) "按需下载" else formatBytes(bytes)
 
+/** 预览图缓存文件名只保留安全字符，避免清单里的模式 id 影响本地路径。 */
+internal fun mvPreviewFileName(modeId: String): String {
+    val safe = modeId.trim().map { ch ->
+        if (ch.isLetterOrDigit() || ch == '_' || ch == '-') ch else '_'
+    }.joinToString("")
+    return safe.ifBlank { "preview" } + ".jpg"
+}
+
 /** 读取当前歌曲封面字节；超限或读取失败返回 null。由 [LyricMvPackManager] 写入本地虚拟域供 Web 视觉器加载。 */
 internal suspend fun loadCoverBytes(
     context: Context,
