@@ -152,14 +152,6 @@ fun OnlineMusicScreen(
                 }
 
                 item(key = "recognize-entry") { RecognizeEntry(onClick = onRecognize) }
-                // 汽水推荐：只有汽水音源有这块。点入口直接拉推荐流起播，进播放页听。
-                if (uiState.platform == OnlinePlatform.QISHUI) {
-                    item(key = "qishui-feed-entry") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                            QishuiFeedEntry(onClick = { viewModel.startQishuiFeed(onOpenPlayer) })
-                        }
-                    }
-                }
 
                 // 每日推荐：一行三张封面，**自动轮换 + 可左右滑动**，高度固定；点封面直接起播。
                 // 不提供刷新入口：这份数据每进程只拉一次，之后走本地快照。

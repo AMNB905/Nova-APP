@@ -25,6 +25,8 @@ data class ProfileFields(
     val bio: String? = null,
     val statusEmoji: String? = null,
     val statusText: String? = null,
+    /** 主页封面地址；空串表示恢复默认（无封面）。 */
+    val banner: String? = null,
 )
 
 /** 轻量用户概要（好友 / 搜索结果 / 房间成员共用）。 */

@@ -9,10 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 首页型数据：热词、推荐歌单、榜单、汽水推荐流、每日推荐。
+ * 首页型数据：热词、推荐歌单、榜单、每日推荐。
  *
- * 这些接口都有「磁盘快照 + 每进程只拉一次」的口径，统一走 [MusicFeedSnapshots]；
- * 推荐流是连续换新的数据，不走快照。
+ * 这些接口都有「磁盘快照 + 每进程只拉一次」的口径，统一走 [MusicFeedSnapshots]。
  */
 internal class MusicDiscoveryClient(
     private val http: MusicHttp,
@@ -239,43 +238,6 @@ internal class MusicDiscoveryClient(
     }.getOrDefault(emptyList()).distinctBy { it.key }
 
     /**
-     * 汽水推荐流：`qs/api/feed?played=id1,id2&session=N&n=30`，服务端签名直调
-     * 汽水 `luna/pc/feed/song-tab`。
-     *
-     * 上游一次只给 6 首，服务端会拿 session、session+1… 并行取几批拼成一页（默认 30 首），
-     * 并在 `data.next_session` 告诉我们下一轮从哪开始——所以这里**必须**用返回的
-     * nextSession，不能自己 +1，否则下一次请求会和这一页大面积重叠。
-     *
-     * 推荐流是**连续换新**的数据（每次都不一样），不能走 feedCache 快照口径。
-     *
-     * 返回 null = 请求失败（断网/接口异常），调用方据此自动重试；
-     * 返回空 songs = 请求成功但服务端确认没有更多，调用方据此停止续载。
-     */
-    suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
-        withContext(Dispatchers.IO) {
-            val params = buildMap {
-                if (playedIds.isNotEmpty()) put("played", playedIds.joinToString(","))
-                put("session", session.toString())
-                put("n", FEED_PAGE_SIZE.toString())
-            }
-            val body = http.request(apiPath("p31"), params) ?: return@withContext null
-            runCatching {
-                val root = JSONObject(body)
-                val data = root.optJSONObject("data")
-                if (data == null) {
-                    // 服务端明确说「没有更多」时 data 可能是空的，这时算成功但空页
-                    return@runCatching QishuiFeedPage(emptyList(), session + 1)
-                }
-                val array = data.optJSONArray("tracks") ?: JSONArray()
-                val songs = (0 until array.length()).mapNotNull { index ->
-                    parseSong(array.optJSONObject(index), OnlinePlatform.QISHUI)
-                }
-                val next = data.optInt("next_session", session + 1)
-                QishuiFeedPage(songs, if (next > session) next else session + 1)
-            }.getOrNull()
-        }
-
-    /**
      * 每日推荐：网易云 `sy/netease_daily_songs.php`，QQ `qq/api/daily`（每日30首官方歌单）。
      *
      * QQ 那份是 `{data:{songs:[{id,mid,name,singer,album,albummid,interval}]}}`，
@@ -382,9 +344,6 @@ internal class MusicDiscoveryClient(
     private fun parseQqDaily(body: String): List<Song> = MusicParsing.qqDaily(body)
 
     private companion object {
-        /** 汽水推荐流一页要多少首：上游一次只给 6，服务端并行拼到这么多。 */
-        const val FEED_PAGE_SIZE = 6
-
         /** 酷狗榜单目录快照键（/kugou/api/rank/list）。 */
         const val KUGOU_RANK_BOARDS_KEY = "kugou-rank-boards"
     }

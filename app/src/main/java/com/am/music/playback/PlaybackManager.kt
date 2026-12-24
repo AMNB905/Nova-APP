@@ -464,8 +464,6 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
 
     fun playNext(song: Song) = queueEditor.playNext(song)
 
-    fun appendToQueue(songs: List<Song>) = queueEditor.appendToQueue(songs)
-
     fun clearQueue() = queueEditor.clearQueue()
 
     // ------------------------------------------------------------------ 播放模式

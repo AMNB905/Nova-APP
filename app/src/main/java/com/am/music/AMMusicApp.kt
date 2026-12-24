@@ -121,7 +121,6 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 汽水整首解密管理器：起播前拉完密文解成明文 M4A，进度给播放页画等待动画。 */
     val qishuiPrepare = com.am.music.playback.QishuiPrepareManager(context)
 
-    /** 汽水推荐流续载：进程级常驻，页面销毁/切 tab 都不影响队尾补料。 */
     init {
         onlineMusicRepository.qishuiFullDecrypt = { song, url, key ->
             qishuiPrepare.resolveFull(song, url, key)
@@ -131,13 +130,6 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
             qishuiPrepare.cachedSong(song)
         }
     }
-
-    val qishuiFeedController = com.am.music.playback.QishuiFeedController(
-        playbackManager = playbackManager,
-        repository = onlineMusicRepository,
-        scope = appScope,
-        context = context,
-    )
 
     /** 账户会话 + 云歌单同步中枢（accounts.xiaorou.top，登录/资料/同步）。 */
     val accountManager = com.am.music.data.account.AccountManager(

@@ -108,10 +108,12 @@ fun UserProfileScreen(
 ) {
     val scope = rememberCoroutineScope()
     val aliases = rememberAliases(container)
+    // 持续观察登录会话：在「主页设置」里改签名/封面/头像后，返回自己主页立即生效
+    val session by container.accountManager.session.collectAsStateWithLifecycle()
+    val isSelf = session?.username?.equals(username, ignoreCase = true) == true
     // 秒开：先用本地快照铺满首帧；自己的主页还能拿登录资料兜底（第一次进也不等接口）。
     val initialProfile = remember(username) {
-        val self = container.accountManager.session.value
-            ?.takeIf { it.username.equals(username, ignoreCase = true) }
+        val self = session?.takeIf { it.username.equals(username, ignoreCase = true) }
         val snapshot = container.profileSnapshot.load(username)
         when {
             // 自己的主页：快照给统计，昵称/头像/简介用最新的登录资料
@@ -138,12 +140,9 @@ fun UserProfileScreen(
     var opening by remember(username) { mutableStateOf(false) }
     var clonedNotice by remember(username) { mutableStateOf<String?>(null) }
 
-    val loggedIn = container.accountManager.isLoggedIn
+    val loggedIn = session != null
     // 封面墙要标出「正在播放」的那张；只订阅换歌，不被 500ms 进度更新带着重组
     val currentSong by container.playbackManager.currentSong.collectAsStateWithLifecycle()
-    val isSelf = remember(username) {
-        container.accountManager.session.value?.username?.equals(username, ignoreCase = true) == true
-    }
 
     LaunchedEffect(username) {
         loading = profile == null
@@ -178,7 +177,9 @@ fun UserProfileScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        val p = profile
+        val p = (profile ?: session?.takeIf { isSelf }?.let { accountUserProfile(it) })?.let { base ->
+            session?.takeIf { isSelf }?.let { base.withAccountIdentity(it) } ?: base
+        }
         // 备注优先（和好友页同一份本地备注），头像首字母也跟着用
         val shownName = aliases.nameOf(p?.id.orEmpty(), p?.displayName.orEmpty(), username)
 

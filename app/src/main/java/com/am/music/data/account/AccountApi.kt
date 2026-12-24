@@ -77,6 +77,7 @@ class AccountApi(
         fields.bio?.let { body.put("bio", it) }
         fields.statusEmoji?.let { body.put("statusEmoji", it) }
         fields.statusText?.let { body.put("statusText", it) }
+        fields.banner?.let { body.put("banner", it) }
         val json = postJson("$ENDPOINT?action=profile", body, token)
         return AccountUser.fromJson(json.optJSONObject("user") ?: JSONObject())
     }
@@ -156,17 +157,33 @@ class AccountApi(
      * 头像上传（multipart/form-data，字段名 avatar，≤2MB）。
      * 服务端按魔数判类型，所以这里交给它校验，客户端只负责压到 2MB 以内。
      */
-    suspend fun uploadAvatar(token: String, bytes: ByteArray, fileName: String): AccountUser {
+    suspend fun uploadAvatar(token: String, bytes: ByteArray, fileName: String): AccountUser =
+        uploadProfileImage(token, "avatar", "avatar", bytes, fileName)
+
+    /**
+     * 主页封面上传（multipart/form-data，字段名 banner，≤4MB）。
+     * 服务端同样按魔数判类型，成功后返回带新 banner 的完整资料。
+     */
+    suspend fun uploadBanner(token: String, bytes: ByteArray, fileName: String): AccountUser =
+        uploadProfileImage(token, "banner", "banner", bytes, fileName)
+
+    private suspend fun uploadProfileImage(
+        token: String,
+        action: String,
+        field: String,
+        bytes: ByteArray,
+        fileName: String,
+    ): AccountUser {
         val boundary = "----am" + System.nanoTime()
         val head = buildString {
             append("--").append(boundary).append("\r\n")
-            append("Content-Disposition: form-data; name=\"avatar\"; filename=\"").append(fileName).append("\"\r\n")
+            append("Content-Disposition: form-data; name=\"").append(field).append("\"; filename=\"").append(fileName).append("\"\r\n")
             append("Content-Type: ").append(mimeOf(fileName)).append("\r\n\r\n")
         }.toByteArray(Charsets.UTF_8)
         val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
         val body = head + bytes + tail
         val json = request(
-            url = "$ENDPOINT?action=avatar",
+            url = "$ENDPOINT?action=$action",
             method = "POST",
             body = body,
             token = token,

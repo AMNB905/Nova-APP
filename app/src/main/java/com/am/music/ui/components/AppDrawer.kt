@@ -32,6 +32,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -85,42 +87,83 @@ fun AppDrawerContent(
         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(0.82f),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-        ) {
-            Spacer(Modifier.height(20.dp))
-
-            // 头部：标题 + 关闭按钮（明确的收起方式，遮罩点击之外再给一条路）
-            val closeDrawer = LocalDrawerClose.current
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 顶部：展示主页封面图（和主页头图同一张）；没设封面或未登录时用主题色渐隐兜底。
+            val banner = user?.banner.orEmpty()
+            val hasBanner = banner.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp),
             ) {
-                Text(
-                    text = "菜单",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                MotionIconButton(onClick = closeDrawer, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "关闭",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
+                if (hasBanner) {
+                    FadingImage(
+                        model = banner,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.34f),
+                                    0.55f to Color.Black.copy(alpha = 0.18f),
+                                    1f to MaterialTheme.colorScheme.surfaceContainer,
+                                ),
+                            ),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        MaterialTheme.colorScheme.surfaceContainer,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+
+                // 头部：标题 + 关闭按钮（压在封面上，带图时用白字保证对比度）
+                val closeDrawer = LocalDrawerClose.current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "菜单",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (hasBanner) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MotionIconButton(onClick = closeDrawer, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "关闭",
+                            tint = if (hasBanner) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
 
-            // 0.7.79：账户入口就是对外展示的个人主页，已登录也不再另开一份 profile 页
-            AccountDrawerRow(
-                user = user,
-                onClick = { onNavigate(Screen.Account) },
-            )
+                // 0.7.79：账户入口就是对外展示的个人主页，已登录也不再另开一份 profile 页
+                AccountDrawerRow(
+                    user = user,
+                    onClick = { onNavigate(Screen.Account) },
+                )
 
             DividerLine()
             // 歌手：不登录也能看，放在社交入口之前
@@ -154,6 +197,7 @@ fun AppDrawerContent(
                 label = "一起听",
                 onClick = { onNavigate(if (user != null) Screen.ListenTogether else Screen.Account) },
             )
+            }
         }
     }
 }

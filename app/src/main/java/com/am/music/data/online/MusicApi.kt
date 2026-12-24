@@ -120,12 +120,6 @@ class MusicApi(
         discovery.kugouRankBoardsSnapshot()
 
     /**
-     * 汽水推荐流。返回 null = 请求失败；返回空 songs = 服务端确认没有更多。
-     */
-    suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
-        discovery.feedSongs(playedIds, session)
-
-    /**
      * 每日推荐：网易云 `sy/netease_daily_songs.php`，QQ `qq/api/daily`（每日30首官方歌单）。
      */
     suspend fun dailySongs(

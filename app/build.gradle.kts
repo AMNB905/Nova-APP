@@ -27,8 +27,8 @@ android {
         // 故意对齐参考项目（targetSdk 34）：targetSdk 35/36 上 overlay 悬浮窗的触摸行为
         // 与 34 不同（真机上表现为「看得见但点不动」），先回到 34 验证再决定要不要升。
         targetSdk = 34
-        versionCode = 266
-        versionName = "0.8.53"
+        versionCode = 268
+        versionName = "0.8.55"
 
         // 官方签名证书 SHA-256：下载来的包必须由这把钥匙签过才允许交给系统安装器
         buildConfigField(
@@ -123,6 +123,7 @@ dependencies {
     // 本地单测需要真的 org.json（android.jar 里的只是会抛异常的桩）：用来验证识曲等接口解析
     testImplementation("org.json:json:20240303")
 }
+
 
 
 

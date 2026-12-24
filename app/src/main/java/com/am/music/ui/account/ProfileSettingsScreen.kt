@@ -50,6 +50,7 @@ import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.ProfileFields
 import com.am.music.data.account.ProfilePrivacy
+import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
@@ -84,6 +85,7 @@ fun ProfileSettingsScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
+    var uploadingBanner by remember { mutableStateOf(false) }
     var syncingNow by remember { mutableStateOf(false) }
 
     // 隐私三开关：先按「全开」铺首帧，拉到真值再对齐；拉失败也保持全开，和默认行为一致
@@ -150,6 +152,34 @@ fun ProfileSettingsScreen(
                 .onSuccess { message = "头像已更新" }
                 .onFailure { message = (it as? AccountException)?.message ?: "头像上传失败，稍后重试" }
             uploadingAvatar = false
+        }
+    }
+
+    val pickBanner = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploadingBanner = true
+            val bytes: ByteArray? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val bitmap = com.am.music.data.playlist.PlaylistCovers.decode(context, uri, maxPx = 1600)
+                        ?: return@runCatching null
+                    val out = java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                    bitmap.recycle()
+                    out.toByteArray()
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                uploadingBanner = false
+                message = "这张图读不出来，换一张试试"
+                return@launch
+            }
+            container.accountManager.uploadBanner(bytes, "banner.jpg")
+                .onSuccess { message = "主页封面已更新" }
+                .onFailure { message = (it as? AccountException)?.message ?: "封面上传失败，稍后重试" }
+            uploadingBanner = false
         }
     }
 
@@ -243,6 +273,83 @@ fun ProfileSettingsScreen(
 
                 Spacer(Modifier.height(10.dp))
 
+                // 主页封面：上传后显示在个人主页顶部和侧边栏顶部
+                ProfileCard(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius.Thumb))
+                            .clickable(enabled = !uploadingBanner) {
+                                pickBanner.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 76.dp, height = 44.dp)
+                                .clip(RoundedCornerShape(Radius.Thumb))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (user.banner.isNotBlank()) {
+                                FadingImage(
+                                    model = user.banner,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = "未设置",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "主页封面",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (uploadingBanner) "正在上传…" else if (user.banner.isNotBlank()) "显示在主页和侧边栏顶部" else "选一张图做主页顶部封面",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (user.banner.isNotBlank() && !uploadingBanner) {
+                            TextButton(
+                                onClick = {
+                                    container.accountManager.patchProfile(banner = "")
+                                    scope.launch {
+                                        container.accountManager.updateProfile(ProfileFields(banner = ""))
+                                            .onSuccess { message = "主页封面已移除" }
+                                            .onFailure {
+                                                container.accountManager.reloadProfile()
+                                                message = (it as? AccountException)?.message ?: "移除失败，稍后重试"
+                                            }
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = "移除",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "更换",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
                 ProfileCard(contentPadding = 12.dp) {
                     EditableRow(
                         label = "昵称",
@@ -267,19 +374,20 @@ fun ProfileSettingsScreen(
                     )
                     ProfileDivider()
                     EditableRow(
-                        label = "简介",
-                        value = user.bio.ifBlank { "还没有简介" },
+                        label = "签名",
+                        value = user.bio.ifBlank { "还没有签名" },
                         editing = editingBio,
                         onEditStart = { editingBio = true; draft = user.bio },
                         onCancel = { editingBio = false },
                         draft = draft,
-                        onDraftChange = { draft = it },
+                        onDraftChange = { draft = it.take(120) },
                         onSave = {
                             val next = draft.trim()
                             editingBio = false
                             container.accountManager.patchProfile(bio = next)
                             scope.launch {
                                 container.accountManager.updateProfile(ProfileFields(bio = next))
+                                    .onSuccess { message = "签名已保存" }
                                     .onFailure {
                                         container.accountManager.reloadProfile()
                                         message = (it as? AccountException)?.message ?: "保存失败"

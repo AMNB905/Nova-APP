@@ -541,24 +541,25 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 },
             ) {
-                // 这里挂一层嵌套滚动：页面自己的 LazyColumn / LazyGrid 滚了多少会递上来，
-                // 底部浮岛据此决定要不要收拢。只旁观、不消费，滚动照旧归列表自己。
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(dockScrollConnection),
-                ) {
-                    AppNavGraph(
-                        navController = navController,
-                        container = container,
-                        hasAudioPermission = hasAudioPermission,
-                        onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
-                    )
-                }
-            }
-        }
+                // 导航页与底部浮岛同处抽屉内容层：抽屉展开时，遮罩和面板画在
+                // tab 栏与悬浮播放器之上，不会被浮岛压住。
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // 这里挂一层嵌套滚动：页面自己的 LazyColumn / LazyGrid 滚了多少会递上来，
+                    // 底部浮岛据此决定要不要收拢。只旁观、不消费，滚动照旧归列表自己。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(dockScrollConnection),
+                    ) {
+                        AppNavGraph(
+                            navController = navController,
+                            container = container,
+                            hasAudioPermission = hasAudioPermission,
+                            onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
+                        )
+                    }
 
-        AnimatedVisibility(
+                    AnimatedVisibility(
             visible = showBottomBars,
             // 底部浮岛跟随页面进出：滑上来/滑下去，而不是突然出现
             enter = slideInVertically(
@@ -668,6 +669,9 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 }
             }
+                }
+            }
+        }
         }
 
         if (showSplash) {

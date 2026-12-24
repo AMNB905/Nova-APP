@@ -24,7 +24,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -131,49 +130,6 @@ internal fun RecognizeEntry(onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = "听歌识曲",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Text(
-            text = "→",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 24.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline,
-    )
-}
-
-/**
- * 汽水推荐入口：只在汽水音源下出现。点一下直接拉推荐流起播，进播放页听。
- *
- * 形态与「听歌识曲」行保持同一套版式（图标 + 两行文案 + 箭头），图标用
- * 声波律动的 [Icons.Default.GraphicEq]，一眼和识曲区分开。
- */
-@Composable
-internal fun QishuiFeedEntry(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressScale(0.98f)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = MaterialTheme.colorScheme.secondary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "汽水推荐",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )

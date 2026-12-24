@@ -310,31 +310,6 @@ internal class PlaybackQueueEditor(
         }
     }
 
-    /**
-     * 批量续载：把新一批**接到队列末尾**（不是当前歌后面）。
-     *
-     * 汽水推荐流用这一条。以前实现是「插到当前曲目后面」（`insertV = vIndex + 1`），
-     * 用户正在听第 3 首，新拉到的 6 首直接顶到第 4 首开始，把原本排好的歌全挤到后面——
-     * 听感上就是「新歌乱插队」。现在只往后接，顺序永远是你看到的那个顺序。
-     *
-     * 只动虚拟队列，不当场逐首签直链：窗口补料会按需把队尾几首签好，
-     * 既不浪费请求，也不会因为某首签不出来卡住整批。
-     */
-    fun appendToQueue(songs: List<Song>) {
-        if (songs.isEmpty()) return
-        if (queue.index < 0 || queue.virtual.isEmpty()) {
-            host.queuePlayContext(songs, 0)
-            return
-        }
-        val known = queue.virtual.mapTo(HashSet()) { it.key }
-        val fresh = songs.filter { it.key !in known }
-        if (fresh.isEmpty()) return
-        queue.virtual = queue.virtual + fresh
-        queue.reindexWindowByKey()
-        host.queueSyncState()
-        host.queueKickFill()
-    }
-
     fun clearQueue() {
         val connected = host.queueController ?: return
         queue.virtual = emptyList()

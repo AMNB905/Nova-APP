@@ -200,6 +200,17 @@ class AccountManager(
         }.onSuccess { saveUser(it) }
     }
 
+    /**
+     * 主页封面上传：服务端存好并返回最新资料（banner 字段已更新），
+     * 成功后写回会话，侧边栏和主页头图会立刻换成新封面。
+     */
+    suspend fun uploadBanner(bytes: ByteArray, fileName: String = "banner.jpg"): Result<AccountUser> {
+        val current = token() ?: return Result.failure(AccountException("未登录"))
+        return withContext(Dispatchers.IO) {
+            runCatching { api.uploadBanner(current, bytes, fileName) }
+        }.onSuccess { saveUser(it) }
+    }
+
     // ── 社交 ────────────────────────────────────────────────
 
     suspend fun friends(): Result<List<UserSummary>> = guarded { api.friends(it) }
@@ -652,12 +663,13 @@ class AccountManager(
      * 资料改动的乐观更新：先把本地会话改成目标值（昵称/简介/头像处处立刻变），
      * 接口在后台跑，成功会再 saveUser 一次真值；失败调用方负责回滚或提示。
      */
-    fun patchProfile(nickname: String? = null, bio: String? = null, avatar: String? = null) {
+    fun patchProfile(nickname: String? = null, bio: String? = null, avatar: String? = null, banner: String? = null) {
         val current = _session.value ?: return
         val next = current.copy(
             nickname = nickname ?: current.nickname,
             bio = bio ?: current.bio,
             avatar = avatar ?: current.avatar,
+            banner = banner ?: current.banner,
         )
         if (next != current) saveUser(next)
     }
