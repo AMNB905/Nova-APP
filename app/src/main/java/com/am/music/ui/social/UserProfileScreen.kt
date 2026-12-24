@@ -73,6 +73,7 @@ import com.am.music.data.account.formatLastSeen
 import com.am.music.data.account.toPlayableSong
 import com.am.music.data.model.Song
 import com.am.music.ui.account.AchievementSection
+import com.am.music.ui.components.BannerBackdrop
 import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
@@ -685,9 +686,9 @@ private fun ProfileHeader(
             .fillMaxWidth()
             .height(bannerHeight + avatarSize - overlap),
     ) {
-        // 封面：有图用图，没图用主题色渐隐，两种都收在同一个高度里
+        // 封面：支持图片或横屏视频（静音循环）；没图用主题色渐隐，都收在同一高度里
         if (hasBanner) {
-            FadingImage(
+            BannerBackdrop(
                 model = profile!!.banner,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -1,5 +1,6 @@
 package com.am.music.ui.account
 
+import android.media.MediaMetadataRetriever
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,7 +51,7 @@ import com.am.music.AppContainer
 import com.am.music.data.account.AccountException
 import com.am.music.data.account.ProfileFields
 import com.am.music.data.account.ProfilePrivacy
-import com.am.music.ui.components.FadingImage
+import com.am.music.ui.components.BannerBackdrop
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
@@ -161,22 +162,16 @@ fun ProfileSettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             uploadingBanner = true
-            val bytes: ByteArray? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val bitmap = com.am.music.data.playlist.PlaylistCovers.decode(context, uri, maxPx = 1600)
-                        ?: return@runCatching null
-                    val out = java.io.ByteArrayOutputStream()
-                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-                    bitmap.recycle()
-                    out.toByteArray()
-                }.getOrNull()
+            val picked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { prepareBannerPick(context, uri) }
             }
-            if (bytes == null) {
+            val media = picked.getOrNull()
+            if (media == null) {
                 uploadingBanner = false
-                message = "这张图读不出来，换一张试试"
+                message = picked.exceptionOrNull()?.message ?: "封面读取失败，换一张试试"
                 return@launch
             }
-            container.accountManager.uploadBanner(bytes, "banner.jpg")
+            container.accountManager.uploadBanner(media.bytes, media.fileName)
                 .onSuccess { message = "主页封面已更新" }
                 .onFailure { message = (it as? AccountException)?.message ?: "封面上传失败，稍后重试" }
             uploadingBanner = false
@@ -281,7 +276,7 @@ fun ProfileSettingsScreen(
                             .clip(RoundedCornerShape(Radius.Thumb))
                             .clickable(enabled = !uploadingBanner) {
                                 pickBanner.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                 )
                             },
                         verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +289,7 @@ fun ProfileSettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (user.banner.isNotBlank()) {
-                                FadingImage(
+                                BannerBackdrop(
                                     model = user.banner,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -314,7 +309,7 @@ fun ProfileSettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (uploadingBanner) "正在上传…" else if (user.banner.isNotBlank()) "显示在主页和侧边栏顶部" else "选一张图做主页顶部封面",
+                                text = if (uploadingBanner) "正在上传…" else if (user.banner.isNotBlank()) "显示在主页和侧边栏顶部" else "支持图片或横屏视频（≤20MB）",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -593,4 +588,87 @@ private fun EditableRow(
             }
         }
     }
+}
+
+private const val MAX_BANNER_VIDEO_BYTES = 20 * 1024 * 1024
+
+private class BannerPickException(message: String) : Exception(message)
+
+private data class BannerPick(val bytes: ByteArray, val fileName: String)
+
+/**
+ * 主页封面选图/选视频后的本地处理：
+ * - 图片：压成最长边 1600 的 JPEG（≤4MB）；
+ * - 视频：要求横屏（考虑旋转元数据后宽 > 高）、≤20MB，直接读原始字节上传。
+ */
+private fun prepareBannerPick(context: android.content.Context, uri: android.net.Uri): BannerPick {
+    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+    if (mime.startsWith("image/") || mime.isEmpty() || mime == "application/octet-stream") {
+        val bitmap = runCatching {
+            com.am.music.data.playlist.PlaylistCovers.decode(context, uri, maxPx = 1600)
+        }.getOrNull()
+        if (bitmap != null) {
+            val out = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+            bitmap.recycle()
+            return BannerPick(out.toByteArray(), "banner.jpg")
+        }
+        if (mime.startsWith("image/")) {
+            throw BannerPickException("这张图读不出来，换一张试试")
+        }
+    }
+    val retriever = MediaMetadataRetriever()
+    val width: Int
+    val height: Int
+    val rotation: Int
+    try {
+        retriever.setDataSource(context, uri)
+        val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+        width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+        height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        if (!hasVideo && (width <= 0 || height <= 0)) {
+            throw BannerPickException("读不出这个文件，换一张图片或横屏视频试试")
+        }
+    } catch (e: BannerPickException) {
+        throw e
+    } catch (e: Exception) {
+        throw BannerPickException("读不出这个文件，换一张图片或横屏视频试试")
+    } finally {
+        runCatching { retriever.release() }
+    }
+    val rotated = rotation == 90 || rotation == 270
+    val effectiveWidth = if (rotated) height else width
+    val effectiveHeight = if (rotated) width else height
+    if (effectiveWidth <= 0 || effectiveHeight <= 0) {
+        throw BannerPickException("读不出这段视频，换一个试试")
+    }
+    if (effectiveWidth <= effectiveHeight) {
+        throw BannerPickException("请选择横屏视频（画面宽度要大于高度）")
+    }
+    val declaredSize = runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+    }.getOrNull() ?: -1L
+    if (declaredSize > MAX_BANNER_VIDEO_BYTES) {
+        throw BannerPickException("视频大小需小于 20MB")
+    }
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_BANNER_VIDEO_BYTES) throw BannerPickException("视频大小需小于 20MB")
+            out.write(buf, 0, n)
+        }
+        out.toByteArray()
+    } ?: throw BannerPickException("这段视频读不出来，换一个试试")
+    val fileName = when {
+        mime.contains("webm") -> "banner.webm"
+        mime.contains("quicktime") || mime.contains("mov") -> "banner.mov"
+        else -> "banner.mp4"
+    }
+    return BannerPick(bytes, fileName)
 }

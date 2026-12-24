@@ -188,6 +188,7 @@ class AccountApi(
             body = body,
             token = token,
             contentType = "multipart/form-data; boundary=$boundary",
+            timeoutMs = if (action == "banner") 90_000 else 30_000,
         )
         return AccountUser.fromJson(json.optJSONObject("user") ?: JSONObject())
     }
@@ -195,6 +196,9 @@ class AccountApi(
     private fun mimeOf(fileName: String): String = when (fileName.substringAfterLast('.', "jpg").lowercase()) {
         "png" -> "image/png"
         "webp" -> "image/webp"
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
         else -> "image/jpeg"
     }
 
@@ -671,13 +675,14 @@ class AccountApi(
         token: String?,
         contentType: String = "application/json; charset=utf-8",
         cacheKey: String? = null,
+        timeoutMs: Int = TIMEOUT_MS,
     ): JSONObject {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
+                readTimeout = timeoutMs
                 if (token != null) setRequestProperty("Authorization", "Bearer $token")
                 if (body != null) {
                     doOutput = true

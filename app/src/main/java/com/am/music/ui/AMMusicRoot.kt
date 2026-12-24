@@ -167,27 +167,18 @@ private const val DOCK_IDLE_RESTORE_MS = 1_500L
  * 路由一律按 `Screen` 里的模板串比较，带参数的页（chat/{username}、profile/{username}）
  * 在返回栈里也是模板串，所以直接比对即可。
  */
-private val BOTTOM_BARS_HIDDEN_ROUTES = setOf(
-    Screen.Player.route,
-    Screen.LyricMv.route,
-    Screen.Queue.route,
-    Screen.Recognize.route,
-    // 歌单详情也是一整页内容（拖动排序要靠满屏高度），底部浮岛会挡住最后几首
-    Screen.PlaylistDetail.route,
-    // 本地歌单（我喜欢的 / 最近听过）同样是整页列表，浮岛会挡住最后几首，拖动也容易误触
-    Screen.Favorites.route,
-    Screen.Recent.route,
-    Screen.ListeningStats.route,
-    Screen.Account.route,
-    Screen.Friends.route,
-    Screen.ListenTogether.route,
-    Screen.Messages.route,
-    Screen.Chat.route,
-    Screen.UserProfile.route,
-    Screen.LyricsCache.route,
-    // 歌手主页 / 歌手搜索同样是整页内容，浮岛会压住列表尾部
-    Screen.Artist.route,
-    Screen.ArtistSearch.route,
+/**
+ * 底部浮岛（小播放器 + 导航栏）只在五个主 tab 的根页面出现；
+ * 其他任何页面（二级页、沉浸页、账户/社交/设置子页等）一律不显示，
+ * 避免浮岛遮挡页面自己的底栏、输入框或主按钮。
+ * 路由一律按 `Screen` 里的模板串比较，带参数的页在返回栈里也是模板串。
+ */
+private val MAIN_TAB_ROUTES = setOf(
+    Screen.Online.route,
+    Screen.Ranking.route,
+    Screen.Local.route,
+    Screen.Playlists.route,
+    Screen.Settings.route,
 )
 
 @Composable
@@ -397,7 +388,8 @@ fun AMMusicRoot(container: AppContainer) {
     // LocalBottomBarInset 留出底部内边距，保证最后几行还能滑出来。
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
-    val showBottomBars = currentRoute != null && currentRoute !in BOTTOM_BARS_HIDDEN_ROUTES
+    // 浮岛只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
+    val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
     val hasMiniPlayer = currentSongKey != null
     val bottomInset = NAV_BAR_HEIGHT + BOTTOM_GAP + navigationBarBottomPadding() +
         if (hasMiniPlayer) MINI_PLAYER_HEIGHT + BOTTOM_GAP else 0.dp
@@ -476,15 +468,7 @@ fun AMMusicRoot(container: AppContainer) {
 
     // 系统返回键：tab 页统一回到「在线」；已经在首页时再按一次才退出（防误触）。
     var lastBackAt by remember { mutableStateOf(0L) }
-    val tabRoots = remember {
-        setOf(
-            Screen.Online.route,
-            Screen.Ranking.route,
-            Screen.Local.route,
-            Screen.Playlists.route,
-            Screen.Settings.route,
-        )
-    }
+    val tabRoots = remember { MAIN_TAB_ROUTES }
     BackHandler(enabled = currentRoute in tabRoots) {
         if (currentRoute != Screen.Online.route) {
             navController.navigate(Screen.Online.route) {
@@ -530,6 +514,8 @@ fun AMMusicRoot(container: AppContainer) {
                 drawerContent = {
                     AppDrawerContent(
                         container = container,
+                        videoActive = drawerState.currentValue == DrawerValue.Open ||
+                            drawerState.targetValue == DrawerValue.Open,
                         onNavigate = { screen ->
                             drawerScope.launch { drawerState.close() }
                             navController.navigate(screen.navRoute) { launchSingleTop = true }

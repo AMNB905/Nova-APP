@@ -79,6 +79,7 @@ fun AppDrawerContent(
     container: AppContainer,
     onNavigate: (Screen) -> Unit,
     onOpenProfile: (String) -> Unit = {},
+    videoActive: Boolean = true,
 ) {
     val user by container.accountManager.session.collectAsStateWithLifecycle()
 
@@ -97,9 +98,10 @@ fun AppDrawerContent(
                     .height(148.dp),
             ) {
                 if (hasBanner) {
-                    FadingImage(
+                    BannerBackdrop(
                         model = banner,
                         modifier = Modifier.fillMaxSize(),
+                        active = videoActive,
                     )
                     Box(
                         modifier = Modifier
