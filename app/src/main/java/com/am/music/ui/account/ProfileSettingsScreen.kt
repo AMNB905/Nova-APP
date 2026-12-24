@@ -87,6 +87,11 @@ fun ProfileSettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var uploadingBanner by remember { mutableStateOf(false) }
+    var bannerPreparing by remember { mutableStateOf(false) }
+    var bannerProgress by remember { mutableStateOf<Int?>(null) }
+    var bannerJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var bannerGen by remember { mutableStateOf(0) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var syncingNow by remember { mutableStateOf(false) }
 
     // 隐私三开关：先按「全开」铺首帧，拉到真值再对齐；拉失败也保持全开，和默认行为一致
@@ -160,21 +165,44 @@ fun ProfileSettingsScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            uploadingBanner = true
-            val picked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { prepareBannerPick(context, uri) }
-            }
-            val media = picked.getOrNull()
-            if (media == null) {
-                uploadingBanner = false
-                message = picked.exceptionOrNull()?.message ?: "封面读取失败，换一张试试"
-                return@launch
-            }
-            container.accountManager.uploadBanner(media.bytes, media.fileName)
-                .onSuccess { message = "主页封面已更新" }
-                .onFailure { message = (it as? AccountException)?.message ?: "封面上传失败，稍后重试" }
+        bannerJob?.cancel()
+        val gen = bannerGen + 1
+        bannerGen = gen
+        bannerJob = scope.launch {
+            bannerPreparing = true
             uploadingBanner = false
+            bannerProgress = null
+            try {
+                val picked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { prepareBannerPick(context, uri) }
+                }
+                val media = picked.getOrNull()
+                if (media == null) {
+                    message = picked.exceptionOrNull()?.message ?: "封面读取失败，换一张试试"
+                    return@launch
+                }
+                bannerPreparing = false
+                uploadingBanner = true
+                var lastPct = -1
+                container.accountManager.uploadBanner(media.bytes, media.fileName) { sent, total ->
+                    val pct = if (total > 0) ((sent.toLong() * 100 / total).toInt()).coerceIn(0, 100) else 0
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        mainHandler.post {
+                            if (bannerGen == gen && uploadingBanner) bannerProgress = pct
+                        }
+                    }
+                }
+                    .onSuccess { message = "主页封面已更新" }
+                    .onFailure { message = (it as? AccountException)?.message ?: "封面上传失败，稍后重试" }
+            } finally {
+                if (bannerGen == gen) {
+                    bannerPreparing = false
+                    uploadingBanner = false
+                    bannerProgress = null
+                    bannerJob = null
+                }
+            }
         }
     }
 
@@ -274,7 +302,7 @@ fun ProfileSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(Radius.Thumb))
-                            .clickable(enabled = !uploadingBanner) {
+                            .clickable(enabled = !uploadingBanner && !bannerPreparing) {
                                 pickBanner.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                 )
@@ -308,38 +336,64 @@ fun ProfileSettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
+                            val bannerStatus = when {
+                                bannerPreparing -> "正在处理封面…"
+                                uploadingBanner -> bannerProgress?.let { "正在上传 $it%" } ?: "正在上传…"
+                                user.banner.isNotBlank() -> "显示在主页和侧边栏顶部"
+                                else -> "支持图片或横屏视频（≤20MB）"
+                            }
                             Text(
-                                text = if (uploadingBanner) "正在上传…" else if (user.banner.isNotBlank()) "显示在主页和侧边栏顶部" else "支持图片或横屏视频（≤20MB）",
+                                text = bannerStatus,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (user.banner.isNotBlank() && !uploadingBanner) {
+                        if (uploadingBanner || bannerPreparing) {
                             TextButton(
                                 onClick = {
-                                    container.accountManager.patchProfile(banner = "")
-                                    scope.launch {
-                                        container.accountManager.updateProfile(ProfileFields(banner = ""))
-                                            .onSuccess { message = "主页封面已移除" }
-                                            .onFailure {
-                                                container.accountManager.reloadProfile()
-                                                message = (it as? AccountException)?.message ?: "移除失败，稍后重试"
-                                            }
-                                    }
+                                    bannerGen += 1
+                                    bannerJob?.cancel()
+                                    bannerJob = null
+                                    bannerPreparing = false
+                                    uploadingBanner = false
+                                    bannerProgress = null
+                                    message = "已取消上传"
                                 },
                             ) {
                                 Text(
-                                    text = "移除",
+                                    text = "取消",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        } else {
+                            if (user.banner.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        container.accountManager.patchProfile(banner = "")
+                                        scope.launch {
+                                            container.accountManager.updateProfile(ProfileFields(banner = ""))
+                                                .onSuccess { message = "主页封面已移除" }
+                                                .onFailure {
+                                                    container.accountManager.reloadProfile()
+                                                    message = (it as? AccountException)?.message ?: "移除失败，稍后重试"
+                                                }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = "移除",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "更换",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        Text(
-                            text = "更换",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
                     }
                 }
 

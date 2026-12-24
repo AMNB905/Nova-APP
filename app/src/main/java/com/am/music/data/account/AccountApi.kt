@@ -164,8 +164,13 @@ class AccountApi(
      * 主页封面上传（multipart/form-data，字段名 banner，≤4MB）。
      * 服务端同样按魔数判类型，成功后返回带新 banner 的完整资料。
      */
-    suspend fun uploadBanner(token: String, bytes: ByteArray, fileName: String): AccountUser =
-        uploadProfileImage(token, "banner", "banner", bytes, fileName)
+    suspend fun uploadBanner(
+        token: String,
+        bytes: ByteArray,
+        fileName: String,
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null,
+    ): AccountUser =
+        uploadProfileImage(token, "banner", "banner", bytes, fileName, onProgress)
 
     private suspend fun uploadProfileImage(
         token: String,
@@ -173,6 +178,7 @@ class AccountApi(
         field: String,
         bytes: ByteArray,
         fileName: String,
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null,
     ): AccountUser {
         val boundary = "----am" + System.nanoTime()
         val head = buildString {
@@ -188,7 +194,8 @@ class AccountApi(
             body = body,
             token = token,
             contentType = "multipart/form-data; boundary=$boundary",
-            timeoutMs = if (action == "banner") 90_000 else 30_000,
+            timeoutMs = if (action == "banner") 100_000 else 30_000,
+            onProgress = onProgress,
         )
         return AccountUser.fromJson(json.optJSONObject("user") ?: JSONObject())
     }
@@ -676,8 +683,12 @@ class AccountApi(
         contentType: String = "application/json; charset=utf-8",
         cacheKey: String? = null,
         timeoutMs: Int = TIMEOUT_MS,
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null,
     ): JSONObject {
         var conn: HttpURLConnection? = null
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        var watchdog: Thread? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
@@ -687,10 +698,39 @@ class AccountApi(
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", contentType)
-                    setRequestProperty("Content-Length", body.size.toString())
+                    // 固定长度流式写：大文件请求体边发边传，不整包缓冲，也不自动重试。
+                    setFixedLengthStreamingMode(body.size)
                 }
             }
-            if (body != null) conn.outputStream.use { it.write(body) }
+            if (body != null) {
+                if (timeoutMs > TIMEOUT_MS) {
+                    // HttpURLConnection 的 readTimeout 管不到写请求体，网络卡住会一直阻塞。
+                    // 看门狗到点直接断开，避免界面无限停在“正在上传”。
+                    watchdog = Thread {
+                        try {
+                            Thread.sleep(timeoutMs.toLong() + 5_000L)
+                            if (done.compareAndSet(false, true)) {
+                                timedOut.set(true)
+                                runCatching { conn?.disconnect() }
+                            }
+                        } catch (_: InterruptedException) {
+                        }
+                    }.apply {
+                        isDaemon = true
+                        start()
+                    }
+                }
+                val total = body.size
+                var offset = 0
+                conn.outputStream.use { out ->
+                    while (offset < total) {
+                        val n = minOf(64 * 1024, total - offset)
+                        out.write(body, offset, n)
+                        offset += n
+                        onProgress?.invoke(offset, total)
+                    }
+                }
+            }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
@@ -706,8 +746,13 @@ class AccountApi(
         } catch (e: AccountException) {
             throw e
         } catch (e: Exception) {
+            if (timedOut.get()) {
+                throw AccountException("上传超时，请检查网络后重试，或换一段更小的视频", e)
+            }
             throw AccountException("网络不通（${e.javaClass.simpleName}），检查网络后重试", e)
         } finally {
+            done.set(true)
+            watchdog?.interrupt()
             conn?.disconnect()
         }
     }

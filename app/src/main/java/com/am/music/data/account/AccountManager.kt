@@ -204,10 +204,14 @@ class AccountManager(
      * 主页封面上传：服务端存好并返回最新资料（banner 字段已更新），
      * 成功后写回会话，侧边栏和主页头图会立刻换成新封面。
      */
-    suspend fun uploadBanner(bytes: ByteArray, fileName: String = "banner.jpg"): Result<AccountUser> {
+    suspend fun uploadBanner(
+        bytes: ByteArray,
+        fileName: String = "banner.jpg",
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null,
+    ): Result<AccountUser> {
         val current = token() ?: return Result.failure(AccountException("未登录"))
         return withContext(Dispatchers.IO) {
-            runCatching { api.uploadBanner(current, bytes, fileName) }
+            runCatching { api.uploadBanner(current, bytes, fileName, onProgress) }
         }.onSuccess { saveUser(it) }
     }
 
