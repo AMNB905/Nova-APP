@@ -184,13 +184,6 @@ fun RankingScreen(
                         )
                     }
                 }
-
-                Text(
-                    text = selected.note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
-                )
             }
         }
 
@@ -209,7 +202,6 @@ fun RankingScreen(
                 Column(Modifier.fillMaxWidth().height(240.dp)) {
                     EmptyState(
                         title = "这个榜单没拿到",
-                        subtitle = "稍后再试",
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(

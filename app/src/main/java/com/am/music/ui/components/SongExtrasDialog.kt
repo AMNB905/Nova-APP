@@ -83,7 +83,6 @@ fun SimilarSongsDialog(
 
             1 -> EmptyState(
                 title = "没有找到相似的歌",
-                subtitle = "换一首，或待会儿再试",
                 modifier = Modifier.padding(top = 8.dp),
             )
 
@@ -146,7 +145,6 @@ fun SongFactsDialog(
 
             1 -> EmptyState(
                     title = "这首歌还没有资料",
-                    subtitle = "冷门歌常没资料",
                     modifier = Modifier.padding(top = 8.dp),
                 )
 
@@ -155,7 +153,7 @@ fun SongFactsDialog(
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 item(key = "rows") {
-                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp)) {
+                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 24.dp)) {
                         facts!!.rows.forEach { (label, value) ->
                             FactRow(label, value)
                         }
@@ -173,16 +171,7 @@ fun SongFactsDialog(
                         }
                     }
                 }
-                item(key = "source") {
-                    Text(
-                        text = "资料来自 ${if (song.platform == OnlinePlatform.QQ) "QQ 音乐" else "网易云音乐"} 百科",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp),
-                    )
                 }
-            }
         }
         }
     }

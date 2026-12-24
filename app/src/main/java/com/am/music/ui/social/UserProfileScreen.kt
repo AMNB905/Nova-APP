@@ -139,8 +139,8 @@ fun UserProfileScreen(
     var clonedNotice by remember(username) { mutableStateOf<String?>(null) }
 
     val loggedIn = container.accountManager.isLoggedIn
-    // 封面墙要标出「正在播放」的那张，跟着播放状态走
-    val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    // 封面墙要标出「正在播放」的那张；只订阅换歌，不被 500ms 进度更新带着重组
+    val currentSong by container.playbackManager.currentSong.collectAsStateWithLifecycle()
     val isSelf = remember(username) {
         container.accountManager.session.value?.username?.equals(username, ignoreCase = true) == true
     }
@@ -454,8 +454,8 @@ fun UserProfileScreen(
                     }
                     if (playIndex >= 0) container.playbackManager.playContext(wallSongs, playIndex)
                 }
-                val nowId = playback.currentSong?.id
-                val nowSource = playback.currentSong?.platform?.key
+                val nowId = currentSong?.id
+                val nowSource = currentSong?.platform?.key
 
                 CoverWall(
                     entries = wallEntries,
@@ -549,7 +549,6 @@ fun UserProfileScreen(
                 ProfileCard(contentPadding = 2.dp) {
                     ProfileRow(
                         title = "编辑资料与隐私",
-                        subtitle = "头像、昵称、简介、隐私管理、云同步",
                         trailing = "›",
                         onClick = onOpenSettings,
                         modifier = Modifier.padding(horizontal = 10.dp),

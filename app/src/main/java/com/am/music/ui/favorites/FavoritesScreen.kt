@@ -287,7 +287,6 @@ fun FavoritesScreen(
                 }
                 1 -> EmptyState(
                     title = "还没有收藏",
-                    subtitle = "从歌曲菜单里收藏",
                 )
                 else -> Column(Modifier.fillMaxSize()) {
                     // 搜索条从标题栏下面展开，与歌单详情页同一套动效
@@ -333,7 +332,6 @@ fun FavoritesScreen(
                     if (noResult) {
                         EmptyState(
                             title = "没找到「$query」",
-                            subtitle = "换个词试试",
                             modifier = Modifier.weight(1f),
                         )
                     } else {

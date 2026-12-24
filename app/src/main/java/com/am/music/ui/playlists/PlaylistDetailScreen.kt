@@ -290,7 +290,6 @@ fun PlaylistDetailScreen(
             }
             1 -> EmptyState(
                 title = "歌单还是空的",
-                subtitle = "从本地或在线添加歌曲",
             )
             else -> Column(Modifier.fillMaxSize()) {
                 // 搜索条从标题栏下面「展开」：高度和透明度一起动，不是突然多出一行
@@ -381,7 +380,6 @@ fun PlaylistDetailScreen(
                 if (noResult) {
                     EmptyState(
                         title = "没找到「$query」",
-                        subtitle = "换个词试试",
                         modifier = Modifier.weight(1f),
                     )
                 } else {

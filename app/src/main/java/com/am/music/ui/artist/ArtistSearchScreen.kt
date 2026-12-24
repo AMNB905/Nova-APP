@@ -144,13 +144,11 @@ fun ArtistSearchScreen(
                 0 -> Column(Modifier.fillMaxSize()) { SongListSkeleton(rows = 6) }
                 1 -> EmptyState(
                     title = "没搜到，网络也不太顺",
-                    subtitle = "稍后再试，或换个人名",
                     modifier = Modifier.fillMaxSize(),
                 )
                 2 -> SearchStart(history = ui.history, onPick = viewModel::searchNow, onClearHistory = viewModel::clearHistory)
                 3 -> EmptyState(
                     title = "没有叫「${ui.query.trim()}」的歌手",
-                    subtitle = "换个名字试试，或直接搜歌名",
                     modifier = Modifier.fillMaxSize(),
                 )
                 else -> LazyColumn(
@@ -206,7 +204,6 @@ private fun SearchStart(
     if (history.isEmpty()) {
         EmptyState(
             title = "搜歌手",
-            subtitle = "QQ音乐、网易云、波点和酷狗一起搜，点名字进主页",
             modifier = Modifier.fillMaxSize(),
         )
         return

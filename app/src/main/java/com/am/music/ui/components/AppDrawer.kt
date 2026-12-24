@@ -126,7 +126,6 @@ fun AppDrawerContent(
             // 歌手：不登录也能看，放在社交入口之前
             DrawerEntryRow(
                 label = "歌手",
-                subtitle = "搜歌手，看主页、专辑和全部歌曲",
                 onClick = { onNavigate(Screen.ArtistSearch) },
             )
 
@@ -134,7 +133,6 @@ fun AppDrawerContent(
             // 听歌统计存本地，不登录也能看
             DrawerEntryRow(
                 label = "听歌统计",
-                subtitle = "时长分布、最活跃时段和榜单",
                 onClick = { onNavigate(Screen.ListeningStats) },
             )
 
@@ -148,7 +146,6 @@ fun AppDrawerContent(
             DividerLine()
             DrawerEntryRow(
                 label = "消息",
-                subtitle = if (user != null) "私聊与一起听邀请" else null,
                 onClick = { onNavigate(if (user != null) Screen.Messages else Screen.Account) },
             )
 

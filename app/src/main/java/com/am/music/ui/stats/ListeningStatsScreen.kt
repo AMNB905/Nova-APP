@@ -1,8 +1,18 @@
 package com.am.music.ui.stats
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +43,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -64,7 +78,7 @@ import com.am.music.AppContainer
 import com.am.music.data.stats.ListeningStats
 import com.am.music.data.stats.StatsPeriod
 import com.am.music.data.stats.StatsRankItem
-import com.am.music.data.stats.StatsRanking
+import com.am.music.data.stats.canGoNext
 import com.am.music.data.stats.formatListeningDuration
 import com.am.music.data.stats.heroDuration
 import com.am.music.ui.components.AlbumArt
@@ -74,6 +88,7 @@ import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressFeedback
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -88,14 +103,16 @@ fun ListeningStatsScreen(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accent = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.background
-    val backgroundBrush = Brush.verticalGradient(
-        colors = listOf(
-            accent.copy(alpha = if (dark) 0.10f else 0.08f),
-            background.copy(alpha = 0.65f),
-            background,
-        ),
-        endY = 920f,
-    )
+    val backgroundBrush = remember(dark, accent, background) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accent.copy(alpha = if (dark) 0.10f else 0.08f),
+                background.copy(alpha = 0.65f),
+                background,
+            ),
+            endY = 920f,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -135,27 +152,48 @@ fun ListeningStatsScreen(
                 InlineLoading("正在读取听歌统计")
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp),
-            ) {
-                Spacer(Modifier.height(4.dp))
-                DateNavigator(
-                    label = stats.rangeLabel,
-                    canGoNext = state.canGoNext,
-                    onPrevious = viewModel::previous,
-                    onNext = viewModel::next,
-                )
-                Spacer(Modifier.height(12.dp))
-                StatsCard(
-                    state = state,
-                    stats = stats,
-                    onRankingSelect = viewModel::selectRanking,
-                )
-                Spacer(Modifier.height(24.dp))
+            AnimatedContent(
+                targetState = stats,
+                contentKey = { "${it.period.name}-${it.anchor}" },
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val forward = when {
+                        targetState.period == initialState.period -> targetState.anchor > initialState.anchor
+                        else -> targetState.period.ordinal > initialState.period.ordinal
+                    }
+                    val direction = if (forward) 1 else -1
+                    (
+                        fadeIn(tween(Motion.SWAP, delayMillis = 30)) +
+                            slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) {
+                                it / 9 * direction
+                            }
+                        ) togetherWith (
+                        fadeOut(tween(Motion.FAST, easing = Motion.EmphasizedAccel)) +
+                            slideOutHorizontally(tween(Motion.FAST, easing = Motion.EmphasizedAccel)) {
+                                -it / 14 * direction
+                            }
+                        ) using SizeTransform(clip = false)
+                },
+                label = "statsContent",
+            ) { shown ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    DateNavigator(
+                        label = shown.rangeLabel,
+                        canGoNext = shown.period.canGoNext(shown.anchor, shown.today),
+                        onPrevious = viewModel::previous,
+                        onNext = viewModel::next,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    StatsCard(stats = shown)
+                    Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
@@ -191,10 +229,20 @@ private fun PeriodSwitcher(
                 animationSpec = tween(Motion.EXIT),
                 label = "periodItemFg",
             )
+            // 选中态轻轻弹一下：比单纯换底色更像「按下去落位」
+            val itemScale by animateFloatAsState(
+                targetValue = if (active) 1f else 0.94f,
+                animationSpec = Motion.pop(),
+                label = "periodItemScale",
+            )
             Box(
                 modifier = Modifier
                     .width(44.dp)
                     .height(28.dp)
+                    .graphicsLayer {
+                        scaleX = itemScale
+                        scaleY = itemScale
+                    }
                     .clip(RoundedCornerShape(Radius.Card))
                     .background(itemBackground)
                     .clickable { onSelect(period) }
@@ -254,15 +302,11 @@ private fun DateNavigator(
 }
 
 @Composable
-private fun StatsCard(
-    state: ListeningStatsUiState,
-    stats: ListeningStats,
-    onRankingSelect: (StatsRanking) -> Unit,
-) {
+private fun StatsCard(stats: ListeningStats) {
     val shape = RoundedCornerShape(Radius.Panel)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardColor = if (dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
-    val items = state.rankItems
+    val items = stats.topSongs
 
     Box(
         modifier = Modifier
@@ -290,29 +334,39 @@ private fun StatsCard(
             ) {
                 Column(Modifier.weight(0.88f)) {
                     val activeHour = stats.mostActiveHour
-                    if (activeHour != null) {
-                        Row(verticalAlignment = Alignment.Bottom) {
+                    // 最活跃时段切换时数字弹一下，避免整块内容硬换
+                    AnimatedContent(
+                        targetState = activeHour,
+                        transitionSpec = {
+                            (fadeIn(tween(Motion.FAST)) + scaleIn(Motion.pop(), initialScale = 0.72f)) togetherWith
+                                fadeOut(tween(Motion.MICRO))
+                        },
+                        label = "activeHour",
+                    ) { hour ->
+                        if (hour != null) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = hour.toString(),
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 27.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = " 点",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                )
+                            }
+                        } else {
                             Text(
-                                text = activeHour.toString(),
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = 27.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = " 点",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(bottom = 3.dp),
+                                text = "—",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    } else {
-                        Text(
-                            text = "—",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                     Text(
                         text = "最活跃时段",
@@ -347,41 +401,37 @@ private fun StatsCard(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
             )
 
-            RankingSwitcher(selected = state.ranking, onSelect = onRankingSelect)
-            Spacer(Modifier.height(6.dp))
-
-            if (items.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "这段时间还没有听歌记录",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "从现在起，播放歌曲后会自动统计时长和时段",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                items.forEachIndexed { index, item ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 54.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            AnimatedContent(
+                targetState = items.isEmpty(),
+                transitionSpec = {
+                    fadeIn(tween(Motion.SWAP, delayMillis = 30)) togetherWith
+                        fadeOut(tween(Motion.FAST))
+                },
+                label = "rankingContent",
+            ) { empty ->
+                if (empty) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "这段时间还没有听歌记录",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    RankRow(
-                        item = item,
-                        showSubtitle = state.ranking == StatsRanking.SONG,
-                    )
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        items.forEachIndexed { index, item ->
+                            RankRow(
+                                item = item,
+                                index = index,
+                                showDivider = index > 0,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -390,7 +440,15 @@ private fun StatsCard(
 
 @Composable
 private fun HeroDurationText(durationMs: Long) {
-    val hero = heroDuration(durationMs)
+    // 数字从 0 滚到目标时长；同一周期里统计落库更新时从当前值平滑续上，不重头跳
+    val animatedMs = remember { Animatable(0f) }
+    LaunchedEffect(durationMs) {
+        animatedMs.animateTo(
+            targetValue = durationMs.toFloat(),
+            animationSpec = tween(durationMillis = 820, easing = Motion.EmphasizedDecel),
+        )
+    }
+    val hero = heroDuration(animatedMs.value.toLong())
     val accent = MaterialTheme.colorScheme.primary
     val unitColor = MaterialTheme.colorScheme.onSurface
     val numberStyle = SpanStyle(
@@ -478,11 +536,23 @@ private fun ListeningClockChart(
         fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
     )
+    // 刻度文字在组合期量一次，动画逐帧重绘时不再反复排版
+    val labels = remember(textMeasurer, labelStyle) {
+        listOf(0 to "0", 6 to "6", 12 to "12", 18 to "18").map { (hour, text) ->
+            hour to textMeasurer.measure(text = text, style = labelStyle)
+        }
+    }
+    // 进场：外圈从 12 点方向顺时针扫一圈，内圈圆点随后依次弹出
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, tween(durationMillis = 780, easing = Motion.EmphasizedDecel))
+    }
 
     Canvas(modifier) {
         val width = size.width
         val height = size.height
         if (width <= 0f || height <= 0f) return@Canvas
+        val progress = reveal.value
         val center = Offset(width / 2f, height / 2f)
         val outerRadius = minOf(width, height) / 2f
         val innerRadius = outerRadius * 0.50f
@@ -494,6 +564,9 @@ private fun ListeningClockChart(
 
         // 外圈 24 个时段：颜色深浅跟该小时听歌时长占比走，没听过的时段用浅灰占位
         for (hour in 0 until 24) {
+            val sweep = ((progress * 24f) - hour).coerceIn(0f, 1f)
+            if (sweep <= 0f) continue
+            val eased = 1f - (1f - sweep) * (1f - sweep)
             val value = hourlyMs.getOrElse(hour) { 0L }
             val ratio = (value.toFloat() / maxHour.toFloat()).coerceIn(0f, 1f)
             val color = if (value <= 0L) {
@@ -504,7 +577,7 @@ private fun ListeningClockChart(
             drawArc(
                 color = color,
                 startAngle = -90f + hour * sectorSpan + gap / 2f,
-                sweepAngle = sectorSpan - gap,
+                sweepAngle = (sectorSpan - gap) * eased,
                 useCenter = false,
                 topLeft = Offset(center.x - midRadius, center.y - midRadius),
                 size = Size(midRadius * 2f, midRadius * 2f),
@@ -513,9 +586,11 @@ private fun ListeningClockChart(
         }
 
         // 内圈：近 30 日各小时平均时长；有数据的时段是个圆点，越大代表平均听得越多
+        val innerAlpha = ((progress - 0.22f) / 0.78f).coerceIn(0f, 1f)
+        if (innerAlpha <= 0f) return@Canvas
         val baseAverageRadius = innerRadius * 0.68f
         drawCircle(
-            color = labelColor.copy(alpha = 0.30f),
+            color = labelColor.copy(alpha = 0.30f * innerAlpha),
             radius = baseAverageRadius,
             center = center,
             style = Stroke(
@@ -530,6 +605,10 @@ private fun ListeningClockChart(
         val dotRadius = 2.5.dp.toPx()
         val dotStroke = Stroke(width = 1.4.dp.toPx())
         for (hour in 0 until 24) {
+            // 每个点跟着外圈扫过的节奏依次弹出
+            val dotReveal = ((progress * 1.35f) - (hour / 24f)).coerceIn(0f, 1f)
+            if (dotReveal <= 0f) continue
+            val dotEase = 1f - (1f - dotReveal) * (1f - dotReveal)
             val value = averageHourlyMs.getOrElse(hour) { 0.0 }
             val ratio = (value / maxAverage).coerceIn(0.0, 1.0).toFloat()
             val radius = baseAverageRadius + ratio * innerRadius * 0.20f
@@ -538,23 +617,24 @@ private fun ListeningClockChart(
                 center.x + cos(angle).toFloat() * radius,
                 center.y + sin(angle).toFloat() * radius,
             )
+            val r = dotRadius * (0.35f + 0.65f * dotEase)
             if (value > 0.0) {
-                drawCircle(color = surface, radius = dotRadius, center = point)
+                drawCircle(color = surface, radius = r, center = point, alpha = dotEase)
                 drawCircle(
                     color = accent.copy(alpha = 0.62f),
-                    radius = dotRadius,
+                    radius = r,
                     center = point,
                     style = dotStroke,
+                    alpha = dotEase,
                 )
             } else {
-                drawCircle(color = dotEmpty, radius = dotRadius * 0.78f, center = point)
+                drawCircle(color = dotEmpty, radius = r * 0.78f, center = point, alpha = dotEase)
             }
         }
 
         // 中心 0 / 6 / 12 / 18 点刻度
         val labelRadius = innerRadius * 0.44f
-        listOf(0 to "0", 6 to "6", 12 to "12", 18 to "18").forEach { (hour, text) ->
-            val layout = textMeasurer.measure(text = text, style = labelStyle)
+        for ((hour, layout) in labels) {
             val angle = Math.toRadians((hour * sectorSpan - 90f).toDouble())
             val point = Offset(
                 center.x + cos(angle).toFloat() * labelRadius,
@@ -566,55 +646,8 @@ private fun ListeningClockChart(
                     point.x - layout.size.width / 2f,
                     point.y - layout.size.height / 2f,
                 ),
+                alpha = innerAlpha,
             )
-        }
-    }
-}
-
-@Composable
-private fun RankingSwitcher(
-    selected: StatsRanking,
-    onSelect: (StatsRanking) -> Unit,
-) {
-    val containerShape = RoundedCornerShape(Radius.Thumb)
-    Row(
-        modifier = Modifier
-            .clip(containerShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StatsRanking.entries.forEach { ranking ->
-            val active = ranking == selected
-            val background by animateColorAsState(
-                targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                animationSpec = tween(Motion.EXIT, easing = Motion.EmphasizedDecel),
-                label = "rankingBg",
-            )
-            val content by animateColorAsState(
-                targetValue = if (active) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                animationSpec = tween(Motion.EXIT),
-                label = "rankingFg",
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(Radius.Control))
-                    .background(background)
-                    .clickable { onSelect(ranking) }
-                    .pressFeedback(scale = 0.96f)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = ranking.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = content,
-                )
-            }
         }
     }
 }
@@ -622,48 +655,78 @@ private fun RankingSwitcher(
 @Composable
 private fun RankRow(
     item: StatsRankItem,
-    showSubtitle: Boolean,
+    index: Int,
+    showDivider: Boolean,
 ) {
-    Row(
+    // 每次切周期/日期（整块内容重建）或新歌进榜时，按名次错开浮入
+    var shown by remember(item.key) { mutableStateOf(false) }
+    LaunchedEffect(item.key) {
+        if (!shown) {
+            if (index > 0) delay(index * 42L)
+            shown = true
+        }
+    }
+    val appear by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(durationMillis = Motion.LIST_ENTER, easing = Motion.EmphasizedDecel),
+        label = "rankRowAppear",
+    )
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .graphicsLayer {
+                alpha = appear
+                translationY = (1f - appear) * 14.dp.toPx()
+            },
     ) {
-        val coverUri = item.coverUrl
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        AlbumArt(
-            uri = coverUri,
-            size = 42.dp,
-            shape = CircleShape,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 54.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             )
-            if (showSubtitle && !item.subtitle.isNullOrBlank()) {
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val coverUri = item.coverUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            AlbumArt(
+                uri = coverUri,
+                size = 42.dp,
+                shape = CircleShape,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = item.subtitle.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp),
                 )
+                if (!item.subtitle.isNullOrBlank()) {
+                    Text(
+                        text = item.subtitle.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
             }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = formatListeningDuration(item.durationMs),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = formatListeningDuration(item.durationMs),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
     }
 }

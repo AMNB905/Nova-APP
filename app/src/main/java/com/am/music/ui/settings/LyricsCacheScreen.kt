@@ -150,7 +150,6 @@ fun LyricsCacheScreen(
             entries.isEmpty() -> Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                 EmptyState(
                     title = "没有缓存的歌词",
-                    subtitle = "播过的歌取到歌词后会存在这里",
                     modifier = Modifier.padding(top = 40.dp),
                 )
             }

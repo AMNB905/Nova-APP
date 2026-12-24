@@ -110,7 +110,6 @@ fun ArtistScreen(
             }
             ui.failed -> EmptyState(
                 title = "没打开这位歌手",
-                subtitle = "网络有点问题，回去再试一次",
                 modifier = Modifier.fillMaxSize(),
             )
             else -> {

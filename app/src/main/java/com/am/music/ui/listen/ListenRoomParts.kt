@@ -303,7 +303,6 @@ internal fun QueueSection(
     if (localQueue.isEmpty()) {
         EmptyState(
             title = "还没有歌",
-            subtitle = "任何人都可以加歌，加完自动排在队尾",
             modifier = Modifier.fillMaxWidth(),
         )
         return

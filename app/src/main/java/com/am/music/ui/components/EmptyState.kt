@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.am.music.ui.theme.Motion
 
 /**
- * 统一的空状态：一句标题 + 一句说明，左对齐留白，不用插画和卡片，跟整体极简一致。
+ * 统一的空状态：一句标题，左对齐留白，不用插画、卡片和小字说明，跟整体极简一致。
  *
  * 出现时整体从下往上轻轻浮 12dp 并淡入——空状态往往是页面切换后第一眼看到的东西，
  * 硬邦邦地贴在那儿会显得「页面没加载完」，浮一下就像页面自己把话说完了。
@@ -29,7 +29,6 @@ import com.am.music.ui.theme.Motion
 @Composable
 fun EmptyState(
     title: String,
-    subtitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val appear = remember { Animatable(0f) }
@@ -53,15 +52,6 @@ fun EmptyState(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (subtitle != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Start,
-                )
-            }
         }
     }
 }

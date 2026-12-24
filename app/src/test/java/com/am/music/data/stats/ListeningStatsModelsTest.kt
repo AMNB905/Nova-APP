@@ -76,7 +76,7 @@ class ListeningStatsModelsTest {
     }
 
     @Test
-    fun dayStatsAggregateHoursSongsArtistsAndThirtyDayAverage() {
+    fun dayStatsAggregateHoursSongsAndThirtyDayAverage() {
         val today = LocalDate.of(2026, 12, 20)
         val records = listOf(
             record("2026-12-20", 14, "song-a", "晴天", "周杰伦", 600_000, lastAt = 300),
@@ -100,7 +100,7 @@ class ListeningStatsModelsTest {
 
         assertEquals(listOf("晴天", "七里香"), stats.topSongs.map { it.title })
         assertEquals(listOf(900_000L, 300_000L), stats.topSongs.map { it.durationMs })
-        assertEquals(listOf("周杰伦"), stats.topArtists.map { it.title })
+        assertEquals(listOf("周杰伦", "周杰伦"), stats.topSongs.map { it.subtitle })
 
         assertEquals(900_000.0 / 30.0, stats.average30dHourlyMs[14], 0.001)
         assertEquals(300_000.0 / 30.0, stats.average30dHourlyMs[9], 0.001)
@@ -111,7 +111,7 @@ class ListeningStatsModelsTest {
     }
 
     @Test
-    fun weekStatsIncludeWholeWeekAndRankArtistsByTotalDuration() {
+    fun weekStatsIncludeWholeWeekAndRankSongsByTotalDuration() {
         val today = LocalDate.of(2026, 12, 20)
         val records = listOf(
             record("2026-12-14", 8, "song-b", "七里香", "周杰伦", 300_000, lastAt = 200),
@@ -126,8 +126,7 @@ class ListeningStatsModelsTest {
         assertEquals(20, stats.mostActiveHour)
         assertEquals("本周听歌时长", stats.totalLabel)
         assertEquals(listOf("光年之外", "晴天", "七里香"), stats.topSongs.map { it.title })
-        assertEquals(listOf("邓紫棋", "周杰伦"), stats.topArtists.map { it.title })
-        assertEquals(listOf(1_800_000L, 1_200_000L), stats.topArtists.map { it.durationMs })
+        assertEquals(listOf(1_800_000L, 900_000L, 300_000L), stats.topSongs.map { it.durationMs })
     }
 
     @Test
@@ -142,7 +141,6 @@ class ListeningStatsModelsTest {
         assertEquals(0L, stats.totalDurationMs)
         assertNull(stats.mostActiveHour)
         assertTrue(stats.topSongs.isEmpty())
-        assertTrue(stats.topArtists.isEmpty())
         assertTrue(stats.hourlyMs.all { it == 0L })
         assertTrue(stats.average30dHourlyMs.all { it == 0.0 })
     }
@@ -162,7 +160,6 @@ class ListeningStatsModelsTest {
         }
         val stats = calculateListeningStats(records, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20), StatsPeriod.DAY)
         assertEquals(5, stats.topSongs.size)
-        assertEquals(5, stats.topArtists.size)
         assertEquals("歌曲7", stats.topSongs.first().title)
 
         assertEquals(HeroDuration(20, 35, isZero = false, underOneMinute = false), heroDuration(74_100_000L))

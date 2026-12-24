@@ -220,12 +220,6 @@ internal fun RoomView(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "点下面的「加歌」开个头，加的第一首直接开播",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (room.playing) {
@@ -448,11 +442,6 @@ internal fun RoomView(
                     text = "在房间的人（${room.members.size}）",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (isHost) "你是房主，切歌和排序都由你定" else "房主切歌，你只会跟听，想加歌点下面「加歌」",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             // 0.7.76：跟听不再是开关——所有人都跟房主（进度差 10 秒内算同步），

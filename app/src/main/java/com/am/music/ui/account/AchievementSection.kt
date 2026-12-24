@@ -220,11 +220,6 @@ fun AchievementSection(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = if (visible) "好友能在你的主页看到成就与最近在听" else "好友只能看到基础资料",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 Spacer(Modifier.width(10.dp))
                 Switch(

@@ -37,12 +37,6 @@ fun SleepTimerDialog(
         title = { Text("定时关闭") },
         text = {
             Column {
-                Text(
-                    text = "到点渐隐暂停。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15, 30, 45).forEach { minutes ->
                         Chip(

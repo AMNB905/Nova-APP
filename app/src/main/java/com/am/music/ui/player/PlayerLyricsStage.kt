@@ -222,32 +222,7 @@ internal fun PlayerLyricsStage(
             )
         }
 
-        // 手势提示：一块很淡的胶囊，3 秒后自己退场，不是按钮
-        AnimatedVisibility(
-            visible = hintVisible && !aligning,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp),
-            enter = fadeIn(tween(Motion.ENTER)),
-            exit = fadeOut(tween(Motion.SLOW)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                        RoundedCornerShape(Radius.Sheet),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    text = "下滑回封面",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Default,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
-    }
 }
 
 /**

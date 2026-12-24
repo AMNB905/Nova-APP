@@ -264,7 +264,7 @@ fun SettingsScreen(
             )
             ActionRow(
                 title = "播放直链缓存",
-                subtitle = if (cacheCleared) "已清空" else "退出即释放",
+                subtitle = if (cacheCleared) "已清空" else null,
                 action = "清空",
                 onAction = {
                     container.onlineMusicRepository.clearStreamCache()
@@ -283,7 +283,6 @@ fun SettingsScreen(
                 InfoRow("发生在", if (failure.second > 0L) formatClock(failure.second) else "未知时间")
                 ActionRow(
                     title = "清掉这条记录",
-                    subtitle = "不影响已下载文件",
                     action = "清除",
                     onAction = { container.downloadsRepository.clearLastFailure() },
                 )
@@ -299,7 +298,6 @@ fun SettingsScreen(
             )
             ActionRow(
                 title = "检查更新",
-                subtitle = "有新版会提示",
                 action = "检查",
                 onAction = {
                     scope.launch {
@@ -515,7 +513,7 @@ private const val AUTHOR_AVATAR_URL =
 @Composable
 internal fun ActionRow(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     action: String,
     onAction: () -> Unit,
 ) {
@@ -531,11 +529,13 @@ internal fun ActionRow(
                 .padding(start = 24.dp),
         ) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         TextButton(
             onClick = onAction,

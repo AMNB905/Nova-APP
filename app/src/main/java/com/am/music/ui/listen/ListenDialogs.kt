@@ -85,7 +85,7 @@ internal fun InviteFriendsDialog(
         text = {
             when (val list = friends) {
                 null -> Text("读取好友中…")
-                else -> if (list.isEmpty()) Text("还没有好友，先去好友页加一个")
+                else -> if (list.isEmpty()) Text("还没有好友")
                 else LazyColumn {
                     itemsIndexed(list, key = { _, it -> it.id }) { _, friend ->
                         Row(
@@ -294,7 +294,7 @@ internal fun AddSongDialog(
                             value = keyword,
                             onValueChange = { keyword = it },
                             singleLine = true,
-                            label = { Text("搜索歌曲（多个音源一起搜）") },
+                            label = { Text("搜索歌曲") },
                             shape = RoundedCornerShape(Radius.Card),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
@@ -339,14 +339,10 @@ internal fun AddSongDialog(
                     val shown = if (sourceFilter == null) results
                     else results.filter { it.platform?.unified() == sourceFilter }
                     when {
-                        results.isEmpty() && !searching -> Text(
-                            text = "输入歌名搜一下，QQ/网易/波点/汽水/酷狗 会一起搜，勾选后批量加入",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        results.isEmpty() && !searching -> Spacer(Modifier.height(8.dp))
                         results.isEmpty() -> Text("搜索中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         shown.isEmpty() -> Text(
-                            text = "这个音源没有搜到，切回「全部」看看别的源",
+                            text = "没有搜到",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -407,7 +403,7 @@ internal fun AddSongDialog(
                                 if (list.isEmpty()) {
                                     item(key = "empty") {
                                         Text(
-                                            text = "还没有自建歌单，先去「我的」建一个",
+                                            text = "还没有自建歌单",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),

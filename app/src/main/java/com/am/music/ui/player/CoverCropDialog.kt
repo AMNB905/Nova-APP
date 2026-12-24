@@ -75,12 +75,6 @@ internal fun CoverCropDialog(
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "比例与原封面一致（1:1）· 拖动移位、双指缩放",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.6f),
-            )
             Spacer(Modifier.height(20.dp))
 
             BoxWithConstraints(

@@ -229,12 +229,6 @@ fun PlayerScreen(
             title = { Text("歌曲封面", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column {
-                    Text(
-                        text = "换成自己的图片，裁剪比例与原封面一致（1:1），只影响这一首歌。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
                     CoverMenuRow("选择图片") {
                         showCoverMenu = false
                         imageCoverPicker.launch("image/*")
@@ -485,7 +479,7 @@ fun PlayerScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${(p.progress * 100).toInt()}% · ${p.stage}，解完即播",
+                                text = "${(p.progress * 100).toInt()}% · ${p.stage}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

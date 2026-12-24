@@ -419,14 +419,9 @@ internal fun RecentHiddenHint(onShow: () -> Unit, modifier: Modifier = Modifier)
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "「最近播放」已隐藏，听歌记录照常保留",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
         TextButton(onClick = onShow) {
             Text("恢复显示", style = MaterialTheme.typography.labelMedium)
         }

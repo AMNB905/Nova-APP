@@ -182,7 +182,7 @@ internal fun MvLibraryPanel(
             filtered.isEmpty() -> {
                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "还没有下载效果，点任意效果右下角的下载按钮即可下载到本机",
+                        text = "还没有下载效果",
                         style = MaterialTheme.typography.bodySmall,
                         color = MvMuted,
                         textAlign = TextAlign.Center,

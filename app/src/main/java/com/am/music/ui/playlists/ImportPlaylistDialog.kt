@@ -140,19 +140,8 @@ fun ImportPlaylistDialog(
                                 )
                             },
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = if (state.error != null) {
-                                "要歌单链接，不是单曲或专辑"
-                            } else {
-                                "播放走在线，没版权的放不了"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        // 教程入口做成实心按钮：它以前是一行小灰字，用户根本看不见
                         Spacer(Modifier.height(14.dp))
+                        // 教程入口做成实心按钮：比一行小灰字更显眼、更好找
                         OutlinedButton(
                             onClick = { openGuide(context) },
                             modifier = Modifier.fillMaxWidth(),

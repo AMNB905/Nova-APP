@@ -89,7 +89,7 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val playback by container.playbackManager.state.collectAsStateWithLifecycle()
+    val currentSong by container.playbackManager.currentSong.collectAsStateWithLifecycle()
     val session by container.accountManager.session.collectAsStateWithLifecycle()
     val aliases = rememberAliases(container)
 
@@ -278,11 +278,6 @@ fun ChatScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "点这里看主页",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -291,7 +286,7 @@ fun ChatScreen(
         Box(Modifier.weight(1f)) {
             if (messages.isEmpty()) {
                 Text(
-                    text = error ?: "和 ${shownName} 打个招呼吧",
+                    text = error ?: "还没有消息",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -349,7 +344,7 @@ fun ChatScreen(
                 .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp + bottomInset),
             verticalAlignment = Alignment.Bottom,
         ) {
-            val nowSong = playback.currentSong
+            val nowSong = currentSong
             IconButton(
                 onClick = { nowSong?.let { doSend("", it) } },
                 enabled = nowSong != null,

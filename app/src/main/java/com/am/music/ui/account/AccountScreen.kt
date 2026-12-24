@@ -171,12 +171,6 @@ private fun AuthForm(
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (registerMode) "注册后自动登录，歌单与收藏同步到云端。" else "登录后歌单与收藏同步到云端，换设备不丢。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = username,

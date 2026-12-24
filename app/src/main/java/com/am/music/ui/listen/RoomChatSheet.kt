@@ -108,18 +108,12 @@ fun RoomChatSheet(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "房间里的消息所有人都能看到，离开房间不留记录",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(8.dp))
 
             Box(Modifier.weight(1f)) {
                 if (messages.isEmpty()) {
                     Text(
-                        text = "还没有人说话，先聊两句吧",
+                        text = "还没有人说话",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.Center),

@@ -116,7 +116,7 @@ fun DownloadDialog(
                                     (if (best.bitrate > 0) " · ${best.bitrate / 1000}K" else "") +
                                     (if (best.size > 0) " · ${formatBytes(best.size)}" else "")
                                 report != null -> "这个音源一档都拿不到"
-                                else -> "量一下每档真实码率和大小"
+                                else -> "未探测"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -85,19 +85,5 @@ internal fun ClearScreenPlayer(
             )
         }
 
-        // 提示文字淡出，而不是到点就凭空消失
-        AnimatedVisibility(
-            visible = hintVisible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(Motion.ENTER)),
-            exit = fadeOut(tween(Motion.SLOW)),
-        ) {
-            Text(
-                text = "点击任意位置退出",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.padding(bottom = 44.dp),
-            )
         }
-    }
 }

@@ -195,16 +195,7 @@ internal fun PlaylistShelf(
             }
 
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = "左右滑动翻唱片 · 点中间的打开",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-            )
-            Spacer(Modifier.height(contentPadding.calculateBottomPadding() - 8.dp))
+            Spacer(Modifier.height(contentPadding.calculateBottomPadding()))
         }
     }
 }

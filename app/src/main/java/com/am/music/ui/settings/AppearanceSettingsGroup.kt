@@ -130,12 +130,6 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
-        Text(
-            text = "关掉只是把入口收起来，听歌记录照常保留；也可以点歌单页那张海报角上的 ⋮ 直接隐藏。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

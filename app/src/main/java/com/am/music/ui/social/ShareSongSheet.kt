@@ -162,7 +162,7 @@ fun ShareSongSheet(
 
             if (friends.isEmpty()) {
                 Text(
-                    text = "还没有好友，先去好友页加一位吧",
+                    text = "还没有好友",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 12.dp),

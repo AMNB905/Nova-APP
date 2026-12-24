@@ -158,12 +158,7 @@ fun UpdateDialog(
                     label = "updatePhase",
                 ) { current ->
                 when (current) {
-                    Phase.Idle -> Text(
-                        text = "应用内直接下载安装。",
-                        modifier = Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Phase.Idle -> Unit
 
                     is Phase.Downloading -> {
                         Text(
@@ -204,12 +199,7 @@ fun UpdateDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    is Phase.HandedOff -> Text(
-                        text = "装完重开即生效。",
-                        modifier = Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    is Phase.HandedOff -> Unit
 
                     is Phase.Failed -> Text(
                         text = "没更新成：${current.message}",

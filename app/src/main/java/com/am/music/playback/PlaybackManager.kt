@@ -80,6 +80,12 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, _state.value.currentSong?.key)
 
+    /** 只跟着换歌走的当前曲目流：主页封面墙、私聊分享按钮这类不需要播放进度的页面收它。 */
+    val currentSong: StateFlow<Song?> = state
+        .map { it.currentSong }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, _state.value.currentSong)
+
     /** 落盘（「上次听到哪」）单独交给 [PlaybackSnapshotter]：节流、截队列都在那边。 */
     private val snapshotter = PlaybackSnapshotter(context)
 

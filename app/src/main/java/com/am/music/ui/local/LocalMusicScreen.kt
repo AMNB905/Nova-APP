@@ -388,12 +388,6 @@ fun LocalMusicScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "换个词试试",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 } else {
@@ -662,13 +656,7 @@ private fun PermissionPlaceholder(onRequestPermission: () -> Unit, modifier: Mod
         )
         Spacer(Modifier.height(16.dp))
         Text("要音频权限", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "授权后才能扫描本机歌曲",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
         Button(onClick = onRequestPermission) {
             Text("授予权限")
         }
@@ -685,12 +673,6 @@ private fun EmptyPlaceholder(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
     ) {
         Text("未找到本地音乐", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "把歌放进手机，点右上角刷新",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

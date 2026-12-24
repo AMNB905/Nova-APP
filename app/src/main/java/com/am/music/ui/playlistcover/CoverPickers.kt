@@ -236,14 +236,9 @@ private fun MediaGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "现在只能看到你选过的照片和视频",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
                     TextButton(onClick = onReselect) { Text("选择更多") }
                 }
             }
@@ -288,15 +283,6 @@ private fun MediaGrid(
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            // 只列最近 400 条：相册动辄几千张，全列出来既慢也没人翻到底
-            Text(
-                text = "只显示最近的素材",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(6.dp),
-            )
-        }
     }
     }
     }
@@ -332,12 +318,7 @@ fun CoverCropDialog(
                     text = "裁剪封面（1:1）",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "双指缩放，单指拖动",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+                    modifier = Modifier.padding(bottom = 10.dp),
                 )
 
                 CropViewport(

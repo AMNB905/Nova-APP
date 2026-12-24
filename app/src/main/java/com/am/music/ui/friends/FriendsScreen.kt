@@ -349,7 +349,6 @@ fun FriendsScreen(
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         EmptyState(
                             title = "还没有好友",
-                            subtitle = "搜用户名就能加",
                             modifier = Modifier.padding(top = 24.dp),
                         )
                     }

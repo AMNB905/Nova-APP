@@ -158,13 +158,6 @@ internal fun IslandSettingsGroup() {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = appearance.note,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,12 +172,14 @@ internal fun IslandSettingsGroup() {
         }
 
         if (appearance == IslandAppearance.CUSTOM) {
-            Text(
-                text = customName ?: "还没选，挑张图或视频",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-            )
+            customName?.let { name ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                )
+            }
             Row(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -254,12 +249,6 @@ internal fun IslandSettingsGroup() {
             text = "位置与尺寸",
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Text(
-            text = "把黑点对准摄像头。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
         )
 
         IslandSlider(

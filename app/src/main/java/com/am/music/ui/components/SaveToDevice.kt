@@ -56,12 +56,6 @@ fun SaveFolderDialog(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { onConfirm(preview) }),
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "会存到 Music/$preview",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         },
         confirmButton = {

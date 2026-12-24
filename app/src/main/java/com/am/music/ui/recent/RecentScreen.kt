@@ -204,7 +204,6 @@ modifier = Modifier.weight(1f),
             }
             1 -> EmptyState(
                 title = "还没有播放记录",
-                subtitle = "听过的歌会出现在这",
             )
             else -> {
                 // 记录不设上限之后，光按时间倒序会变成一条读不完的长河；
@@ -216,7 +215,6 @@ modifier = Modifier.weight(1f),
                 if (searchActive && !computing && results.isEmpty()) {
                     EmptyState(
                         title = "没找到「$query」",
-                        subtitle = "换个词试试",
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomBarInset())) {

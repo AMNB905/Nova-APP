@@ -115,14 +115,6 @@ fun RecognizeScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "录一段，帮你找这首歌",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp),
-        )
-
         Spacer(Modifier.height(18.dp))
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -184,25 +176,28 @@ fun RecognizeScreen(
                     }
                 },
             )
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = when {
-                    uiState.linkStage != null -> listOfNotNull(
-                        stageText(uiState.linkStage),
-                        uiState.progress,
-                    ).joinToString(" · ")
-                    uiState.phase == RecognizePhase.IDLE -> "点圆开始录音，或粘贴视频链接"
-                    uiState.phase == RecognizePhase.RECORDING ->
-                        "已录 ${uiState.elapsedSeconds} 秒 · 点停止开始识别"
-                    uiState.phase == RecognizePhase.UPLOADING ->
-                        uiState.progress ?: "正在识别录音 · 大约几秒"
-                    else -> ""
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            )
+            val statusText = when {
+                uiState.linkStage != null -> listOfNotNull(
+                    stageText(uiState.linkStage),
+                    uiState.progress,
+                ).joinToString(" · ")
+                uiState.phase == RecognizePhase.IDLE -> ""
+                uiState.phase == RecognizePhase.RECORDING ->
+                    "已录 ${uiState.elapsedSeconds} 秒 · 点停止开始识别"
+                uiState.phase == RecognizePhase.UPLOADING ->
+                    uiState.progress ?: "正在识别录音 · 大约几秒"
+                else -> ""
+            }
+            if (statusText.isNotBlank()) {
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                )
+            }
             Spacer(Modifier.height(20.dp))
             LinkSection(
                 link = uiState.link,
@@ -231,16 +226,6 @@ fun RecognizeScreen(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
             )
         }
-
-        Text(
-            text = "靠近声源，录音用完即删",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-        )
     }
 }
 
@@ -352,7 +337,7 @@ private fun LinkSection(
                     Box {
                         if (range.isEmpty()) {
                             Text(
-                                text = "0:30-2:00，留空为整条",
+                                text = "0:30-2:00",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                             )
@@ -532,16 +517,14 @@ private fun HitListBlock(
             text = if (running) "已经听出 ${hits.size} 首，继续扫描…" else "这条视频里听出 ${hits.size} 首",
             style = MaterialTheme.typography.titleMedium,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = when {
-                running && !progress.isNullOrBlank() -> progress
-                running -> "还在扫…"
-                else -> "点一首直接播"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (running) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = progress?.takeIf { it.isNotBlank() } ?: "还在扫…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (!source.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(

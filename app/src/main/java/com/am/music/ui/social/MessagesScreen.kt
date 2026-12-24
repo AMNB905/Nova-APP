@@ -199,7 +199,6 @@ fun MessagesScreen(
                     item(key = "empty") {
                         EmptyState(
                             title = "还没有私聊",
-                            subtitle = "到好友页选一位好友，或者在播放页把歌分享给他",
                         )
                     }
                 }

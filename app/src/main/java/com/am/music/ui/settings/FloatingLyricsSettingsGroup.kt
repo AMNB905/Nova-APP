@@ -102,12 +102,6 @@ internal fun FloatingLyricsSettingsGroup() {
             )
         }
 
-        Text(
-            text = "锁定后不接收触摸，点击滑动穿透到下面的应用。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-        )
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -124,15 +118,6 @@ internal fun FloatingLyricsSettingsGroup() {
                 }
             }
         }
-        if (locked) {
-            Text(
-                text = "锁定时无法长按关闭，先点「可拖动」。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-            )
-        }
-
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             thickness = 0.5.dp,

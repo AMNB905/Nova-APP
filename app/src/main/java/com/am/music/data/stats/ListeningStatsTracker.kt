@@ -5,18 +5,22 @@ import com.am.music.data.model.Song
 import com.am.music.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 听歌统计采集器：进程级常驻，每秒读一次真实播放状态。
+ * 听歌统计采集器：进程级常驻，只在真正出声播放时按秒采样。
  *
  * 口径与「听歌时长」上报一致——只有播放器确实在播（isPlaying && playWhenReady）才记，
  * 暂停、缓冲、未登录被拦截都不计；按本机真实经过的墙钟累加，seek 和一起听对齐进度
  * 都不会丢账。上一拍还在播时，这一拍先把经过的时间记到上一首（上一首可能刚好切走/暂停），
  * 再更新状态，所以切歌和暂停不会记错歌。
+ *
+ * 暂停/停止时不轮询、不唤醒，直接挂起等播放状态回来；播放中若卡住超过
+ * [MAX_STEP_MS] 说明进程被挂起过，不补记。
  */
 class ListeningStatsTracker(
     private val playbackManager: PlaybackManager,
@@ -31,34 +35,38 @@ class ListeningStatsTracker(
     }
 
     private suspend fun runLoop() {
-        var lastAtElapsed = SystemClock.elapsedRealtime()
-        var lastSong: Song? = null
-        var lastPlaying = false
-
         while (currentCoroutineContext().isActive) {
-            delay(TICK_MS)
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val wall = nowElapsed - lastAtElapsed
-            lastAtElapsed = nowElapsed
-
-            val state = playbackManager.state.value
-            val song = state.currentSong
-            val playing = state.isPlaying && state.playWhenReady && song != null
-
-            val previousSong = lastSong
-            if (lastPlaying && previousSong != null) {
-                // 超过上限说明进程被挂起过，这一拍不是真实连续收听，不补记。
-                if (wall in 1L..MAX_STEP_MS) {
-                    runCatching { repository.record(previousSong, wall, forceFlush = false) }
-                }
-                val sessionEnded = !playing || previousSong.key != song?.key
-                if (sessionEnded) {
-                    runCatching { repository.flush() }
-                }
+            // 没在播就挂起，别再每秒醒一次空转耗电
+            val started = playbackManager.state.first { state ->
+                state.isPlaying && state.playWhenReady && state.currentSong != null
             }
+            var song = started.currentSong ?: continue
+            var lastAtElapsed = SystemClock.elapsedRealtime()
 
-            lastPlaying = playing
-            lastSong = song
+            while (currentCoroutineContext().isActive) {
+                // 等下一个 1 秒采样点，或者更早点被切歌/暂停叫醒
+                val changed = withTimeoutOrNull(TICK_MS) {
+                    playbackManager.state.first { state ->
+                        val nowSong = state.currentSong
+                        val stillPlaying = state.isPlaying && state.playWhenReady && nowSong != null
+                        !stillPlaying || nowSong?.key != song.key
+                    }
+                }
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val wall = nowElapsed - lastAtElapsed
+                lastAtElapsed = nowElapsed
+
+                if (wall in 1L..MAX_STEP_MS) {
+                    runCatching { repository.record(song, wall, forceFlush = false) }
+                }
+
+                if (changed == null) continue
+
+                runCatching { repository.flush() }
+                val nextSong = changed.currentSong
+                if (!changed.isPlaying || !changed.playWhenReady || nextSong == null) break
+                song = nextSong
+            }
         }
     }
 

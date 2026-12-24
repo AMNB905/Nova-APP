@@ -225,11 +225,13 @@ fun ProfileSettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Text(
-                                text = if (uploadingAvatar) "正在上传…" else "相册选一张，自动裁成方形",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (uploadingAvatar) {
+                                Text(
+                                    text = "正在上传…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         Text(
                             text = "更换",
@@ -294,7 +296,6 @@ fun ProfileSettingsScreen(
                 ProfileCard(contentPadding = 4.dp) {
                     PrivacyRow(
                         title = "展示在线状态",
-                        subtitle = "关闭后别人看不到你的在线与最近活跃",
                         checked = showOnline,
                         enabled = !privacyBusy,
                         onChange = { pushPrivacy(online = it) },
@@ -302,7 +303,6 @@ fun ProfileSettingsScreen(
                     ProfileDivider()
                     PrivacyRow(
                         title = "展示正在听",
-                        subtitle = "关闭后主页不再显示你正在听的歌",
                         checked = showNowPlaying,
                         enabled = !privacyBusy,
                         onChange = { pushPrivacy(nowPlaying = it) },
@@ -310,7 +310,6 @@ fun ProfileSettingsScreen(
                     ProfileDivider()
                     PrivacyRow(
                         title = "展示访客记录",
-                        subtitle = "关闭后访问别人主页不留记录，也看不到谁来过你这里",
                         checked = showVisitors,
                         enabled = !privacyBusy,
                         onChange = { pushPrivacy(visitors = it) },
@@ -406,7 +405,6 @@ fun ProfileSettingsScreen(
 @Composable
 private fun PrivacyRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     enabled: Boolean,
     onChange: (Boolean) -> Unit,
@@ -424,12 +422,6 @@ private fun PrivacyRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(Modifier.width(12.dp))

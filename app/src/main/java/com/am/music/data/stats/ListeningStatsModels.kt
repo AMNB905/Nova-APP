@@ -12,12 +12,6 @@ enum class StatsPeriod(val label: String) {
     YEAR("年"),
 }
 
-/** 底部榜单口径。 */
-enum class StatsRanking(val label: String) {
-    SONG("歌曲榜"),
-    ARTIST("歌手榜"),
-}
-
 /** 统计页消费的一条聚合记录（与 Room 实体解耦，便于单测）。 */
 data class ListenStatRecord(
     val dayKey: String,
@@ -41,7 +35,7 @@ data class StatsRankItem(
     val durationMs: Long,
 )
 
-/** 页面一次计算所需的全部统计结果；切日期/周期/榜单都在内存里重算，不需要重新查库。 */
+/** 页面一次计算所需的全部统计结果；切日期/周期都在内存里重算，不需要重新查库。 */
 data class ListeningStats(
     val period: StatsPeriod,
     val anchor: LocalDate,
@@ -54,7 +48,6 @@ data class ListeningStats(
     val average30dHourlyMs: List<Double>,
     val mostActiveHour: Int?,
     val topSongs: List<StatsRankItem>,
-    val topArtists: List<StatsRankItem>,
 ) {
     val isEmpty: Boolean get() = totalDurationMs <= 0L
 }
@@ -173,9 +166,11 @@ private const val MINUTE_MS = 60_000L
 /**
  * 把聚合记录按所选周期算成页面数据。
  *
- * - 总时长 / 小时分布 / 最活跃时段 / 歌曲榜 / 歌手榜都只统计所选周期；
+ * - 总时长 / 小时分布 / 最活跃时段 / 歌曲榜都只统计所选周期；
  * - 近 30 日平均小时分布固定以「今天」为终点，作为环形图内圈参照，不随所选日期变化；
  * - 排序并列时先看最近播放时间再看名称，保证结果稳定。
+ *
+ * 所选周期和近 30 日窗口在同一次遍历里算完，历史记录再多也只扫一遍。
  */
 fun calculateListeningStats(
     records: List<ListenStatRecord>,
@@ -186,17 +181,27 @@ fun calculateListeningStats(
     val range = period.rangeFor(anchor)
     val startKey = range.start.toString()
     val endKey = range.end.toString()
+    val avgStartKey = today.minusDays(AVERAGE_WINDOW_DAYS - 1).toString()
+    val avgEndKey = today.toString()
 
     val hourly = LongArray(24)
+    val avgTotals = DoubleArray(24)
     val songs = HashMap<String, RankAccumulator>()
-    val artists = HashMap<String, RankAccumulator>()
     var totalMs = 0L
 
     for (record in records) {
         if (record.durationMs <= 0L) continue
-        if (record.dayKey < startKey || record.dayKey > endKey) continue
+        val dayKey = record.dayKey
+        val inPeriod = dayKey >= startKey && dayKey <= endKey
+        val inAverageWindow = dayKey >= avgStartKey && dayKey <= avgEndKey
+        if (!inPeriod && !inAverageWindow) continue
+        val hour = record.hour
+        if (inAverageWindow && hour in 0..23) {
+            avgTotals[hour] += record.durationMs.toDouble()
+        }
+        if (!inPeriod) continue
         totalMs += record.durationMs
-        if (record.hour in 0..23) hourly[record.hour] += record.durationMs
+        if (hour in 0..23) hourly[hour] += record.durationMs
 
         val songKey = record.songKey.ifBlank { "${record.title}|${record.artist}" }
         val songTitle = record.title.trim().ifBlank { "未知歌曲" }
@@ -212,29 +217,8 @@ fun calculateListeningStats(
                 lastPlayedAt = record.lastPlayedAt,
             )
         }.add(record.durationMs, record.lastPlayedAt, songTitle, songArtist, songCover)
-
-        val artistKey = songArtist
-        artists.getOrPut(artistKey) {
-            RankAccumulator(
-                key = "artist:$artistKey",
-                title = artistKey,
-                subtitle = null,
-                coverUrl = songCover,
-                durationMs = 0L,
-                lastPlayedAt = record.lastPlayedAt,
-            )
-        }.add(record.durationMs, record.lastPlayedAt, artistKey, null, songCover)
     }
 
-    val avgStartKey = today.minusDays(AVERAGE_WINDOW_DAYS - 1).toString()
-    val avgEndKey = today.toString()
-    val avgTotals = DoubleArray(24)
-    for (record in records) {
-        if (record.durationMs <= 0L) continue
-        if (record.dayKey < avgStartKey || record.dayKey > avgEndKey) continue
-        if (record.hour !in 0..23) continue
-        avgTotals[record.hour] += record.durationMs.toDouble()
-    }
     val averageHourly = avgTotals.map { it / AVERAGE_WINDOW_DAYS.toDouble() }
 
     val mostActive = if (totalMs > 0L) {
@@ -244,10 +228,6 @@ fun calculateListeningStats(
     }
 
     val topSongs = songs.values
-        .sortedWith(compareByDescending<RankAccumulator> { it.durationMs }.thenByDescending { it.lastPlayedAt }.thenBy { it.title })
-        .take(RANK_LIMIT)
-        .map { it.toItem() }
-    val topArtists = artists.values
         .sortedWith(compareByDescending<RankAccumulator> { it.durationMs }.thenByDescending { it.lastPlayedAt }.thenBy { it.title })
         .take(RANK_LIMIT)
         .map { it.toItem() }
@@ -263,7 +243,6 @@ fun calculateListeningStats(
         average30dHourlyMs = averageHourly,
         mostActiveHour = mostActive,
         topSongs = topSongs,
-        topArtists = topArtists,
     )
 }
 
