@@ -35,16 +35,27 @@ internal class LyricMvPackManager(context: Context) {
         val fromCache: Boolean,
     )
 
-    fun loadManifest(): ManifestLoad? {
+    fun loadManifest(forceRefresh: Boolean = false): ManifestLoad? {
+        val cached = prefs.getString(KEY_MANIFEST, null)
+        val cachedAt = prefs.getLong(KEY_MANIFEST_AT, 0L)
+        if (!forceRefresh && cached != null) {
+            val fresh = cachedAt > 0L && System.currentTimeMillis() - cachedAt < MANIFEST_TTL_MS
+            if (fresh) {
+                parseMvManifest(cached)?.let { return ManifestLoad(it, cached, fromCache = false) }
+            }
+        }
         val fetched = runCatching { fetchManifestRaw() }.getOrNull()
         if (fetched != null) {
             val manifest = parseMvManifest(fetched)
             if (manifest != null) {
-                prefs.edit().putString(KEY_MANIFEST, fetched).apply()
+                prefs.edit()
+                    .putString(KEY_MANIFEST, fetched)
+                    .putLong(KEY_MANIFEST_AT, System.currentTimeMillis())
+                    .apply()
                 return ManifestLoad(manifest, fetched, fromCache = false)
             }
         }
-        val cached = prefs.getString(KEY_MANIFEST, null) ?: return null
+        if (cached == null) return null
         val manifest = parseMvManifest(cached) ?: return null
         return ManifestLoad(manifest, cached, fromCache = true)
     }
@@ -136,6 +147,7 @@ internal class LyricMvPackManager(context: Context) {
     fun clearAll() {
         synchronized(lock) {
             rootDir.deleteRecursively()
+            previewDir.deleteRecursively()
             prefs.edit().remove(KEY_INSTALLED).commit()
         }
     }
@@ -435,8 +447,11 @@ internal class LyricMvPackManager(context: Context) {
 
     companion object {
         private const val KEY_MANIFEST = "manifest_json"
+        private const val KEY_MANIFEST_AT = "manifest_fetched_at"
         private const val KEY_REVISION = "revision"
         private const val KEY_INSTALLED = "installed_json"
+        /** 清单缓存 24 小时：期间进入歌词 MV 直接用本地清单与已下载分包，不再每次联网检查。 */
+        private const val MANIFEST_TTL_MS = 24L * 60L * 60L * 1000L
         private const val MAX_PACK_BYTES = 40L * 1024 * 1024
         private const val MAX_FALLBACK_BYTES = 24 * 1024 * 1024
         private const val MAX_PREVIEW_BYTES = 4 * 1024 * 1024
@@ -449,5 +464,33 @@ internal class LyricMvPackManager(context: Context) {
         private const val READ_TIMEOUT_SHORT_MS = 10_000
         private const val WEB_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Nova/0.8.50"
+
+        /** 歌词 MV 资源占用：运行时 / 效果分包 + 封面 + 预览图。 */
+        fun resourceBytes(context: Context): Long {
+            val app = context.applicationContext
+            return listOf("lyric-mv-web", "lyric-mv", "lyric-mv-previews")
+                .sumOf { dirSize(File(app.filesDir, it)) }
+        }
+
+        /** 设置页「资源缓存 → 清理」：删掉已下载的运行时、效果分包、封面和预览图，保留清单。 */
+        fun clearResourceCache(context: Context) {
+            val app = context.applicationContext
+            for (name in listOf("lyric-mv-web", "lyric-mv", "lyric-mv-previews")) {
+                runCatching { File(app.filesDir, name).deleteRecursively() }
+            }
+            app.getSharedPreferences(MV_WEB_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_INSTALLED)
+                .commit()
+        }
+
+        private fun dirSize(dir: File): Long {
+            if (!dir.exists()) return 0L
+            var total = 0L
+            dir.walkTopDown().forEach { file ->
+                if (file.isFile) total += file.length()
+            }
+            return total
+        }
     }
 }

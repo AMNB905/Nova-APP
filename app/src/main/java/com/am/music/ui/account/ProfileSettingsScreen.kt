@@ -193,7 +193,10 @@ fun ProfileSettingsScreen(
                         }
                     }
                 }
-                    .onSuccess { message = "主页封面已更新" }
+                    .onSuccess { updated ->
+                        container.bannerMediaCache.keepOnly(updated.banner)
+                        message = "主页封面已更新"
+                    }
                     .onFailure { message = (it as? AccountException)?.message ?: "封面上传失败，稍后重试" }
             } finally {
                 if (bannerGen == gen) {
@@ -373,7 +376,10 @@ fun ProfileSettingsScreen(
                                         container.accountManager.patchProfile(banner = "")
                                         scope.launch {
                                             container.accountManager.updateProfile(ProfileFields(banner = ""))
-                                                .onSuccess { message = "主页封面已移除" }
+                                                .onSuccess {
+                                                    container.bannerMediaCache.clear()
+                                                    message = "主页封面已移除"
+                                                }
                                                 .onFailure {
                                                     container.accountManager.reloadProfile()
                                                     message = (it as? AccountException)?.message ?: "移除失败，稍后重试"

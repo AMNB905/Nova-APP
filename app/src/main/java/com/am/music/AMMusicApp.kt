@@ -8,6 +8,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import com.am.music.data.announce.AnnouncementRepository
 import com.am.music.data.cache.AppCacheRepository
+import com.am.music.data.cache.BannerMediaCache
 import com.am.music.data.cache.FeedCache
 import com.am.music.data.cover.CoverCache
 import com.am.music.data.db.AppDatabase
@@ -103,6 +104,9 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 封面落盘（filesDir，不随系统清缓存消失）：在线看一次，离线照样有图。 */
     val coverCache = CoverCache(context)
 
+    /** 主页封面视频缓存：第一次打开边下边存，之后直接读本地，避免每次进入主页都重下。 */
+    val bannerMediaCache = BannerMediaCache(context)
+
     init {
         // 省流模式：CoverCache 的联网下载由设置项统一闸住（Coil 侧另有全局拦截器）
         coverCache.dataSaverEnabled = { settingsRepository.dataSaver.value }
@@ -183,7 +187,14 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         context = context,
         onExpire = { playbackManager.pauseForSleepTimer() },
     )
-    val cacheRepository = AppCacheRepository(lyricsRepository, imageLoader, feedCache, coverCache)
+    val cacheRepository = AppCacheRepository(
+        context = context.applicationContext,
+        lyricsRepository = lyricsRepository,
+        imageLoader = imageLoader,
+        feedCache = feedCache,
+        coverCache = coverCache,
+        bannerMediaCache = bannerMediaCache,
+    )
 
     init {
         // 播放中断时的自救通道：缓存残片 / 直链过期 / 断网，统一重新签一条直链续播
@@ -224,6 +235,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
             friendsCache.clear()
             profileSnapshot.clear()
             historySnapshot.clear()
+            bannerMediaCache.clear()
         }
 
         // 秒开预热：好友快照读到内存（不占首帧），缺的头像在后台补进 filesDir，

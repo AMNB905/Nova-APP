@@ -98,7 +98,7 @@ fun SettingsScreen(
     }
     var cacheCleared by remember { mutableStateOf(false) }
     var calibCleared by remember { mutableStateOf(false) }
-    var cacheSnapshot by remember { mutableStateOf(CacheSnapshot(0L, 0L, 0L)) }
+    var cacheSnapshot by remember { mutableStateOf(CacheSnapshot(0L, 0L, 0L, 0L)) }
     // 占用还在统计 / 正在清理哪一项：给行内一句状态，别让按钮点了没反应
     var snapshotReady by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf<String?>(null) }
@@ -203,6 +203,24 @@ fun SettingsScreen(
                 onAction = onOpenLyricsCache,
             )
             ActionRow(
+                title = "资源缓存",
+                subtitle = when {
+                    clearing == "资源缓存" -> "正在清理…"
+                    !snapshotReady -> "正在统计占用…"
+                    cacheSnapshot.resourceBytes <= 0L -> "暂无"
+                    else -> formatBytes(cacheSnapshot.resourceBytes)
+                },
+                action = "清理",
+                onAction = {
+                    scope.launch {
+                        clearing = "资源缓存"
+                        container.cacheRepository.clearResources()
+                        cacheSnapshot = container.cacheRepository.snapshot()
+                        clearing = null
+                    }
+                },
+            )
+            ActionRow(
                 title = "已下载",
                 subtitle = when {
                     clearing == "已下载" -> "正在清理…"
@@ -253,7 +271,7 @@ fun SettingsScreen(
                 onAction = {
                     pendingClear = ConfirmClear(
                         title = "一键清理缓存？",
-                        message = "会清掉音频、封面、歌词和榜单快照（共 ${formatBytes(cacheSnapshot.totalBytes)}），已下载的歌曲不受影响。",
+                        message = "会清掉音频、封面、歌词、资源缓存和榜单快照（共 ${formatBytes(cacheSnapshot.totalBytes)}），已下载的歌曲不受影响。",
                     ) {
                         clearing = "一键清理"
                         container.cacheRepository.clearAll()

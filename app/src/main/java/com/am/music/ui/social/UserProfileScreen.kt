@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -676,16 +677,18 @@ private fun ProfileHeader(
     avatar: Any?,
     onBack: () -> Unit,
 ) {
-    val bannerHeight = 186.dp
     val avatarSize = 76.dp
     val overlap = 36.dp
     val hasBanner = (profile?.banner ?: "").isNotBlank()
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(bannerHeight + avatarSize - overlap),
-    ) {
+    // 封面区域按 16:9 锁定高度：图片/视频都按同一比例裁切，页面不会因视频尺寸变形。
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bannerHeight = maxWidth * 9f / 16f
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(bannerHeight + avatarSize - overlap),
+        ) {
         // 封面：支持图片或横屏视频（静音循环）；没图用主题色渐隐，都收在同一高度里
         if (hasBanner) {
             BannerBackdrop(
@@ -781,6 +784,7 @@ private fun ProfileHeader(
                 )
             }
         }
+    }
     }
 }
 
