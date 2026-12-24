@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 首页型数据：热词、推荐歌单、榜单、刷歌推荐流（全音源）、每日推荐。
+ * 首页型数据：热词、推荐歌单、榜单、汽水推荐流、每日推荐。
  *
  * 这些接口都有「磁盘快照 + 每进程只拉一次」的口径，统一走 [MusicFeedSnapshots]；
  * 推荐流是连续换新的数据，不走快照。
@@ -239,68 +239,41 @@ internal class MusicDiscoveryClient(
     }.getOrDefault(emptyList()).distinctBy { it.key }
 
     /**
-     * 刷歌推荐流：`<source>/api/feed?played=id1,id2&session=N&n=6`，服务端按音源分别对接
-     * 各家的无限推荐流（网易云私人FM / QQ 无限推荐流 / 酷狗发现+风格推荐 / 波点 recommendList），
-     * 汽水沿用原来的 `qs/api/feed`。
+     * 汽水推荐流：`qs/api/feed?played=id1,id2&session=N&n=30`，服务端签名直调
+     * 汽水 `luna/pc/feed/song-tab`。
      *
-     * 统一返回 `{data:{tracks:[...], next_session:N}}`，所以五个音源共用这一段解析；
-     * 酷狗曲目是后端 Song 结构（title/remoteId/platformData），走 [MusicParsing.kugouSong]
-     * 还原成统一的 [Song]（含编码后的酷狗曲目 id）。服务端已经在可播性上做了过滤
-     * （QQ 只留 legacy vkey 拿得到地址的免费曲、酷狗只留 trackercdn 通过的、网易云/波点过滤失效曲）。
-     *
-     * 必须用服务端返回的 `next_session`，不能自己 +1（QQ/汽水按页推进，自己 +1 会漏页或重叠）；
-     * 去重靠 `played` 参数，所以播放过的 id 要带回去。
+     * 上游一次只给 6 首，服务端会拿 session、session+1… 并行取几批拼成一页（默认 30 首），
+     * 并在 `data.next_session` 告诉我们下一轮从哪开始——所以这里**必须**用返回的
+     * nextSession，不能自己 +1，否则下一次请求会和这一页大面积重叠。
      *
      * 推荐流是**连续换新**的数据（每次都不一样），不能走 feedCache 快照口径。
      *
      * 返回 null = 请求失败（断网/接口异常），调用方据此自动重试；
-     * 返回空 songs = 请求成功但服务端确认这轮没有可播的新歌，调用方据此换下一轮。
+     * 返回空 songs = 请求成功但服务端确认没有更多，调用方据此停止续载。
      */
-    suspend fun feedSongs(
-        platform: OnlinePlatform,
-        playedIds: List<String>,
-        session: Int,
-    ): FeedPage? = withContext(Dispatchers.IO) {
-        val params = buildMap {
-            if (playedIds.isNotEmpty()) put("played", playedIds.joinToString(","))
-            put("session", session.toString())
-            put("n", FEED_PAGE_SIZE.toString())
-        }
-        val body = if (platform.isKugou) {
-            kugou.withFallback { edition ->
-                http.request(kugouFeedPath(edition), params)
+    suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
+        withContext(Dispatchers.IO) {
+            val params = buildMap {
+                if (playedIds.isNotEmpty()) put("played", playedIds.joinToString(","))
+                put("session", session.toString())
+                put("n", FEED_PAGE_SIZE.toString())
             }
-        } else {
-            http.request(feedPath(platform), params)
-        } ?: return@withContext null
-        runCatching {
-            val root = JSONObject(body)
-            val data = root.optJSONObject("data")
-                // 服务端明确说「没有更多」时 data 可能是空的，这时算成功但空页
-                ?: return@runCatching FeedPage(emptyList(), session + 1)
-            val array = data.optJSONArray("tracks") ?: JSONArray()
-            val songs = (0 until array.length()).mapNotNull { index ->
-                val obj = array.optJSONObject(index) ?: return@mapNotNull null
-                if (platform.isKugou) {
-                    MusicParsing.kugouSong(obj, platform)
-                } else {
-                    parseSong(obj, platform)
+            val body = http.request(apiPath("p31"), params) ?: return@withContext null
+            runCatching {
+                val root = JSONObject(body)
+                val data = root.optJSONObject("data")
+                if (data == null) {
+                    // 服务端明确说「没有更多」时 data 可能是空的，这时算成功但空页
+                    return@runCatching QishuiFeedPage(emptyList(), session + 1)
                 }
-            }.distinctBy { it.key }
-            val next = data.optInt("next_session", session + 1)
-            FeedPage(songs, if (next > session) next else session + 1)
-        }.getOrNull()
-    }
-
-    /** 刷歌推荐流路径：网易云/QQ/波点走各自的 /api/feed（路径表 p83/p84/p87），汽水沿用 p31。 */
-    private fun feedPath(platform: OnlinePlatform): String = when (platform) {
-        OnlinePlatform.NETEASE -> apiPath("p83")
-        OnlinePlatform.QQ -> apiPath("p84")
-        OnlinePlatform.BODIAN -> apiPath("p87")
-        OnlinePlatform.QISHUI -> apiPath("p31")
-        // 酷狗在上层按版本选路（kugouFeedPath），这里只会拿到非酷狗音源
-        OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> apiPath("p85")
-    }
+                val array = data.optJSONArray("tracks") ?: JSONArray()
+                val songs = (0 until array.length()).mapNotNull { index ->
+                    parseSong(array.optJSONObject(index), OnlinePlatform.QISHUI)
+                }
+                val next = data.optInt("next_session", session + 1)
+                QishuiFeedPage(songs, if (next > session) next else session + 1)
+            }.getOrNull()
+        }
 
     /**
      * 每日推荐：网易云 `sy/netease_daily_songs.php`，QQ `qq/api/daily`（每日30首官方歌单）。
@@ -409,7 +382,7 @@ internal class MusicDiscoveryClient(
     private fun parseQqDaily(body: String): List<Song> = MusicParsing.qqDaily(body)
 
     private companion object {
-        /** 刷歌推荐流一页要多少首：每轮只取一小批，靠 RecommendFeedController 预加载接力续上。 */
+        /** 汽水推荐流一页要多少首：上游一次只给 6，服务端并行拼到这么多。 */
         const val FEED_PAGE_SIZE = 6
 
         /** 酷狗榜单目录快照键（/kugou/api/rank/list）。 */

@@ -26,8 +26,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
-/** 刷歌推荐流的一页：曲目 + 下一轮该用的 session（各音源都由后端统一成这个结构）。 */
-data class FeedPage(val songs: List<Song>, val nextSession: Int)
+/** 汽水推荐流的一页：曲目 + 下一轮该用的 session（服务端内部会并行取多批拼成一页）。 */
+data class QishuiFeedPage(val songs: List<Song>, val nextSession: Int)
 
 interface OnlineMusicRepository {
     /**
@@ -47,11 +47,11 @@ interface OnlineMusicRepository {
     suspend fun search(keyword: String, platform: OnlinePlatform): List<Song>
 
     /**
-     * 刷歌推荐流：按音源取一页（默认 6 首），把已喂过的 track id 用 played 传回去避免重复。
-     * 连续换新型数据，不走快照缓存。
-     * null = 请求失败（调用方重试）；空列表 = 服务端这轮没有可播的新歌。
+     * 汽水推荐流：把已拿到的 track id 传回去重换新，一页 30 首（服务端并行拼多批）。
+     * 连续换新型数据，不走快照缓存；只有汽水音源实现，其它平台返回 null。
+     * null = 请求失败（调用方重试）；空列表 = 服务端确认没有更多。
      */
-    suspend fun feedSongs(platform: OnlinePlatform, playedIds: List<String>, session: Int): FeedPage?
+    suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage?
 
     /**
      * 发现页一次取齐：热词 + 推荐歌单 + 每日推荐 + 连通性，四路并行。
@@ -273,8 +273,8 @@ class RemoteOnlineMusicRepository(
         page: Int,
         limit: Int,
     ): SingerAlbumPage = singerApi.albums(platform, id, page, limit)
-    override suspend fun feedSongs(platform: OnlinePlatform, playedIds: List<String>, session: Int): FeedPage? =
-        api.feedSongs(platform, playedIds, session)
+    override suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
+        api.feedSongs(playedIds, session)
 
     override suspend fun discover(
         platform: OnlinePlatform,

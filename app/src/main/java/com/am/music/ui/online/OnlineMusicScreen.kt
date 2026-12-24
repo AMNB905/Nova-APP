@@ -152,11 +152,12 @@ fun OnlineMusicScreen(
                 }
 
                 item(key = "recognize-entry") { RecognizeEntry(onClick = onRecognize) }
-                // 刷歌推荐：每个音源都有各自的推荐流（网易云私人FM / QQ 无限推荐 / 酷狗发现与风格 / 波点 / 汽水）。
-                // 点入口按当前音源拉第一批起播，进播放页听；续载由进程级控制器在队尾前补齐。
-                item(key = "recommend-feed-entry") {
-                    Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                        RecommendFeedEntry(onClick = { viewModel.startRecommendFeed(onOpenPlayer) })
+                // 汽水推荐：只有汽水音源有这块。点入口直接拉推荐流起播，进播放页听。
+                if (uiState.platform == OnlinePlatform.QISHUI) {
+                    item(key = "qishui-feed-entry") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            QishuiFeedEntry(onClick = { viewModel.startQishuiFeed(onOpenPlayer) })
+                        }
                     }
                 }
 
