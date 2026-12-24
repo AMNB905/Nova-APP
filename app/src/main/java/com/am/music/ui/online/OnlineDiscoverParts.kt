@@ -149,13 +149,13 @@ internal fun RecognizeEntry(onClick: () -> Unit) {
 }
 
 /**
- * 汽水推荐入口：只在汽水音源下出现。点一下直接拉推荐流起播，进播放页听。
+ * 刷歌推荐入口：每个音源页签都出现。点一下按当前音源拉推荐流起播，进播放页听。
  *
  * 形态与「听歌识曲」行保持同一套版式（图标 + 两行文案 + 箭头），图标用
  * 声波律动的 [Icons.Default.GraphicEq]，一眼和识曲区分开。
  */
 @Composable
-internal fun QishuiFeedEntry(onClick: () -> Unit) {
+internal fun RecommendFeedEntry(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -173,7 +173,7 @@ internal fun QishuiFeedEntry(onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = "汽水推荐",
+                text = "刷歌推荐",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )

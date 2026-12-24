@@ -73,8 +73,8 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     )
     val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
 
-    // ── 汽水推荐流：点入口直接起播进播放页 ──
-    // 续载逻辑在 container.qishuiFeedController（进程级常驻）：
+    // ── 刷歌推荐流（全音源）：点入口按当前页签音源直接起播进播放页 ──
+    // 续载逻辑在 container.recommendFeedController（进程级常驻）：
     // ViewModel 随导航出栈销毁也不丢续载，修复「切 tab / 返回后播完 6 首不再加载」。
 
     init {
@@ -82,11 +82,12 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 汽水推荐入口：拉第一批推荐歌 → 整条入队起播 → 回调打开播放页。
-     * 不再有独立的推荐流页面；续载由进程级 [container.qishuiFeedController] 在队尾前补齐。
+     * 刷歌推荐入口：按当前页签的音源拉第一批推荐歌 → 整条入队起播 → 回调打开播放页。
+     * 不再有独立的推荐流页面；续载由进程级 [container.recommendFeedController] 在队尾前补齐。
      */
-    fun startQishuiFeed(onReady: () -> Unit) {
-        container.qishuiFeedController.start(
+    fun startRecommendFeed(onReady: () -> Unit) {
+        container.recommendFeedController.start(
+            source = _uiState.value.platform,
             onError = { msg -> _uiState.update { it.copy(message = msg) } },
             onReady = onReady,
         )

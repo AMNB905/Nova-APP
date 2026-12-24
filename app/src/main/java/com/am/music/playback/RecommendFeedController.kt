@@ -2,9 +2,10 @@ package com.am.music.playback
 
 import android.content.Context
 import android.util.Log
+import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.data.online.FeedPage
 import com.am.music.data.online.OnlineMusicRepository
-import com.am.music.data.online.QishuiFeedPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -14,10 +15,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 汽水推荐流的进程级续载控制器。
+ * 刷歌推荐流的进程级续载控制器（全音源）。
  *
- * 之前续载逻辑放在 OnlineMusicViewModel 里：ViewModel 随导航出栈被销毁后 feedActive 一并丢失，
- * 表现为「切完 6 首就不再加载新歌」。挪到 AppContainer 常驻后与页面生命周期解耦——
+ * 0.8.54 起从「只有汽水」扩成五个音源通用：入口出现在每个音源页签下，点一下按当前页签的
+ * 音源取第一批（每批 6 首）整条入队起播；续载时继续向同一音源要下一批（网易云私人FM /
+ * QQ 无限推荐流 / 酷狗发现+风格推荐 / 波点 recommendList / 汽水 luna feed），并把这一轮
+ * 已喂过的歌曲 id 用 played 带回，避免重复。整条链路仍走进程级常驻，与页面生命周期解耦——
  * 用户切 tab、进播放页、杀掉界面，只要进程活着就续载。
  *
  * 触发口径：
@@ -31,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    控制器却回到了「未激活」，恢复出来的 6 首推荐永远等不到续载——用户看到的就是
  *    「每次都只有 6 首」。现在 fed/session/active 持久化，冷启动直接接上；
  *    用户之后去播别的歌，上下文检查会自动停掉并清盘，不会污染正常播放。
+ *    多音源后把音源（platform）也一并落盘，冷启动续载继续找原来的那家要歌。
  * 2. **检查永不失联**。collect 和 tick 两个循环以前对异常零防护，check 里任何一次抛错
  *    都会把循环整个打死且不再复活（tick 每 8 秒的兜底也随之消失）。现在每次检查都兜异常。
  * 3. **并发闸改原子**。`inFlight` 布尔在「状态流检查」和「周期 tick」两条路上竞争，
@@ -44,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - 「队列见底自动接播」只在本进程真的播过时才触发——恢复出来的队列没播过就绝不自己出声；
  * - 见底却续载失败时给一句提示，不再无声无息。
  */
-class QishuiFeedController(
+class RecommendFeedController(
     private val playbackManager: PlaybackManager,
     private val repository: OnlineMusicRepository,
     private val scope: CoroutineScope,
@@ -54,7 +58,11 @@ class QishuiFeedController(
 
     private var active = false
 
-    /** 已喂进队列的推荐流歌曲 key（"qishui:<id>"）。collect/tick/主线程多方读写，用 COW 列表。 */
+    /** 当前推荐流所属音源（持久化，冷启动续载继续找同一家要歌）。 */
+    @Volatile
+    private var platform: OnlinePlatform = OnlinePlatform.QISHUI
+
+    /** 已喂进队列的推荐流歌曲 key（"<platform>:<id>"）。collect/tick/主线程多方读写，用 COW 列表。 */
     private val fed = CopyOnWriteArrayList<String>()
 
     /** 同一时刻只允许一次拉批：start / check 两条路都走 CAS。 */
@@ -89,20 +97,21 @@ class QishuiFeedController(
     }
 
     /**
-     * 汽水推荐入口：拉第一批 → 整条入队起播 → 回调打开播放页。
+     * 刷歌推荐入口：按当前页签音源拉第一批 → 整条入队起播 → 回调打开播放页。
      *
      * 取数留在 IO；但 [playbackManager.playContext]（里面有 MediaController 调用）和
      * [onReady]（页面导航）必须回主线程——0.7.28 把这段整个搬进 IO 协程后，
      * 跨线程调导航会让导航栈进入未定义状态，表现就是「点完推荐流整个 App 点不动」。
      */
-    fun start(onError: (String) -> Unit, onReady: () -> Unit) {
+    fun start(source: OnlinePlatform, onError: (String) -> Unit, onReady: () -> Unit) {
         if (!inFlight.compareAndSet(false, true)) return
+        platform = source
         scope.launch {
             try {
                 session = 1
                 emptyRounds = 0
                 cooldownUntil = 0L
-                val page = fetch(emptyList(), session)
+                val page = fetch(platform, emptyList(), session)
                 val songs = page?.songs
                 // 每次只取一小批（6 首），靠预加载接力；session 用它给的下一轮值
                 page?.let { session = it.nextSession }
@@ -114,7 +123,7 @@ class QishuiFeedController(
                 fed.clear()
                 fed.addAll(songs.map { it.key })
                 persist()
-                Log.d(TAG, "start: batch=${songs.size} nextSession=$session")
+                Log.d(TAG, "start: platform=${platform.key} batch=${songs.size} nextSession=$session")
                 withContext(Dispatchers.Main) {
                     playbackManager.playContext(songs, 0)
                     onReady()
@@ -158,7 +167,7 @@ class QishuiFeedController(
                 // 最多 [MAX_ROUNDS] 轮，轮与轮之间稍作退避，别无限打接口
                 while (round < MAX_ROUNDS) {
                     round += 1
-                    val page = fetch(playedIds, session)
+                    val page = fetch(platform, playedIds, session)
                     if (page == null) {
                         Log.d(TAG, "round $round: request failed, retry")
                         delay(RETRY_DELAY_MS)
@@ -228,6 +237,7 @@ class QishuiFeedController(
             .putBoolean(KEY_ACTIVE, active)
             .putInt(KEY_SESSION, session)
             .putString(KEY_FED, fed.joinToString(","))
+            .putString(KEY_PLATFORM, platform.key)
             .putLong(KEY_SAVED_AT, System.currentTimeMillis())
             .apply()
     }
@@ -241,6 +251,8 @@ class QishuiFeedController(
         }
         active = prefs.getBoolean(KEY_ACTIVE, false)
         session = prefs.getInt(KEY_SESSION, 1)
+        // 老版本没有 platform 字段：当年只有汽水推荐流，缺省就是汽水
+        platform = OnlinePlatform.fromKey(prefs.getString(KEY_PLATFORM, null)) ?: OnlinePlatform.QISHUI
         fed.clear()
         fed.addAll(
             (prefs.getString(KEY_FED, "") ?: "")
@@ -249,15 +261,15 @@ class QishuiFeedController(
                 .filter { it.contains(':') }
         )
         if (active && fed.isEmpty()) active = false
-        if (active) Log.d(TAG, "restored feed context: session=$session fed=${fed.size}")
+        if (active) Log.d(TAG, "restored feed context: platform=${platform.key} session=$session fed=${fed.size}")
     }
 
-    private suspend fun fetch(played: List<String>, session: Int): QishuiFeedPage? {
-        var result: QishuiFeedPage? = null
+    private suspend fun fetch(source: OnlinePlatform, played: List<String>, session: Int): FeedPage? {
+        var result: FeedPage? = null
         // 注意必须用 for+break：repeat 里的 return@repeat 是「继续下一轮」，
         // 之前写法在成功后还会再打两次同参请求，被限流返回 null 时会把好结果覆盖掉
         for (attempt in 0 until INITIAL_ATTEMPTS) {
-            result = runCatching { repository.feedSongs(played, session) }.getOrNull()
+            result = runCatching { repository.feedSongs(source, played, session) }.getOrNull()
             if (result != null) break
             if (attempt < INITIAL_ATTEMPTS - 1) delay(RETRY_DELAY_MS * (attempt + 1))
         }
@@ -290,6 +302,7 @@ class QishuiFeedController(
         const val KEY_ACTIVE = "active"
         const val KEY_SESSION = "session"
         const val KEY_FED = "fed"
+        const val KEY_PLATFORM = "platform"
         const val KEY_SAVED_AT = "savedAt"
 
         const val TAG = "NovaFeed"

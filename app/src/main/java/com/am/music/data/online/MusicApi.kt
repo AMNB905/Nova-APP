@@ -120,10 +120,10 @@ class MusicApi(
         discovery.kugouRankBoardsSnapshot()
 
     /**
-     * 汽水推荐流。返回 null = 请求失败；返回空 songs = 服务端确认没有更多。
+     * 刷歌推荐流（全音源）。返回 null = 请求失败；返回空 songs = 服务端这轮没有新歌。
      */
-    suspend fun feedSongs(playedIds: List<String>, session: Int): QishuiFeedPage? =
-        discovery.feedSongs(playedIds, session)
+    suspend fun feedSongs(platform: OnlinePlatform, playedIds: List<String>, session: Int): FeedPage? =
+        discovery.feedSongs(platform, playedIds, session)
 
     /**
      * 每日推荐：网易云 `sy/netease_daily_songs.php`，QQ `qq/api/daily`（每日30首官方歌单）。
