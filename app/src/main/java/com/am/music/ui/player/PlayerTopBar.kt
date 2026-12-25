@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -65,9 +67,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,11 +111,36 @@ internal fun PlayerTopBar(
     onShareToFriend: () -> Unit,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 歌词页里在顶栏下滑 → 回封面（歌词页改由 Glow 舞台接管触摸后，回封面的手势收在顶栏这条空白上）。 */
+    onSwipeDownToCover: (() -> Unit)? = null,
+    /** 歌词页才出现的菜单项：进逐句对齐（舞台里的歌词不支持长按）。 */
+    showAlignLyricsItem: Boolean = false,
+    onStartLyricAlign: (() -> Unit)? = null,
 ) {
+    val density = LocalDensity.current
+    val swipeModifier = if (onSwipeDownToCover != null) {
+        val thresholdPx = with(density) { 36.dp.toPx() }
+        Modifier.pointerInput(onSwipeDownToCover) {
+            var total = 0f
+            detectVerticalDragGestures(
+                onDragStart = { total = 0f },
+                onDragCancel = { total = 0f },
+                onDragEnd = { if (total > thresholdPx) onSwipeDownToCover() },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    total += dragAmount
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 4.dp)
+            .then(swipeModifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MotionIconButton(onClick = onBack) {
@@ -185,6 +214,16 @@ internal fun PlayerTopBar(
                             onOpenLyricMv()
                         },
                     )
+                    if (showAlignLyricsItem && onStartLyricAlign != null) {
+                        DropdownMenuItem(
+                            text = { Text("对齐歌词") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                onMenuExpandedChange(false)
+                                onStartLyricAlign()
+                            },
+                        )
+                    }
                     // 队列在下方播放条右侧已经有一个图标入口了，菜单里再放一遍是重复的
                     DropdownMenuItem(
                         text = { Text(if (soundEffectOn) "音效 · 已开" else "音效") },

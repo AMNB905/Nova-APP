@@ -1,0 +1,66 @@
+diff --git a/src/core/clock.ts b/src/core/clock.ts
+index 6040b19..5013eb0 100644
+--- a/src/core/clock.ts
++++ b/src/core/clock.ts
+@@ -22,6 +22,8 @@ export class PlaybackClock {
+   private duration = 30;
+   private playing = false;
+   private timeOffsetSec = 0;
++  // Nova: 播放倍速（外部时钟按这个倍率推进；GlowMusic 原版始终 1.0）
++  private playbackRate = 1.0;
+   private volume = 0.85;
+   private muted = false;
+ 
+@@ -70,6 +72,11 @@ export class PlaybackClock {
+     this.timeOffsetSec = Number.isFinite(offsetSec) ? offsetSec : 0;
+   }
+ 
++  /** Nova: 外部时钟的播放倍速（0.25x–4x），与播放器的 speed 对齐。 */
++  public setPlaybackRate(rate: number): void {
++    this.playbackRate = Number.isFinite(rate) && rate > 0 ? Math.max(0.25, Math.min(4, rate)) : 1.0;
++  }
++
+   private applySynthGain(): void {
+     if (this.masterGain && this.audioCtx) {
+       const now = this.audioCtx.currentTime;
+@@ -591,7 +598,7 @@ export class PlaybackClock {
+       let rate = 1.0;
+       if (this.hasExternalTarget) {
+         const targetNow =
+-          this.externalTargetAnchorSec + (nowPerfMs - this.externalTargetAnchorPerfMs) * 0.001;
++          this.externalTargetAnchorSec + (nowPerfMs - this.externalTargetAnchorPerfMs) * 0.001 * this.playbackRate;
+         const err = targetNow - this.currentSec;
+         if (Math.abs(err) > 0.025) {
+           // Smooth strictly-positive PLL rate slewing [0.84x .. 1.22x]:
+@@ -599,7 +606,7 @@ export class PlaybackClock {
+           rate = Math.max(0.84, Math.min(1.22, 1.0 + err * 0.72));
+         }
+       }
+-      const next = Math.max(this.currentSec, Math.min(this.duration, this.currentSec + dtSec * rate));
++      const next = Math.max(this.currentSec, Math.min(this.duration, this.currentSec + dtSec * rate * this.playbackRate));
+       this.currentSec = next;
+       return next;
+     }
+diff --git a/src/ios-stage/index.ts b/src/ios-stage/index.ts
+index beae7c1..9ab51d0 100644
+--- a/src/ios-stage/index.ts
++++ b/src/ios-stage/index.ts
+@@ -30,6 +30,8 @@ interface ClockPayload extends Required<ExternalSyncMeta> {
+   durationSec: number;
+   isPlaying: boolean;
+   discontinuity?: boolean;
++  /** Nova: 播放器当前倍速（0.75x–2x）；缺省按 1.0 推进。 */
++  playbackRate?: number;
+ }
+ 
+ interface StageOptions {
+@@ -233,6 +235,9 @@ function mountStage(canvas: HTMLCanvasElement, status: HTMLParagraphElement): vo
+       ? payload.durationSec
+       : track.durationSec > 0 ? track.durationSec : Number.MAX_SAFE_INTEGER;
+     const position = Math.max(0, Math.min(duration, payload.positionSec));
++    if (typeof payload.playbackRate === 'number' && Number.isFinite(payload.playbackRate)) {
++      clock.setPlaybackRate(payload.playbackRate);
++    }
+     const isInitialAnchor = needsClockAnchor;
+     if (isInitialAnchor || payload.discontinuity) {
+       clock.loadExternal(duration, position, payload.isPlaying);

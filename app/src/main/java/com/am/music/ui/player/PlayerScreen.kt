@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,9 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +81,9 @@ import com.am.music.data.cover.CoverTransform
 import com.am.music.data.cover.CustomCover
 import com.am.music.playback.PlaybackNotice
 import com.am.music.playback.SoundEffects
+import com.am.music.ui.player.glow.GlowLyricsStage
+import com.am.music.ui.player.glow.GlowStageController
+import com.am.music.ui.player.glow.GlowStageInsets
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.DownloadDialog
@@ -88,6 +94,7 @@ import com.am.music.ui.theme.pressFeedback
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * 播放页：只做编排。
@@ -184,6 +191,27 @@ fun PlayerScreen(
     val context = LocalContext.current
     // 0.7.46：进程内单例，保存后通过 StateFlow 广播，迷你条/队列/列表/通知一起换图
     val coverStore = remember(context) { CoverOverrideStore.of(context) }
+
+    // ---- GlowMusic 歌词舞台（只进歌词页：封面入场页原样不动）----
+    // WebView 跟着整个播放页活一次：进歌词页挂上、回封面摘下来（页面不销毁），
+    // 离开播放页才真正 release。
+    val glowController = remember(context) { GlowStageController(context) }
+    DisposableEffect(glowController) {
+        onDispose { glowController.release() }
+    }
+    // 舞台铺满整页，歌词只画在「顶栏以下、歌名以上」：两端留白用 insets 告诉舞台
+    // 舞台在 WebView 的 CSS 像素坐标系里排版（1 CSS px == 1dp），Compose 量到的是物理像素，
+    // 所以两端要除以 density 再下发；未量到之前先用 64 / 300 dp 兜底。
+    var glowRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var glowTopInsetCss by remember { mutableIntStateOf(0) }
+    var glowBottomInsetCss by remember { mutableIntStateOf(0) }
+    val glowDensity = LocalDensity.current
+    val glowInsets = remember(glowTopInsetCss, glowBottomInsetCss) {
+        GlowStageInsets(
+            topPx = if (glowTopInsetCss > 0) glowTopInsetCss else 64,
+            bottomPx = if (glowBottomInsetCss > 0) glowBottomInsetCss else 300,
+        )
+    }
     var customCover by remember(song?.key) {
         mutableStateOf(song?.let { coverStore.get(it.key) })
     }
@@ -331,10 +359,46 @@ fun PlayerScreen(
             onDismiss = { showDownloadDialog = false },
         )
     }
-    Box(modifier = modifier.fillMaxSize()) {
+    // 歌词页的 Glow 舞台：只有「歌词页 + 歌词就绪 + 舞台没坏」才接管；
+    // 舞台起不来（WebGL 不可用 / 渲染进程崩了）自动退回原来的 Canvas 歌词页。
+    val glowLines = (lyricsState as? LyricsUiState.Ready)?.lines
+    val glowActive = showLyrics && song != null && !glowLines.isNullOrEmpty() && glowController.failure == null
+    val glowReady = glowActive && glowController.isReady
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { glowRootCoords = it },
+    ) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
             PlayerAmbientBackground(artUri = song.artworkUri)
+        }
+
+        // GlowMusic 歌词舞台：整页流体底 + 发光逐字歌词，盖在环境底之上、原生控件之下。
+        // 只在歌词页出现，封面入场页完全不受影响；淡入淡出与原页面切换同节奏。
+        val glowSong = song
+        if (glowSong != null && glowLines != null) {
+            AnimatedVisibility(
+                visible = glowActive,
+                enter = fadeIn(tween(Motion.SWAP)),
+                exit = fadeOut(tween(Motion.EXIT)),
+            ) {
+                GlowLyricsStage(
+                    controller = glowController,
+                    song = glowSong,
+                    lines = glowLines,
+                    positionMs = state.positionMs,
+                    durationMs = state.durationMs,
+                    isPlaying = state.isPlaying,
+                    playbackSpeed = state.speed,
+                    coverModel = customCover?.takeIf { it.fileExists() }?.fileUri() ?: glowSong.artworkUri,
+                    insets = glowInsets,
+                    // 清屏时整页被盖住：舞台停止绘制，退出清屏自动恢复
+                    paused = clearScreen,
+                    onSeek = viewModel::seekTo,
+                )
+            }
         }
 
         Column(
@@ -361,6 +425,26 @@ fun PlayerScreen(
                 onShareToFriend = { showShare = true },
                 menuExpanded = showMenu,
                 onMenuExpandedChange = { showMenu = it },
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val root = glowRootCoords
+                    if (root != null && root.isAttached) {
+                        runCatching {
+                            val bottomPx = root.localBoundingBoxOf(coords, clipBounds = false).bottom
+                            glowTopInsetCss = (bottomPx / glowDensity.density).roundToInt()
+                        }
+                    }
+                },
+                // 歌词页里舞台接管了整页触摸，回封面的手势收在顶栏：在这里往下滑就回封面
+                onSwipeDownToCover = if (showLyrics) ({ showLyrics = false }) else null,
+                // 舞台里的歌词不支持长按，逐句对齐改从菜单进（从当前播放到的那句开始）
+                showAlignLyricsItem = showLyrics && !glowLines.isNullOrEmpty() && glowLines.size > 1 && !lyricAlign.active,
+                onStartLyricAlign = {
+                    val lines = glowLines
+                    if (!lines.isNullOrEmpty()) {
+                        val index = lines.indexOfLast { it.timeMs <= state.positionMs + 150L }.coerceAtLeast(0)
+                        viewModel.startLyricAlign(index)
+                    }
+                },
             )
 
             if (song == null) {
@@ -418,6 +502,8 @@ fun PlayerScreen(
                             onAlignNudge = viewModel::nudgeLyricAlign,
                             onAlignDone = viewModel::finishLyricAlign,
                             onAlignCancel = viewModel::cancelLyricAlign,
+                            glowStageActive = glowActive,
+                            glowStageReady = glowReady,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -444,7 +530,19 @@ fun PlayerScreen(
                 }
             }
 
-            PlayerSongMeta(song = song)
+            PlayerSongMeta(
+                song = song,
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val root = glowRootCoords
+                    if (root != null && root.isAttached) {
+                        runCatching {
+                            val top = root.localBoundingBoxOf(coords, clipBounds = false).top
+                            val bottomPx = root.size.height - top
+                            glowBottomInsetCss = (bottomPx / glowDensity.density).roundToInt().coerceAtLeast(0)
+                        }
+                    }
+                },
+            )
 
             // 汽水音源完整解密的等待卡：进度环 + 一句话进度，解完自动淡出
             val prepareState = prepareStates[song.key]

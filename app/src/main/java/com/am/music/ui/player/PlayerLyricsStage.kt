@@ -78,9 +78,17 @@ internal fun PlayerLyricsStage(
     onAlignNudge: (Boolean) -> Unit = {},
     onAlignDone: () -> Unit = {},
     onAlignCancel: () -> Unit = {},
+    /**
+     * 歌词页已切到 GlowMusic 舞台：整页底层由舞台画流体底 + 发光逐字歌词，
+     * 这一层只留对齐面板 / 提示这类覆盖物，不再画第二份歌词，也不再抢「下滑/轻点回封面」的手势。
+     */
+    glowStageActive: Boolean = false,
+    /** 舞台已 ready 并开始画歌词。 */
+    glowStageReady: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val aligning = align.active
+    val stageOwnsLyrics = glowStageActive && glowStageReady
     // 回封面的手势是「下滑 / 轻点空白」：不占位置、不出现按钮。
     // 下拉时整块歌词跟着手指走，松手够远就落回封面，不够远就弹回去。
     // 校准期间整套手势让位：此刻整屏的点击都是「打点」，一下滑回封面就白对齐了。
@@ -105,7 +113,9 @@ internal fun PlayerLyricsStage(
                 alpha = 1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)
             }
             .then(
-                if (aligning) {
+                if (aligning || stageOwnsLyrics) {
+                    // 舞台接管歌词后，整页的点击/拖动都归舞台（点歌词跳转、上下浏览），
+                    // 回封面的手势收到顶栏：在顶栏下滑即可。
                     Modifier
                 } else {
                     // 空白处轻点即回封面；列表行自己会消费点击（那是「跳到这句」），互不抢
@@ -179,18 +189,58 @@ internal fun PlayerLyricsStage(
                 }
             }
 
-            is LyricsUiState.Ready -> LyricsView(
-                lines = lyrics.lines,
-                positionMs = positionMs,
-                isPlaying = isPlaying,
-                onSeek = onSeek,
-                onAlignLine = onAlignLine,
-                coverUrl = coverUrl,
-                alignTargetIndex = if (aligning) align.targetIndex else null,
-                modifier = Modifier.fillMaxSize(),
-            )
+            is LyricsUiState.Ready -> when {
+                // 舞台在整页底层画歌词，这里留空，避免叠一份旧的 Canvas 歌词
+                stageOwnsLyrics -> Unit
+                // 舞台页面还在加载（WebView 首次拉起）：给一句过渡提示，不闪旧歌词
+                glowStageActive -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    RotatingLoadingHint(
+                        messages = listOf("正在点亮歌词舞台…", "马上就好"),
+                        modifier = Modifier.padding(horizontal = 0.dp),
+                    )
+                }
+                else -> LyricsView(
+                    lines = lyrics.lines,
+                    positionMs = positionMs,
+                    isPlaying = isPlaying,
+                    onSeek = onSeek,
+                    onAlignLine = onAlignLine,
+                    coverUrl = coverUrl,
+                    alignTargetIndex = if (aligning) align.targetIndex else null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
+        }
+
+        // 舞台接管歌词后，刚进来给一句手势提示（之后完全靠手势，不再有按钮）
+        if (stageOwnsLyrics && !aligning) {
+            AnimatedVisibility(
+                visible = hintVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Text(
+                    text = "点歌词可跳转 · 在顶栏下滑回封面",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            RoundedCornerShape(Radius.Control),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
         }
 
         // 校准中：整片区域就是「打点键」。压在歌词之上、面板之下，
