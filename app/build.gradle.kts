@@ -27,8 +27,8 @@ android {
         // 故意对齐参考项目（targetSdk 34）：targetSdk 35/36 上 overlay 悬浮窗的触摸行为
         // 与 34 不同（真机上表现为「看得见但点不动」），先回到 34 验证再决定要不要升。
         targetSdk = 34
-        versionCode = 272
-        versionName = "0.8.59"
+        versionCode = 273
+        versionName = "0.8.60"
 
         // 官方签名证书 SHA-256：下载来的包必须由这把钥匙签过才允许交给系统安装器
         buildConfigField(

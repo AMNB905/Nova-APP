@@ -55,14 +55,15 @@ internal interface GlowStageEvents {
  */
 internal class GlowStageController(context: Context) {
 
-    private val appContext = context.applicationContext
+    private val hostContext = context
     private val main = Handler(Looper.getMainLooper())
 
     private var webView: WebView? = null
+    @Volatile
     private var released = false
     private var timelineSeq = 0L
     private var currentTrackId: String? = null
-    private val pendingOptions = JSONObject()
+    private var pendingOptions = JSONObject()
     private var pendingTrack: JSONObject? = null
     private var pendingClock: JSONObject? = null
 
@@ -165,7 +166,8 @@ internal class GlowStageController(context: Context) {
         isReady = false
         pendingTrack = null
         pendingClock = null
-        pendingOptions.keys().forEach { pendingOptions.remove(it) }
+        // 注意：不能边遍历 keys() 边 remove，会抛 ConcurrentModificationException
+        pendingOptions = JSONObject()
         val view = webView
         webView = null
         if (view != null) {
@@ -231,7 +233,10 @@ internal class GlowStageController(context: Context) {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createView(): WebView {
-        val web = WebView(appContext)
+        // 优先用 Activity Context 建 WebView：部分机型（如荣耀）用 Application Context 建出来的
+        // WebView 在合成/硬件加速上表现异常，会只显示黑屏。拿不到 Activity 再退回 Application。
+        val viewContext = if (hostContext is android.app.Activity) hostContext else hostContext.applicationContext
+        val web = WebView(viewContext)
         web.setBackgroundColor(STAGE_BG)
         web.isVerticalScrollBarEnabled = false
         web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -259,7 +264,7 @@ internal class GlowStageController(context: Context) {
                 return true
             }
         }
-        val html = appContext.assets.open(STAGE_ASSET).use { it.readBytes().toString(Charsets.UTF_8) }
+        val html = hostContext.assets.open(STAGE_ASSET).use { it.readBytes().toString(Charsets.UTF_8) }
         web.loadDataWithBaseURL(STAGE_BASE_URL, html, "text/html", "utf-8", null)
         return web
     }
