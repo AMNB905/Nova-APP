@@ -11,7 +11,7 @@ import {
 } from './media.js';
 import {
   TEMPLATE_INFO, TEMPLATE_ORDER, FONT_PRESETS, DESIGN_WIDTH, BLUR_LEVELS, LINE_GAPS,
-  makeDefaultCover, prepareCover, renderCard, fontsToLoad, groupsOf, ratioFor, modeOf, fallbackAnalysis,
+  makeDefaultCover, prepareCover, planCard, renderCard, fontsToLoad, groupsOf, ratioFor, modeOf, fallbackAnalysis,
 } from './render/index.js';
 
 /** Nova 原生页通过这个对象注入当前歌曲与保存/分享能力；普通浏览器里为空。 */
@@ -44,9 +44,13 @@ const RATIO_HW = { '4:5': 5 / 4, '9:16': 16 / 9, '1:1': 1 };
 const DESKTOP_MIN = 861;
 const PREVIEW_MAX = { desktop: 440, phoneFull: 480 };
 const SAVE_DELAY = 400;
-const THUMB_DELAY = 250;
-const FONT_DELAY = 300;
+const THUMB_DELAY = 450;
+const FONT_DELAY = 380;
 const THUMB_SCALE = 0.45;
+const PREVIEW_DPR_MAX = 2;
+const INTERACTIVE_DPR = 1;
+const INTERACTIVE_SETTLE = 170;
+const LONG_PRESS_MS = 360;
 const MAX_FONT_BYTES = 80 * 1024 * 1024;
 const MAX_COVER_EDGE = 3000;
 const MAX_EXPORT_AREA = 16e6;
@@ -106,6 +110,12 @@ function normFocus(list) {
   return [...out].sort((a, b) => a - b);
 }
 
+function normRangeObj(value) {
+  if (!isPlain(value) || !Number.isInteger(value.start) || !Number.isInteger(value.end)) return null;
+  if (value.start < 0 || value.end < 0) return null;
+  return { start: Math.min(value.start, value.end), end: Math.max(value.start, value.end) };
+}
+
 function safeFileName(title) {
   const cleaned = String(title || '')
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '')
@@ -140,6 +150,8 @@ function defaultState() {
     lyrics: '',
     parseMode: 'bilingual',
     focus: [],
+    lyricRange: null,
+    signature: 'Nova',
     seed: FALLBACK_SEED,
     variant: 'content',
     dark: Object.fromEntries(TEMPLATE_ORDER.map((t) => [t, 'auto'])),
@@ -179,6 +191,7 @@ const mobileUI = { drawerOpen: true, drawerHeight: null };
 
 const defaults = { source: null, cover: null, analysis: null };
 let coverSource = null;
+let coverRev = 0;
 
 function replaceState(next) {
   for (const k of Object.keys(state)) delete state[k];
@@ -193,10 +206,11 @@ const els = {};
 
 function cacheEls() {
   const ids = [
-    'pane', 'stage', 'preview', 'statusSize', 'statusWarn', 'statusMsg',
+    'pane', 'stage', 'preview', 'previewWrap', 'rangeOverlay', 'rangeBox', 'rangeTag',
+    'statusSize', 'statusWarn', 'statusMsg',
     'miniPreviewBtn', 'miniThumb', 'miniTitle', 'miniSize',
     'drawerBar', 'drawerCollapseBtn',
-    'focusBar', 'focusHint', 'quickClearFocus',
+    'focusBar', 'focusHint', 'clearRange', 'quickClearFocus',
     'editorPanel', 'ratioSeg', 'tiles', 'tabs', 'mobileNav',
     'coverThumb', 'coverBtn', 'coverInput', 'mediaInput',
     'fTitle', 'fArtist', 'fLyrics', 'importMediaBtn', 'pasteLyricsBtn', 'clearLyricsBtn',
@@ -207,7 +221,7 @@ function cacheEls() {
     'fontChips', 'customChip', 'fontBtn', 'fontInput', 'fontHelp',
     'fScale', 'scaleOut', 'scaleReset', 'lineGapSeg', 'alignSeg', 'swTrans', 'rubyRow', 'swRuby',
     'resetBtn', 'exportBtn',
-    'exportDlg', 'exportClose', 'exportImg', 'exportHint', 'exportInfo', 'swWatermark', 'saveBtn', 'shareBtn', 'copyBtn',
+    'exportDlg', 'exportClose', 'exportImg', 'exportHint', 'exportInfo', 'wmSignature', 'swWatermark', 'saveBtn', 'shareBtn', 'copyBtn',
     'lyricPickDlg', 'lyricPickClose', 'lyricPickTitle', 'lyricPickSub', 'lyricPickClear', 'lyricPickList',
     'lyricTimeRow', 'lyricTimePreview', 'swSyncProgress', 'lyricPickApply',
     'snack', 'dynTheme',
@@ -268,7 +282,7 @@ function flushSave() {
   const ok = store.saveSettings({
     v: 1,
     app: APP_VERSION,
-    state,
+    state: { ...state, signature: undefined },
     meta: {
       tab: meta.tab,
       mobileTab: meta.mobileTab,
@@ -293,6 +307,7 @@ function applySaved(saved) {
     if (typeof s.lyrics === 'string') state.lyrics = s.lyrics.slice(0, 40000);
     if (PARSE_MODES.includes(s.parseMode)) state.parseMode = s.parseMode;
     if (Array.isArray(s.focus)) state.focus = normFocus(s.focus);
+    state.lyricRange = normRangeObj(s.lyricRange);
     if (isHex(s.seed)) { state.seed = s.seed.toUpperCase(); result.seed = true; }
     state.variant = 'content';
     if (isPlain(s.dark)) {
@@ -487,6 +502,7 @@ async function loadCoverBlob(blob, opts = {}) {
   assets.cover = prepared;
   setAnalysis(found);
   coverSource = src;
+  coverRev += 1;
   if (!keepSeed) {
     state.seed = assets.seeds[assets.analysis.defaultIndex] || assets.seeds[0];
     state.depthX = null;
@@ -507,6 +523,7 @@ async function loadCoverBlob(blob, opts = {}) {
 
 let userFace = null;
 let fontTimer = 0;
+let fontCssReady = false;
 
 function injectFontCss() {
   if (!FONT_CSS_URL) return;
@@ -527,7 +544,12 @@ function injectFontCss() {
   link.href = url.href;
   link.addEventListener('load', () => {
     link.media = 'all';
-    ensureFonts().then(() => { requestRender(); scheduleThumbs(); });
+    fontCssReady = true;
+    loadFontsNeeded().then((loaded) => {
+      if (!loaded) return;
+      requestRender();
+      scheduleThumbs();
+    });
   });
   link.addEventListener('error', () => {
     flash('未连接字体服务，先用系统自带字体', 5000);
@@ -535,19 +557,32 @@ function injectFontCss() {
   document.head.appendChild(link);
 }
 
-function ensureFonts(timeoutMs = 0) {
-  if (!document.fonts || typeof document.fonts.load !== 'function') return Promise.resolve();
+/** Only ask the browser for fonts that are actually missing; returns how many new faces loaded. */
+async function loadFontsNeeded(timeoutMs = 0) {
+  if (!fontCssReady) return 0;
+  if (!document.fonts || typeof document.fonts.load !== 'function') return 0;
   let list = [];
   try { list = fontsToLoad(state) || []; } catch { list = []; }
-  const jobs = list.map((f) => Promise.resolve().then(() => document.fonts.load(`${f.weight} 32px "${f.family}"`, f.text)));
+  const missing = list.filter((f) => {
+    if (typeof document.fonts.check !== 'function') return true;
+    try { return !document.fonts.check(`${f.weight} 32px "${f.family}"`, f.text.slice(0, 180)); }
+    catch { return false; }
+  });
+  if (!missing.length) return 0;
+  const jobs = missing.map((f) => Promise.resolve().then(() => document.fonts.load(`${f.weight} 32px "${f.family}"`, f.text)));
   const all = Promise.allSettled(jobs);
-  return timeoutMs ? Promise.race([all, delay(timeoutMs)]) : all;
+  const settled = timeoutMs ? await Promise.race([all, delay(timeoutMs).then(() => null)]) : await all;
+  if (!settled) return 0;
+  return settled.reduce((n, r) => n + (r.status === 'fulfilled' && r.value && r.value.length ? 1 : 0), 0);
 }
 
 function scheduleFonts() {
   clearTimeout(fontTimer);
-  fontTimer = setTimeout(() => {
-    ensureFonts().then(() => { requestRender(); scheduleThumbs(); });
+  fontTimer = setTimeout(async () => {
+    const loaded = await loadFontsNeeded();
+    if (!loaded) return;
+    requestRender();
+    scheduleThumbs();
   }, FONT_DELAY);
 }
 
@@ -644,11 +679,35 @@ let rafId = 0;
 let lastRes = null;
 let lastCssW = 0;
 let lastDpr = 0;
+let lastFullDpr = 0;
 let renderFailed = false;
+let lastInteractionAt = 0;
+let hiResTimer = 0;
+let stageScrollable = false;
 
 function requestRender() {
   if (rafId) return;
   rafId = requestAnimationFrame(() => { rafId = 0; renderPreview(); });
+}
+
+function markInteraction() {
+  lastInteractionAt = performance.now();
+}
+
+function previewDpr() {
+  const full = Math.min(window.devicePixelRatio || 1, PREVIEW_DPR_MAX);
+  if (desktopMQ.matches || document.body.classList.contains('mobile-compact-preview')) return full;
+  // While typing/dragging on a phone, render at 1× so the main thread stays responsive; settle to full DPR.
+  if (performance.now() - lastInteractionAt < INTERACTIVE_SETTLE) return Math.min(full, INTERACTIVE_DPR);
+  return full;
+}
+
+function scheduleHiRes() {
+  clearTimeout(hiResTimer);
+  hiResTimer = setTimeout(() => {
+    if (performance.now() - lastInteractionAt < INTERACTIVE_SETTLE) { scheduleHiRes(); return; }
+    renderPreview();
+  }, INTERACTIVE_SETTLE + 20);
 }
 
 function desktopStageMaxHeight() {
@@ -716,6 +775,8 @@ function pruneFocus(count) {
 function drawMiniThumb() {
   const target = els.miniThumb;
   const src = els.preview;
+  // The mini strip only exists in the phone compact-preview state; skip needless work elsewhere.
+  if (!document.body.classList.contains('mobile-compact-preview')) return;
   if (!target || !src || !src.width || !src.height) return;
   const ctx = target.getContext('2d');
   if (!ctx) return;
@@ -752,26 +813,18 @@ function renderPreview() {
   if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   const groups = safeGroups();
   pruneFocus(groups.length);
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  let cssW = previewWidth();
+  const dpr = previewDpr();
+  const fullDpr = Math.min(window.devicePixelRatio || 1, PREVIEW_DPR_MAX);
 
   try {
-    let res = renderCard(els.preview, state, assets, {
+    // Solve the layout once, choose the phone width from that height, then paint the canvas only once.
+    const plan = planCard(state, assets, { purpose: 'preview' });
+    const cssW = previewWidth(plan.h / DESIGN_WIDTH);
+    const res = renderCard(els.preview, state, assets, {
       scale: (cssW * dpr) / DESIGN_WIDTH,
       purpose: 'preview',
+      plan,
     });
-
-    // On phone with auto-height, refine cssW once if actual aspect changed significantly
-    if (!desktopMQ.matches && !document.body.classList.contains('mobile-compact-preview')) {
-      const refinedW = previewWidth(res.height / res.width);
-      if (Math.abs(refinedW - cssW) > 4) {
-        cssW = refinedW;
-        res = renderCard(els.preview, state, assets, {
-          scale: (cssW * dpr) / DESIGN_WIDTH,
-          purpose: 'preview',
-        });
-      }
-    }
 
     const k = cssW / res.width;
     els.preview.style.width = `${cssW}px`;
@@ -779,7 +832,14 @@ function renderPreview() {
     lastRes = res;
     lastCssW = cssW;
     lastDpr = dpr;
+    lastFullDpr = fullDpr;
     renderFailed = false;
+
+    const scrollable = els.stage.scrollHeight > els.stage.clientHeight + 2;
+    if (scrollable !== stageScrollable) {
+      stageScrollable = scrollable;
+      updatePreviewTouchMode();
+    }
     drawMiniThumb();
     updateStatusSize();
   } catch (err) {
@@ -790,13 +850,16 @@ function renderPreview() {
     }
   }
   refreshPicker(groups);
+  if (!desktopMQ.matches && !document.body.classList.contains('mobile-compact-preview') && dpr < fullDpr) {
+    scheduleHiRes();
+  }
 }
 
 function onResize() {
   if (document.body.classList.contains('is-dragging-drawer')) return;
   syncNavigation({ scrollPanel: false });
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  if (previewWidth() !== lastCssW || dpr !== lastDpr) requestRender();
+  const fullDpr = Math.min(window.devicePixelRatio || 1, PREVIEW_DPR_MAX);
+  if (previewWidth() !== lastCssW || fullDpr !== lastFullDpr) requestRender();
 }
 
 function hitAt(ev) {
@@ -814,10 +877,107 @@ function hitAt(ev) {
   return best;
 }
 
-/* ---------- 预览上的点按与拖动 ----------
- * 点一下：切换重点句。景深模板里左右拖：移动取景，移动不到 DRAG_SLOP 像素仍算点按。 */
+function hitNearestY(clientY, hits) {
+  if (!lastRes || !hits || !hits.length) return null;
+  const rect = els.preview.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const y = ((clientY - rect.top) * lastRes.height) / rect.height;
+  let best = null;
+  let dist = Infinity;
+  for (const h of hits) {
+    const d = Math.abs(y - (h.y + h.h / 2));
+    if (d < dist) { dist = d; best = h; }
+  }
+  return best;
+}
 
-const drag = { id: null, startX: 0, startCrop: 0, moved: false, suppressClick: false };
+/* ---------- 歌词显示范围 ---------- */
+
+function normalizedLyricRange() {
+  const r = normRangeObj(state.lyricRange);
+  if (!r) return null;
+  const count = safeGroups().length;
+  if (count < 2) return null;
+  const start = Math.min(r.start, count - 1);
+  const end = Math.min(r.end, count - 1);
+  if (start === 0 && end === count - 1) return null;
+  return { start, end };
+}
+
+function rangeText(r) {
+  return r.start === r.end ? `第 ${r.start + 1} 句` : `第 ${r.start + 1}–${r.end + 1} 句`;
+}
+
+function canDirectRangeSelect() {
+  return desktopMQ.matches || !stageScrollable;
+}
+
+function updatePreviewTouchMode() {
+  els.preview.classList.toggle('range-direct', canDirectRangeSelect());
+}
+
+function hideRangeOverlay() {
+  if (els.rangeOverlay) els.rangeOverlay.hidden = true;
+}
+
+function showRangeOverlay(startIdx, endIdx, hits) {
+  if (!els.rangeOverlay || !lastRes) return;
+  const a = Math.min(startIdx, endIdx);
+  const b = Math.max(startIdx, endIdx);
+  const sel = (hits || []).filter((h) => h.index >= a && h.index <= b);
+  if (!sel.length) { hideRangeOverlay(); return; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const h of sel) {
+    x0 = Math.min(x0, h.x); y0 = Math.min(y0, h.y);
+    x1 = Math.max(x1, h.x + h.w); y1 = Math.max(y1, h.y + h.h);
+  }
+  const rect = els.preview.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const sx = rect.width / lastRes.width;
+  const sy = rect.height / lastRes.height;
+  const padX = 8 * sx;
+  const padY = 4 * sy;
+  const left = Math.max(0, x0 * sx - padX);
+  const top = Math.max(0, y0 * sy - padY);
+  const right = Math.min(rect.width, x1 * sx + padX);
+  const bottom = Math.min(rect.height, y1 * sy + padY);
+  const box = els.rangeBox;
+  box.style.left = `${left}px`;
+  box.style.top = `${top}px`;
+  box.style.width = `${Math.max(0, right - left)}px`;
+  box.style.height = `${Math.max(0, bottom - top)}px`;
+  const tag = els.rangeTag;
+  tag.textContent = rangeText({ start: a, end: b });
+  const cx = clamp((left + right) / 2, 44, Math.max(44, rect.width - 44));
+  tag.style.left = `${cx}px`;
+  const above = top > 32;
+  tag.style.top = `${above ? top : bottom}px`;
+  tag.style.transform = above ? 'translate(-50%, calc(-100% - 5px))' : 'translate(-50%, 5px)';
+  els.rangeOverlay.hidden = false;
+}
+
+function applyLyricRange(a, b) {
+  const count = safeGroups().length;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || count < 2) return;
+  const lo = clamp(Math.min(a, b), 0, count - 1);
+  const hi = clamp(Math.max(a, b), 0, count - 1);
+  const whole = lo === 0 && hi === count - 1;
+  state.lyricRange = whole ? null : { start: lo, end: hi };
+  syncPickerState(true);
+  markInteraction();
+  touch();
+  flash(whole ? '已显示全部歌词' : `已选定${rangeText({ start: lo, end: hi })}`, 1800);
+}
+
+/* ---------- 预览上的点按与拖动 ----------
+ * 点一下：切换重点句。
+ * 上下滑过歌词：快速选择要展示的歌词范围（卡片超高可滚动时先长按歌词再滑）。
+ * 景深模板里左右拖：移动取景，移动不到 DRAG_SLOP 像素仍算点按。 */
+
+const gesture = {
+  id: null, mode: '', startX: 0, startY: 0, startCrop: 0,
+  startIdx: -1, endIdx: -1, hits: null, moved: false, holdTimer: 0, suppressClick: false,
+};
 
 function canDragCrop() {
   return state.template === 'depth' && lastRes && lastRes.crop && lastRes.crop.range > 0;
@@ -825,51 +985,165 @@ function canDragCrop() {
 
 function syncPreviewCursor() {
   els.preview.classList.toggle('can-drag', state.template === 'depth');
+  els.preview.classList.toggle('range-direct', canDirectRangeSelect());
+}
+
+function clearHold() {
+  if (gesture.holdTimer) { clearTimeout(gesture.holdTimer); gesture.holdTimer = 0; }
+}
+
+function activateRangeGesture(ev) {
+  if (gesture.id == null) return;
+  if (gesture.mode === 'range') return;
+  clearHold();
+  gesture.mode = 'range';
+  gesture.moved = true;
+  hideRangeOverlay();
+  if (state.lyricRange) {
+    // Re-selecting: bring the full lyric list back on screen, then pick against its hit boxes.
+    state.lyricRange = null;
+    renderPreview();
+  }
+  const hits = lastRes && Array.isArray(lastRes.hits) ? lastRes.hits.slice() : [];
+  const near = hitNearestY(ev.clientY, hits);
+  const startHit = hits.find((h) => h.index === gesture.startIdx) || near;
+  if (!startHit) {
+    gesture.id = null;
+    gesture.mode = '';
+    return;
+  }
+  gesture.startIdx = startHit.index;
+  gesture.endIdx = near ? near.index : startHit.index;
+  gesture.hits = hits;
+  try { els.preview.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+  els.preview.classList.add('range-dragging');
+  showRangeOverlay(gesture.startIdx, gesture.endIdx, hits);
+  if (navigator.vibrate) { try { navigator.vibrate(8); } catch { /* ignore */ } }
+}
+
+function updateRangeGesture(ev) {
+  if (!gesture.hits) return;
+  const near = hitNearestY(ev.clientY, gesture.hits);
+  if (!near) return;
+  if (near.index !== gesture.endIdx) {
+    gesture.endIdx = near.index;
+    showRangeOverlay(gesture.startIdx, gesture.endIdx, gesture.hits);
+  }
+}
+
+function applyCropDrag(dx, clientX) {
+  if (!lastRes || !lastRes.crop) return;
+  const rect = els.preview.getBoundingClientRect();
+  if (!rect.width) return;
+  const { S } = lastRes.crop;
+  const x0 = clamp(gesture.startCrop + (dx * lastRes.width) / rect.width, lastRes.width - S, 0);
+  state.depthX = clamp((lastRes.width / 2 - x0) / S, 0, 1);
+  syncCrop();
+  markInteraction();
+  requestRender();
 }
 
 function bindPreviewPointer() {
   const cv = els.preview;
+
+  // A held finger on a scrollable card arms range selection; block the page scroll once it is active.
+  cv.addEventListener('touchmove', (e) => {
+    if (gesture.mode === 'range' && e.cancelable) e.preventDefault();
+  }, { passive: false });
+
   cv.addEventListener('pointerdown', (e) => {
-    if (!canDragCrop() || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    drag.id = e.pointerId;
-    drag.startX = e.clientX;
-    drag.startCrop = lastRes.crop.x0;
-    drag.moved = false;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (gesture.id !== null) return;
+    const hit = hitAt(e);
+    gesture.id = e.pointerId;
+    gesture.mode = '';
+    gesture.startX = e.clientX;
+    gesture.startY = e.clientY;
+    gesture.startIdx = hit ? hit.index : -1;
+    gesture.endIdx = -1;
+    gesture.hits = null;
+    gesture.moved = false;
+    gesture.startCrop = lastRes && lastRes.crop ? lastRes.crop.x0 : 0;
+    clearHold();
+    if (hit && e.pointerType !== 'mouse' && !canDirectRangeSelect() && safeGroups().length > 1) {
+      gesture.holdTimer = setTimeout(() => {
+        gesture.holdTimer = 0;
+        if (gesture.id === e.pointerId && !gesture.moved) activateRangeGesture(e);
+      }, LONG_PRESS_MS);
+    }
   });
+
   cv.addEventListener('pointermove', (e) => {
-    if (drag.id === e.pointerId) {
-      const dx = e.clientX - drag.startX;
-      if (!drag.moved && Math.abs(dx) < DRAG_SLOP) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        cv.setPointerCapture(e.pointerId);
-        cv.classList.add('dragging');
+    if (gesture.id === e.pointerId) {
+      const dx = e.clientX - gesture.startX;
+      const dy = e.clientY - gesture.startY;
+      if (gesture.mode === 'range') {
+        updateRangeGesture(e);
+        return;
       }
-      const rect = cv.getBoundingClientRect();
-      const { S } = lastRes.crop;
-      const x0 = clamp(drag.startCrop + (dx * lastRes.width) / rect.width, lastRes.width - S, 0);
-      state.depthX = clamp((lastRes.width / 2 - x0) / S, 0, 1);
-      syncCrop();
-      requestRender();
+      if (gesture.mode === 'crop') {
+        applyCropDrag(dx, e.clientX);
+        return;
+      }
+      if (gesture.moved) return;
+      if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+      clearHold();
+      gesture.moved = true;
+      const vertical = Math.abs(dy) >= Math.abs(dx);
+      const onLyric = gesture.startIdx >= 0;
+      if (onLyric && (vertical || !canDragCrop()) && safeGroups().length > 1) {
+        activateRangeGesture(e);
+        return;
+      }
+      if (canDragCrop()) {
+        gesture.mode = 'crop';
+        try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        cv.classList.add('dragging');
+        applyCropDrag(dx, e.clientX);
+        return;
+      }
+      gesture.id = null;
+      gesture.moved = false;
       return;
     }
     if (e.pointerType && e.pointerType !== 'mouse') return;
     cv.classList.toggle('can-pick', !!hitAt(e));
   });
+
   const end = (e) => {
-    if (drag.id !== e.pointerId) return;
-    if (drag.moved) {
-      drag.suppressClick = true;
+    if (gesture.id !== e.pointerId) return;
+    clearHold();
+    const mode = gesture.mode;
+    const startIdx = gesture.startIdx;
+    const endIdx = gesture.endIdx;
+    const canceled = e.type === 'pointercancel';
+    gesture.id = null;
+    gesture.mode = '';
+    gesture.hits = null;
+    gesture.moved = false;
+    if (mode === 'range') {
+      hideRangeOverlay();
+      cv.classList.remove('range-dragging');
+      if (!canceled) {
+        gesture.suppressClick = true;
+        setTimeout(() => { gesture.suppressClick = false; }, 360);
+        applyLyricRange(startIdx, endIdx);
+        if (!desktopMQ.matches && mobileUI.drawerOpen) setMobileDrawer(false);
+      }
+    } else if (mode === 'crop') {
       cv.classList.remove('dragging');
-      touch();
+      if (!canceled) {
+        gesture.suppressClick = true;
+        setTimeout(() => { gesture.suppressClick = false; }, 360);
+        touch();
+      }
     }
-    drag.id = null;
   };
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('pointerleave', () => cv.classList.remove('can-pick'));
   cv.addEventListener('click', (e) => {
-    if (drag.suppressClick) { drag.suppressClick = false; return; }
+    if (gesture.suppressClick) { gesture.suppressClick = false; return; }
     if (!desktopMQ.matches && mobileUI.drawerOpen) {
       setMobileDrawer(false);
       return;
@@ -883,7 +1157,7 @@ function toggleFocus(index) {
   const set = new Set(state.focus);
   if (set.has(index)) set.delete(index); else set.add(index);
   state.focus = normFocus([...set]);
-  syncPickerState();
+  syncPickerState(true);
   touch();
 }
 
@@ -894,17 +1168,27 @@ function toggleFocus(index) {
 let thumbTimer = 0;
 let thumbToken = 0;
 let thumbCanvas = null;
+let thumbDirty = true;
+
+function templateThumbsVisible() {
+  // On phones the template panel only exists on the "模板" tab; don't repaint five hidden canvases
+  // after every keystroke or slider move while editing other panels.
+  return desktopMQ.matches || (meta.mobileTab === 'template' && mobileUI.drawerOpen);
+}
 
 function scheduleThumbs() {
+  thumbDirty = true;
   clearTimeout(thumbTimer);
-  thumbTimer = setTimeout(renderThumbs, THUMB_DELAY);
+  thumbTimer = setTimeout(() => { thumbTimer = 0; renderThumbs(); }, THUMB_DELAY);
 }
 
 async function renderThumbs() {
+  if (document.hidden || !templateThumbsVisible()) return;
   const token = ++thumbToken;
+  thumbDirty = false;
   if (!thumbCanvas) thumbCanvas = document.createElement('canvas');
   for (const t of TEMPLATE_ORDER) {
-    if (token !== thumbToken) return;
+    if (token !== thumbToken) { thumbDirty = true; return; }
     const tile = els.tileBtns.find((b) => b.dataset.t === t);
     const target = tile && tile.querySelector('canvas');
     if (target) {
@@ -923,6 +1207,7 @@ async function renderThumbs() {
         console.warn('[歌词卡片] 模板缩略图失败', t, err);
       }
     }
+    // Yield to input/layout between tiles so scrolling the template panel stays smooth.
     await delay(0);
   }
 }
@@ -932,6 +1217,7 @@ async function renderThumbs() {
  * ==================================================================== */
 
 function touch(o = {}) {
+  markInteraction();
   requestRender();
   scheduleSave();
   if (o.thumbs !== false) scheduleThumbs();
@@ -1119,6 +1405,7 @@ function setMobileDrawer(open, height = null) {
   els.editorPanel.classList.remove('dragging-drawer');
   syncNavigation();
   requestRender();
+  if (open && meta.mobileTab === 'template' && thumbDirty) scheduleThumbs();
 }
 
 function selectDesktopTab(name, { save = true } = {}) {
@@ -1141,6 +1428,7 @@ function selectMobileTab(name, { save = true, toggle = false } = {}) {
   mobileUI.drawerHeight = null;
   syncNavigation({ scrollPanel: true });
   requestRender();
+  if (name === 'template' && thumbDirty) scheduleThumbs();
   if (save) scheduleSave();
 }
 
@@ -1157,6 +1445,20 @@ function onTabKey(e) {
   $(`tab-${TABS[n]}`).focus();
 }
 
+function normalizeSignature(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+}
+
+function signatureName() {
+  return normalizeSignature(state.signature) || 'Nova';
+}
+
+function syncSignatureUI() {
+  const text = `by ${signatureName()}`;
+  if (els.wmSignature) els.wmSignature.textContent = text;
+  if (els.swWatermark) els.swWatermark.setAttribute('aria-label', `角落署名 ${text}`);
+}
+
 function syncAll() {
   syncPreviewCursor();
   setValue(els.fTitle, state.title);
@@ -1167,6 +1469,7 @@ function syncAll() {
   syncModeHelp();
   setPressed(els.lineGapSeg, state.lineGap);
   setPressed(els.alignSeg, state.align);
+  syncSignatureUI();
   setSwitch(els.swWatermark, state.watermark);
   setSwitch(els.swPhotoCover, state.showPhotoCover);
   setSwitch(els.swTrans, state.showTrans);
@@ -1183,6 +1486,7 @@ function syncAll() {
 /* ---------- 重点句列表与快捷条 ---------- */
 
 let pickerKey = null;
+let pickerStateKey = '';
 
 function refreshPicker(groups) {
   const key = groups.map((g) => g.o).join('\u0001');
@@ -1214,11 +1518,22 @@ function refreshPicker(groups) {
       });
       els.pickList.appendChild(frag);
     }
+    syncPickerState(true);
+    return;
   }
   syncPickerState();
 }
 
-function syncPickerState() {
+function syncPickerState(force = false) {
+  const range = normalizedLyricRange();
+  const mobileDrawerOpen = !desktopMQ.matches && mobileUI.drawerOpen;
+  const direct = canDirectRangeSelect();
+  const rangeKey = range ? `${range.start}-${range.end}` : '';
+  const key = `${state.focus.join(',')}|${rangeKey}|${mobileDrawerOpen ? 1 : 0}|${direct ? 1 : 0}`;
+  if (force) pickerStateKey = '';
+  if (key === pickerStateKey) return;
+  pickerStateKey = key;
+
   const set = new Set(state.focus);
   for (const b of qsa('.pick', els.pickList)) {
     const on = set.has(Number(b.dataset.i));
@@ -1229,10 +1544,20 @@ function syncPickerState() {
   els.pickClear.disabled = n === 0;
   els.focusBadge.textContent = n ? `已选 ${n} 句` : '未选';
   els.focusBadge.classList.toggle('has-focus', n > 0);
-  const mobileDrawerOpen = !desktopMQ.matches && mobileUI.drawerOpen;
-  els.focusHint.textContent = mobileDrawerOpen
-    ? (n ? `已选 ${n} 句重点 · 轻点预览看大图` : '轻点预览图可收起面板看大图')
-    : (n ? `已选 ${n} 句重点` : '点击图上句子可设为重点');
+  els.clearRange.hidden = !range;
+  let hint;
+  if (range) {
+    hint = n ? `已选 ${n} 句重点 · 滑动可重选范围` : '滑动可重选范围';
+  } else if (mobileDrawerOpen) {
+    hint = n
+      ? `已选 ${n} 句重点 · 轻点预览看大图`
+      : (direct ? '滑动歌词选范围 · 轻点预览看大图' : '长按歌词滑动选范围 · 轻点预览看大图');
+  } else {
+    hint = n
+      ? `已选 ${n} 句重点 · 滑动歌词选范围`
+      : (direct ? '点句设重点，滑动歌词选范围' : '点句设重点，长按歌词滑动选范围');
+  }
+  els.focusHint.textContent = hint;
   els.quickClearFocus.hidden = n === 0;
 }
 
@@ -1382,6 +1707,7 @@ async function pasteLyricsFromClipboard() {
     }
     state.lyrics = text.slice(0, 40000);
     state.focus = [];
+    state.lyricRange = null;
     setValue(els.fLyrics, state.lyrics);
     syncLyricsActions();
     touch({ fonts: true });
@@ -1568,6 +1894,7 @@ function bindEditor() {
   });
   els.fLyrics.addEventListener('input', () => {
     state.lyrics = els.fLyrics.value;
+    state.lyricRange = null;
     syncLyricsActions();
     touch({ fonts: true });
   });
@@ -1581,6 +1908,7 @@ function bindEditor() {
   els.clearLyricsBtn.addEventListener('click', () => {
     state.lyrics = '';
     state.focus = [];
+    state.lyricRange = null;
     setValue(els.fLyrics, '');
     syncLyricsActions();
     touch({ fonts: true });
@@ -1598,6 +1926,7 @@ function bindEditor() {
     if (!PARSE_MODES.includes(v) || v === state.parseMode) return;
     state.parseMode = v;
     state.focus = [];
+    state.lyricRange = null;
     setPressed(els.modeSeg, v);
     syncModeHelp();
     touch();
@@ -1615,6 +1944,13 @@ function bindEditor() {
   });
   els.pickClear.addEventListener('click', clearAllFocus);
   els.quickClearFocus.addEventListener('click', clearAllFocus);
+  els.clearRange.addEventListener('click', () => {
+    if (!state.lyricRange) return;
+    state.lyricRange = null;
+    syncPickerState(true);
+    touch();
+    flash('已显示全部歌词', 2000);
+  });
 
   bindPreviewPointer();
 
@@ -1885,6 +2221,7 @@ function applyLyricPicker() {
   state.lyrics = out.text.slice(0, 40000);
   if (out.parseMode) state.parseMode = out.parseMode;
   state.focus = [];
+  state.lyricRange = null;
 
   const firstTimed = picked.find((l) => l.timeSec !== null);
   if (firstTimed) state.extras.cur = formatClock(firstTimed.timeSec);
@@ -1959,6 +2296,7 @@ async function importMediaOrLyricsFile(file) {
       state.lyrics = out.text.slice(0, 40000);
       if (out.parseMode) state.parseMode = out.parseMode;
       state.focus = [];
+      state.lyricRange = null;
       const firstTimed = parsed.lines.find((l) => l.timeSec !== null);
       if (firstTimed) state.extras.cur = formatClock(firstTimed.timeSec);
       syncAll();
@@ -2023,6 +2361,7 @@ async function importMediaOrLyricsFile(file) {
       state.lyrics = out.text.slice(0, 40000);
       if (out.parseMode) state.parseMode = out.parseMode;
       state.focus = [];
+      state.lyricRange = null;
       const firstTimed = parsed.lines.find((l) => l.timeSec !== null);
       if (firstTimed) state.extras.cur = formatClock(firstTimed.timeSec);
       syncAll();
@@ -2114,7 +2453,14 @@ function bindCoverIntake() {
  * 导出
  * ==================================================================== */
 
-const exp = { open: false, opener: null, token: 0, blob: null, url: '', file: null, name: '' };
+const exp = { open: false, opener: null, token: 0, blob: null, url: '', file: null, name: '', dataUrl: '' };
+// Keep the last generated export (without its object URL) so reopening the dialog or returning to
+// the same settings is instant; the key covers every visual input, including the cover bitmap.
+const exportCache = { key: '', blob: null, file: null, name: '', width: 0, height: 0, dataUrl: '' };
+
+function exportKey() {
+  return `${coverRev}|${JSON.stringify(state)}`;
+}
 
 function canvasToBlob(canvas) {
   return new Promise((resolve) => {
@@ -2140,6 +2486,7 @@ function revokeExport() {
   exp.url = '';
   exp.blob = null;
   exp.file = null;
+  exp.dataUrl = '';
 }
 
 function setInert(on) {
@@ -2216,15 +2563,38 @@ function setExportBusy(busy) {
   if (busy) els.exportInfo.textContent = '正在生成…';
 }
 
+function applyExportResult(blob, info, key) {
+  revokeExport();
+  exp.blob = blob;
+  exp.name = info.name || safeFileName(state.title);
+  exp.url = URL.createObjectURL(blob);
+  try { exp.file = new File([blob], exp.name, { type: 'image/png' }); } catch { exp.file = null; }
+  exp.dataUrl = info.dataUrl || '';
+  els.exportImg.src = exp.url;
+  els.exportInfo.textContent = `PNG · ${info.width} × ${info.height}`;
+  exportCache.key = key;
+  exportCache.blob = blob;
+  exportCache.file = exp.file;
+  exportCache.name = exp.name;
+  exportCache.width = info.width;
+  exportCache.height = info.height;
+  exportCache.dataUrl = exp.dataUrl;
+  setExportBusy(false);
+}
+
 async function generateExport() {
   const token = ++exp.token;
+  const key = exportKey();
   setExportBusy(true);
   try {
-    await ensureFonts(3500);
+    await loadFontsNeeded(160);
+    if (token !== exp.token) return;
     if (state.extras.qr && state.extras.link.trim() && TEMPLATE_INFO[state.template].supports.qr !== false) {
       await ensureQrLib();
+      if (token !== exp.token) return;
     }
-    await delay(30);
+    // Let the dialog paint its opening frame before the heavy render starts.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (token !== exp.token) return;
     const canvas = document.createElement('canvas');
     const res = renderCard(canvas, state, assets, { scale: EXPORT_SCALE, purpose: 'export' });
@@ -2233,9 +2603,14 @@ async function generateExport() {
     if (token !== exp.token) return;
     if (!blob) throw new Error('toBlob returned null');
 
-    // Data URL allows Android in-app WebViews (Bilibili/QQ/WeChat) to save on long-press
-    // without failing on blob: URLs; keep blob: as fallback for huge PNGs and <a download>.
-    const imgSrc = blob.size <= MAX_DATA_URL_BYTES ? await blobToDataUrl(blob) : '';
+    // In the native page show a blob: URL immediately; the data URL Android needs is encoded
+    // lazily on save/share and cached. In a plain browser keep the data URL for long-press save.
+    let previewSrc = '';
+    let dataUrl = '';
+    if (!nativeBridge && blob.size <= MAX_DATA_URL_BYTES) {
+      dataUrl = await blobToDataUrl(blob);
+      previewSrc = dataUrl;
+    }
     if (token !== exp.token) return;
 
     revokeExport();
@@ -2243,8 +2618,16 @@ async function generateExport() {
     exp.name = safeFileName(state.title);
     exp.url = URL.createObjectURL(blob);
     try { exp.file = new File([blob], exp.name, { type: 'image/png' }); } catch { exp.file = null; }
-    els.exportImg.src = imgSrc || exp.url;
+    exp.dataUrl = dataUrl;
+    els.exportImg.src = previewSrc || exp.url;
     els.exportInfo.textContent = `PNG · ${res.pixelWidth} × ${res.pixelHeight}`;
+    exportCache.key = key;
+    exportCache.blob = blob;
+    exportCache.file = exp.file;
+    exportCache.name = exp.name;
+    exportCache.width = res.pixelWidth;
+    exportCache.height = res.pixelHeight;
+    exportCache.dataUrl = dataUrl;
     setExportBusy(false);
   } catch (err) {
     console.error('[歌词卡片] 导出失败', err);
@@ -2255,6 +2638,18 @@ async function generateExport() {
     setExportBusy(false);
     toast('图片生成失败，请关闭重试或换一张小一点的封面。', true);
   }
+}
+
+async function nativeExportDataUrl() {
+  if (exp.dataUrl) return exp.dataUrl;
+  if (!exp.blob) return '';
+  const blob = exp.blob;
+  const dataUrl = await blobToDataUrl(blob);
+  if (dataUrl && exp.blob === blob) {
+    exp.dataUrl = dataUrl;
+    if (exportCache.blob === blob) exportCache.dataUrl = dataUrl;
+  }
+  return dataUrl;
 }
 
 function focusables(root = els.dialog) {
@@ -2310,6 +2705,11 @@ function openExport(opener) {
   }
   els.exportInfo.textContent = '';
   els.exportClose.focus();
+  const key = exportKey();
+  if (exportCache.key === key && exportCache.blob) {
+    applyExportResult(exportCache.blob, exportCache, key);
+    return;
+  }
   generateExport();
 }
 
@@ -2332,7 +2732,8 @@ async function saveExport() {
   if (!exp.blob || !exp.url) return;
   if (nativeBridge) {
     try {
-      const dataUrl = await blobToDataUrl(exp.blob);
+      const dataUrl = await nativeExportDataUrl();
+      if (!dataUrl) { toast('保存失败，请重试', true); return; }
       const result = nativeBridge.saveImage(dataUrl, exp.name);
       if (result === 'ok') {
         toast('已保存到相册');
@@ -2378,7 +2779,8 @@ async function shareExport() {
   if (!exp.blob) { toast('这台设备不能直接分享，请用“保存图片”。', true); return; }
   if (nativeBridge) {
     try {
-      const dataUrl = await blobToDataUrl(exp.blob);
+      const dataUrl = await nativeExportDataUrl();
+      if (!dataUrl) { toast('分享未成功，可先“保存图片”再从相册发送。', true); return; }
       const result = nativeBridge.shareImage(dataUrl, exp.name);
       if (result !== 'ok') toast('无法调起分享，请先保存图片', true);
     } catch (err) {
@@ -2417,7 +2819,7 @@ function bindExport() {
   els.swWatermark.addEventListener('click', () => {
     state.watermark = !state.watermark;
     setSwitch(els.swWatermark, state.watermark);
-  setSwitch(els.swPhotoCover, state.showPhotoCover);
+    syncSignatureUI();
     touch({ thumbs: false });
     generateExport();
   });
@@ -2455,7 +2857,9 @@ function onResetClick() {
 async function resetAll() {
   coverToken += 1;
   clearTimeout(saveTimer);
+  const keepSignature = signatureName();
   replaceState(defaultState());
+  state.signature = keepSignature;
   Object.assign(meta, defaultMeta());
   mobileUI.drawerOpen = true;
   mobileUI.drawerHeight = null;
@@ -2463,6 +2867,7 @@ async function resetAll() {
   assets.cover = defaults.cover;
   setAnalysis(defaults.analysis);
   coverSource = defaults.source;
+  coverRev += 1;
   state.seed = assets.seeds[assets.analysis.defaultIndex] || assets.seeds[0];
   pickerKey = null;
   themeSeed = '';
@@ -2583,6 +2988,7 @@ async function boot() {
   assets.cover = defaults.cover;
   setAnalysis(defaults.analysis);
   coverSource = source;
+  coverRev += 1;
   if (!saved.seed) state.seed = assets.seeds[assets.analysis.defaultIndex] || assets.seeds[0];
 
   const restoring = restoreFiles(saved.seed).catch((err) => {
@@ -2636,6 +3042,8 @@ function applyNativeSong(payload) {
   nativeLyricsSnapshot = state.lyrics;
   state.parseMode = 'single';
   state.focus = [];
+  state.lyricRange = null;
+  state.signature = normalizeSignature(payload.nickname) || 'Nova';
   state.extras.cur = '';
   state.extras.dur = '';
   const durationMs = Number(payload.durationMs);
@@ -2675,8 +3083,16 @@ window.NovaLyricCard = {
     state.lyrics = text;
     nativeLyricsSnapshot = text;
     state.focus = [];
+    state.lyricRange = null;
     syncAll();
     touch({ fonts: true });
+  },
+  applyNativeSignature(raw) {
+    const next = normalizeSignature(raw) || 'Nova';
+    if (next === signatureName()) return;
+    state.signature = next;
+    syncSignatureUI();
+    touch({ thumbs: false });
   },
   async refreshNativeCover() {
     const payload = readNativePayload();
@@ -2699,6 +3115,8 @@ async function initNativeHost() {
   state.lyrics = '';
   state.focus = [];
   state.parseMode = 'single';
+  state.lyricRange = null;
+  state.signature = 'Nova';
   nativeLyricsSnapshot = '';
   if (payload) applyNativeSong(payload);
   if (!desktopMQ.matches) {
@@ -2735,11 +3153,19 @@ if (new URLSearchParams(location.search).has('test')) {
     assets,
     meta,
     mobileUI,
+    exp,
+    exportCache,
     ready,
     selectMobileTab,
     setMobileDrawer,
     openExport,
     closeExport,
+    applyNativeSignature: (name) => window.NovaLyricCard.applyNativeSignature(name),
+    exportKey,
+    nativeExportDataUrl,
+    get lastRes() { return lastRes; },
+    get stageScrollable() { return stageScrollable; },
+    get thumbDirty() { return thumbDirty; },
     importFile: (file) => importMediaOrLyricsFile(file),
     loadCoverBlob: (blob) => loadCoverBlob(blob, { user: true, persist: false }),
     rerender: () => renderPreview(),

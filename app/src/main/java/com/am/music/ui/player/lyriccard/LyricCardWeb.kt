@@ -60,13 +60,14 @@ private const val MAX_DATA_URL_CHARS = 48 * 1024 * 1024
 private const val MAX_PNG_BYTES = 32 * 1024 * 1024
 private const val SHARE_DIR = "lyric-card"
 
-/** 传给歌词卡片页面的当前歌曲信息；歌词是去掉时间轴后的纯文本。 */
+/** 传给歌词卡片页面的当前歌曲信息；歌词是去掉时间轴后的纯文本，nickname 用作角落署名。 */
 internal data class LyricCardPayload(
     val title: String = "",
     val artist: String = "",
     val lyrics: String = "",
     val durationMs: Long = 0L,
     val positionMs: Long = 0L,
+    val nickname: String = "",
 ) {
     fun toJson(coverAvailable: Boolean): String = JSONObject().apply {
         put("title", title)
@@ -74,6 +75,7 @@ internal data class LyricCardPayload(
         put("lyrics", lyrics)
         put("durationMs", durationMs)
         put("positionMs", positionMs)
+        put("nickname", nickname)
         if (coverAvailable) {
             put("coverUrl", "https://$LYRIC_CARD_HOST${LYRIC_CARD_ASSET_PREFIX}$LYRIC_CARD_COVER_PATH")
         } else {
@@ -133,6 +135,7 @@ internal class LyricCardWebController(
         coverBytes: ByteArray?,
         durationMs: Long,
         positionMs: Long,
+        nickname: String = "",
     ) {
         val next = LyricCardPayload(
             title = song.title.trim(),
@@ -140,12 +143,15 @@ internal class LyricCardWebController(
             lyrics = lyrics.take(40_000),
             durationMs = durationMs.coerceAtLeast(0L),
             positionMs = positionMs.coerceAtLeast(0L),
+            nickname = nickname.trim().take(24),
         )
         val lyricsChanged = next.lyrics != payload.lyrics
+        val nicknameChanged = next.nickname != payload.nickname
         val coverChanged = coverBytes != null && !coverBytes.contentEquals(cover)
         payload = next
         if (coverBytes != null) cover = coverBytes
         if (lyricsChanged && webView != null) pushLyrics(next.lyrics)
+        if (nicknameChanged && webView != null) pushNickname(next.nickname)
         if (coverChanged && webView != null) {
             // 晚到的封面直接交给页面刷新配色，避免整页 reload 打断用户编辑。
             main.post {
@@ -175,6 +181,13 @@ internal class LyricCardWebController(
             "if(window.NovaLyricCard&&window.NovaLyricCard.applyNativeLyrics){" +
             "window.NovaLyricCard.applyNativeLyrics(t);" +
             "}else{window.__novaPendingLyrics=t;}})();"
+        main.post { webView?.evaluateJavascript(js, null) }
+    }
+
+    private fun pushNickname(nickname: String) {
+        val js = "(function(){var n=${JSONObject.quote(nickname)};" +
+            "if(window.NovaLyricCard&&window.NovaLyricCard.applyNativeSignature){" +
+            "window.NovaLyricCard.applyNativeSignature(n);}})();"
         main.post { webView?.evaluateJavascript(js, null) }
     }
 

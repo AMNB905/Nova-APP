@@ -30,14 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.lyrics.LrcParser
 import com.am.music.data.model.LyricLine
 import com.am.music.data.model.Song
 import com.am.music.ui.components.DialogImmersive
-import com.am.music.ui.components.navigationBarBottomPadding
 import com.am.music.ui.components.rememberCustomCover
-import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.player.lyricmv.loadCoverBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -60,6 +59,10 @@ internal fun LyricCardRoute(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    // 整页从创建、加载到 WebView 编辑态都保持系统栏隐藏，内容铺满整屏。
+    DialogImmersive()
+    val account by container.accountManager.session.collectAsStateWithLifecycle()
+    val nickname = account?.displayName?.trim().orEmpty()
     val song = remember { container.playbackManager.state.value.currentSong }
     if (song == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -113,13 +116,12 @@ internal fun LyricCardRoute(
                 coverBytes = coverBytes,
                 durationMs = durationMs,
                 positionMs = positionMs,
+                nickname = nickname,
                 onBack = onBack,
             )
         } else {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = statusBarTopPadding()),
+                modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -146,9 +148,9 @@ private fun LyricCardScreen(
     coverBytes: ByteArray?,
     durationMs: Long,
     positionMs: Long,
+    nickname: String,
     onBack: () -> Unit,
 ) {
-    DialogImmersive()
     val context = LocalContext.current.applicationContext
     val onBackState = rememberUpdatedState(onBack)
     var pageError by remember { mutableStateOf<String?>(null) }
@@ -157,22 +159,21 @@ private fun LyricCardScreen(
         LyricCardWebController(context).also { c ->
             c.onClose = { onBackState.value() }
             c.onPageError = { pageError = it }
-            c.update(song, lyrics, coverBytes, durationMs, positionMs)
+            c.update(song, lyrics, coverBytes, durationMs, positionMs, nickname)
         }
     }
 
-    LaunchedEffect(song.key, lyrics, coverBytes, durationMs, positionMs) {
-        controller.update(song, lyrics, coverBytes, durationMs, positionMs)
+    LaunchedEffect(song.key, lyrics, coverBytes, durationMs, positionMs, nickname) {
+        controller.update(song, lyrics, coverBytes, durationMs, positionMs, nickname)
     }
 
     BackHandler(enabled = true) { onBack() }
 
-    val bottomPad = maxOf(navigationBarBottomPadding(), 8.dp)
+    // 真·全屏沉浸：Web 页面一直铺到状态栏、挖孔和导航栏下方，不再用系统栏高度留出空白色带。
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(CARD_BG)
-            .padding(top = statusBarTopPadding(), bottom = bottomPad)
             .imePadding(),
     ) {
         key(generation) {

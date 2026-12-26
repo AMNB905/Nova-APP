@@ -131,10 +131,23 @@ button:disabled::after { display: none; }
   display: flex; justify-content: center; align-items: flex-start;
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable both-edges;
 }
-#preview { display: block; flex: none; margin: auto; border-radius: 14px; box-shadow: 0 8px 28px var(--shadow); cursor: default; }
+.preview-wrap {
+  position: relative; flex: none; margin: auto;
+  border-radius: 14px;
+}
+#preview { display: block; flex: none; margin: 0; border-radius: 14px; box-shadow: 0 8px 28px var(--shadow); cursor: default; }
 #preview.can-pick { cursor: pointer; }
 #preview.can-drag { cursor: grab; touch-action: pan-y; }
-#preview.dragging { cursor: grabbing; }
+#preview.range-direct { touch-action: none; }
+#preview.dragging, #preview.range-dragging { cursor: grabbing; }
+.range-overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; z-index: 2; }
+.range-box { position: absolute; border-radius: 8px; background: color-mix(in srgb, var(--primary) 17%, transparent); box-shadow: 0 0 0 1.5px var(--primary), 0 0 0 9999px rgba(8, 10, 18, 0.34); will-change: top, height; }
+.range-tag {
+  position: absolute; padding: 3px 9px; border-radius: 999px;
+  background: var(--primary); color: var(--on-primary);
+  font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 2px 8px var(--shadow); will-change: left, top;
+}
 .drawer-bar { display: none; }
 .preview-footer {
   width: 100%; max-width: 560px;
@@ -483,10 +496,12 @@ body.dragging .preview-pane { box-shadow: inset 0 0 0 3px var(--primary); }
     align-items: flex-start; scrollbar-gutter: auto;
     padding: 2px 0;
   }
+  .preview-wrap { border-radius: 10px; }
   #preview {
-    margin: auto;
+    margin: 0;
     border-radius: 10px; box-shadow: 0 4px 18px var(--shadow);
   }
+  .focus-bar { flex-wrap: wrap; justify-content: flex-end; }
   .preview-footer {
     max-width: none; gap: 4px 8px;
     transition: opacity .12s;

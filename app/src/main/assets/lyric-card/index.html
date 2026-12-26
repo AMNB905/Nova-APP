@@ -43,7 +43,13 @@
     </button>
 
     <div class="preview-stage" id="stage">
-      <canvas id="preview" aria-label="歌词卡片预览"></canvas>
+      <div class="preview-wrap" id="previewWrap">
+        <canvas id="preview" aria-label="歌词卡片预览"></canvas>
+        <div class="range-overlay" id="rangeOverlay" hidden aria-hidden="true">
+          <div class="range-box" id="rangeBox"></div>
+          <div class="range-tag" id="rangeTag"></div>
+        </div>
+      </div>
     </div>
 
     <div class="preview-footer">
@@ -53,7 +59,8 @@
         <span id="statusMsg" role="status" aria-live="polite"></span>
       </p>
       <div class="focus-bar" id="focusBar">
-        <span class="focus-hint" id="focusHint">点击图上句子可设为重点</span>
+        <span class="focus-hint" id="focusHint">点句设重点，滑动歌词选范围</span>
+        <button type="button" class="btn-text btn-compact" id="clearRange" hidden>显示全部</button>
         <button type="button" class="btn-text btn-compact" id="quickClearFocus" hidden>清除重点</button>
       </div>
     </div>
@@ -367,9 +374,9 @@
     <div class="switch-row export-wm-row">
       <div class="switch-text">
         <span>角落署名</span>
-        <small class="mono">by sw0721.me</small>
+        <small class="mono" id="wmSignature">by Nova</small>
       </div>
-      <button type="button" class="switch" role="switch" id="swWatermark" aria-label="角落署名 by sw0721.me"><i></i></button>
+      <button type="button" class="switch" role="switch" id="swWatermark" aria-label="角落署名 by Nova"><i></i></button>
     </div>
     <div class="export-actions">
       <button type="button" class="btn btn-lg" id="saveBtn">保存图片</button>

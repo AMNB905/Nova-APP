@@ -8,11 +8,10 @@ import {
   W, MONO, familyFor, setFont, wrapIn, drawLines, drawSpaced, rr, drawCoverFit, drawCoverCard,
   progressFraction, drawWave, drawQR, verticalHeight, drawVertical, rubyMetrics, wrapRubyIn, drawRubyLines,
 } from './common.js';
-import { createBlurCache, blurImage } from './blur.js';
+import { createBlurCache } from './blur.js';
 
 const PLACEHOLDER = '歌词会出现在这里';
 const QR_LABEL = '长按识别二维码收听';
-const SIGNATURE_TEXT = 'by sw0721.me';
 const SIG_FONT = 'italic 500 11.5px Georgia, "Noto Serif JP", "Noto Serif SC", "Times New Roman", serif';
 
 function drawSignature(ctx, env, color, rightX, y) {
@@ -22,17 +21,20 @@ function drawSignature(ctx, env, color, rightX, y) {
   ctx.fillStyle = color;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText(SIGNATURE_TEXT, rightX, y);
+  ctx.fillText(`by ${env.st.signature || 'Nova'}`, rightX, y);
   ctx.restore();
 }
 
 // Gaussian sigma in design px for the photo templates' blur levels.
 export const BLUR_SIGMA = { light: 6, mid: 14, heavy: 24 };
-// Preview and thumbnail layers are cached (dragging the 景深 crop or editing text never re-blurs);
-// export-sized layers are large (a 2160-wide square is ~19 MB), so exports blur once and drop them.
+// Preview and thumbnail layers are cached (dragging the 景深 crop or editing text never re-blurs).
+// Export layers are large too, so keep the last two (one template's far + near/mid layers) around:
+// toggling the signature or reopening the export dialog then skips the blur entirely. A new cover
+// changes the source object, so stale layers fall out of the two-entry LRU quickly.
 const blurCache = createBlurCache(6);
+const exportBlurCache = createBlurCache(2);
 function blurred(env, src, w, h, sigma) {
-  return env.purpose === 'export' ? blurImage(src, w, h, sigma) : blurCache.get(src, w, h, sigma);
+  return env.purpose === 'export' ? exportBlurCache.get(src, w, h, sigma) : blurCache.get(src, w, h, sigma);
 }
 
 // ---------- shared pieces ----------

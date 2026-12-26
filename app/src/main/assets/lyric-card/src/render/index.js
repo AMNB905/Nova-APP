@@ -81,11 +81,19 @@ function normalize(state) {
   const lineGap = LINE_GAPS.includes(state.lineGap) ? state.lineGap : 'normal';
   const watermark = state.watermark !== false;
   const showPhotoCover = state.showPhotoCover !== false;
+  const signature = String(state.signature ?? '').trim().replace(/\s+/g, ' ').slice(0, 24) || 'Nova';
+  let lyricRange = null;
+  const rawRange = state.lyricRange;
+  if (rawRange && Number.isInteger(rawRange.start) && Number.isInteger(rawRange.end)) {
+    const a = Math.max(0, Math.min(rawRange.start, rawRange.end));
+    const b = Math.max(0, Math.max(rawRange.start, rawRange.end));
+    lyricRange = { start: a, end: b };
+  }
   return {
     template: 'compact', title: '', artist: '', lyrics: '', parseMode: 'bilingual', focus: [], seed: FALLBACK_SEED,
     variant: 'content', font: 'sans', scale: 1, lineGap, watermark, showPhotoCover, align: 'left', showTrans: true, showRuby: true, ratio: 'auto',
     ...state,
-    dark, blur, depthX, lineGap, watermark, showPhotoCover,
+    dark, blur, depthX, lineGap, watermark, showPhotoCover, signature, lyricRange,
     extras: { ...EXTRA_DEFAULTS, ...(state.extras || {}) },
   };
 }
@@ -122,39 +130,70 @@ function solve(ctx, env, T) {
   return { p, h: env.H, dropped };
 }
 
+let measureCanvas = null;
+let measureCtx = null;
+
+function measureContext() {
+  if (!measureCanvas) {
+    measureCanvas = document.createElement('canvas');
+    measureCanvas.width = 1;
+    measureCanvas.height = 1;
+  }
+  if (!measureCtx) measureCtx = measureCanvas.getContext('2d');
+  measureCtx.setTransform(1, 0, 0, 1, 0, 0);
+  return measureCtx;
+}
+
 /**
- * Draw the card. Sets canvas.width/height. Returns design size, pixel size, the scale used,
- * hit boxes for lyric groups (design coordinates), how many groups a fixed ratio had to drop,
- * the ratio actually used, and for 景深 the crop (design px) so the app can drag it.
+ * Measure the current state once and return a reusable render plan.
+ * The preview uses the plan's height to choose its CSS width before painting, so it never has to
+ * render a full-size canvas twice, and the same plan is passed to renderCard to avoid solving again.
  */
-export function renderCard(canvas, state, assets, opts = {}) {
+export function planCard(state, assets, opts = {}) {
   const st = normalize(state);
   const name = TEMPLATES[st.template] ? st.template : 'compact';
   const T = TEMPLATES[name];
   const info = TEMPLATE_INFO[name];
   // os / ts: the original and translation as furigana segments (ruby folded into plain text when hidden).
   const showRuby = st.showRuby !== false;
-  const groups = groupsOf(st).map((g, idx) => ({ ...g, idx, os: rubySegments(g.o, showRuby), ts: rubySegments(g.t, showRuby) }));
-  const hasRubySeg = (segs) => segs.some((s) => s.r !== undefined);
-  const focus = new Set((st.focus || []).filter((i) => Number.isInteger(i) && i >= 0 && i < groups.length));
+  const allGroups = groupsOf(st).map((g, idx) => ({ ...g, idx, os: rubySegments(g.o, showRuby), ts: rubySegments(g.t, showRuby) }));
+  let groups = allGroups;
+  if (st.lyricRange && allGroups.length > 1) {
+    const a = Math.max(0, Math.min(st.lyricRange.start, allGroups.length - 1));
+    const b = Math.max(0, Math.min(st.lyricRange.end, allGroups.length - 1));
+    if (a <= b && (a > 0 || b < allGroups.length - 1)) groups = allGroups.slice(a, b + 1);
+  }
+  // Focus indices always refer to the full parsed lyric list, even while a display range is active.
+  const focus = new Set((st.focus || []).filter((i) => Number.isInteger(i) && i >= 0 && i < allGroups.length));
+  const hasVisibleFocus = groups.some((g) => focus.has(g.idx));
   const ratio = ratioFor(name, st.ratio);
   const H = RATIO_HEIGHT[ratio] || null;
   const analysis = assets.analysis || fallbackAnalysis();
   const mode = st.dark[name];
+  const hasRubySeg = (segs) => segs.some((s) => s.r !== undefined);
 
   const env = {
     st, assets, analysis, cover: assets.cover, fp: preset(st),
     pal: cardPalette({ seed: st.seed || FALLBACK_SEED, accent: analysis.accent, style: st.variant || 'content', mode, meanL: analysis.meanL }),
     darkMode: resolveDark(mode, analysis.meanL),
     lhScale: LINE_GAP_MULT[st.lineGap] || 1,
-    sup: info.supports, groups, focus, hasFocus: focus.size > 0, H, k: 1, hits: [], canvasH: 0,
+    sup: info.supports, groups, focus, hasFocus: hasVisibleFocus, H, k: 1, hits: [], canvasH: 0,
     ruby: { o: groups.some((g) => hasRubySeg(g.os)), t: !!st.showTrans && groups.some((g) => hasRubySeg(g.ts)) },
     purpose: opts.purpose || 'preview',
   };
 
-  const measureCtx = canvas.getContext('2d');
-  measureCtx.setTransform(1, 0, 0, 1, 0, 0);
-  const { p, h, dropped } = solve(measureCtx, env, T);
+  const { p, h, dropped } = solve(measureContext(), env, T);
+  return { name, T, info, env, p, h, dropped, ratio, allGroups };
+}
+
+/**
+ * Draw the card. Sets canvas.width/height. Returns design size, pixel size, the scale used,
+ * hit boxes for lyric groups (design coordinates), how many groups a fixed ratio had to drop,
+ * the ratio actually used, and for 景深 the crop (design px) so the app can drag it.
+ */
+export function renderCard(canvas, state, assets, opts = {}) {
+  const plan = opts.plan || planCard(state, assets, opts);
+  const { T, env, p, h, name, dropped, ratio } = plan;
 
   let k = Number(opts.scale) || 2;
   const maxArea = opts.maxArea || 16e6;
@@ -173,7 +212,7 @@ export function renderCard(canvas, state, assets, opts = {}) {
   T.layout(ctx, env, p, true);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  const crop = name === 'depth' ? depthCrop(st, analysis, h) : null;
+  const crop = name === 'depth' ? depthCrop(env.st, env.analysis, h) : null;
   return { width: W, height: h, pixelWidth: canvas.width, pixelHeight: canvas.height, scale: k, hits: env.hits, dropped, ratio, crop };
 }
 
@@ -181,7 +220,7 @@ export function renderCard(canvas, state, assets, opts = {}) {
 export function fontsToLoad(state) {
   const st = normalize(state);
   const fp = preset(st);
-  const text = [st.title, st.artist, st.lyrics, st.extras.noteText, st.extras.source, '长按识别二维码收听歌词会出现在这里']
+  const text = [st.title, st.artist, st.lyrics, st.extras.noteText, st.extras.source, st.signature, '长按识别二维码收听歌词会出现在这里']
     .join('').slice(0, 6000);
   const weights = [...new Set([fp.w.regular, fp.w.medium, fp.w.bold])];
   const out = [];
