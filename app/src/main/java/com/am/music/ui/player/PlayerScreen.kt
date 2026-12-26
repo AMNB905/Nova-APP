@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,15 +113,58 @@ fun PlayerScreen(
     // 大封面页 ↔ 歌词页的统一过渡进度：0 = 大封面页，1 = 歌词页完全就位。
     // 两页在过渡期间同时保留，封面本体由 FlyingCoverOverlay 连续搬运，其余界面各自淡入淡出。
     val lyricsMode = showLyrics && song != null
+    // 大封面页 ↔ 歌词页的两条进度：
+    // - pageProgress 只管背景与内容的淡入淡出（缓动曲线）；
+    // - coverProgress 只管飞行封面的位置/大小/圆角，用弹簧曲线落位并轻微回弹。
     val pageProgress = remember { Animatable(0f) }
+    val coverProgress = remember { Animatable(0f) }
+    // 这三个只在阶段切换时变化，不随动画逐帧重组整页
+    var coverFlightActive by remember { mutableStateOf(false) }
+    var lyricsLayerMounted by remember { mutableStateOf(false) }
+    var lyricsReady by remember { mutableStateOf(false) }
     LaunchedEffect(lyricsMode) {
         if (lyricsMode) {
-            pageProgress.animateTo(1f, tween(500, easing = Motion.EmphasizedDecel))
-        } else {
-            pageProgress.animateTo(0f, tween(420, easing = Motion.EmphasizedAccel))
+            // 先让歌词页完成首帧组合与布局（着色器、歌词列表等），再开始动画，避免第一帧卡顿
+            if (!coverFlightActive) withFrameNanos { }
+            lyricsLayerMounted = true
+            coverFlightActive = true
+            val pageJob = launch {
+                pageProgress.animateTo(1f, tween(440, easing = Motion.EmphasizedDecel))
+            }
+            coverProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 300f,
+                    visibilityThreshold = 0.001f,
+                ),
+            )
+            pageJob.join()
+            pageProgress.snapTo(1f)
+            coverProgress.snapTo(1f)
+            lyricsReady = true
+            coverFlightActive = false
+        } else if (coverProgress.value > 0.001f || pageProgress.value > 0.001f) {
+            coverFlightActive = true
+            val pageJob = launch {
+                pageProgress.animateTo(0f, tween(340, easing = Motion.EmphasizedAccel))
+            }
+            coverProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 320f,
+                    visibilityThreshold = 0.001f,
+                ),
+            )
+            pageJob.join()
+            pageProgress.snapTo(0f)
+            coverProgress.snapTo(0f)
+            lyricsLayerMounted = false
+            lyricsReady = false
+            coverFlightActive = false
         }
     }
-    val transitionProgress = pageProgress.value
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
@@ -351,12 +395,12 @@ Box(
         }
 
         val activeSong = song
-        val coverLayerVisible = !lyricsMode || transitionProgress < 0.9999f
-        val lyricsLayerVisible = activeSong != null && (lyricsMode || transitionProgress > 0.0001f)
-        val flyingVisible = transitionProgress > 0.0001f && transitionProgress < 0.9999f
-        val coverChromeAlpha = (1f - transitionProgress * 1.85f).coerceIn(0f, 1f)
-        val coverArtVisible = transitionProgress <= 0.0001f
-        val headerCoverVisible = transitionProgress >= 0.9999f
+        val coverLayerVisible = !lyricsMode || !lyricsReady
+        val lyricsLayerVisible = lyricsMode || lyricsLayerMounted
+        val flyingVisible = coverFlightActive
+        val coverArtVisible = !coverFlightActive
+        val headerCoverVisible = !coverFlightActive
+        val blockCoverGestures = coverLayerVisible && (lyricsMode || coverFlightActive)
         val coverSidePx = with(density) { 260.dp.toPx() }
         val sourceRect = coverCenter?.let { center ->
             Rect(
@@ -389,8 +433,9 @@ Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = coverChromeAlpha
-                        translationY = -(1f - coverChromeAlpha) * 10.dp.toPx()
+                        val alpha = (1f - pageProgress.value * 1.85f).coerceIn(0f, 1f)
+                        this.alpha = alpha
+                        translationY = -(1f - alpha) * 10.dp.toPx()
                     }
                     // 播放页隐藏了系统栏，状态栏 inset 会变 0；挖孔屏的 cutout 仍然存在，单独让位
                     .windowInsetsPadding(WindowInsets.displayCutout)
@@ -524,7 +569,7 @@ Box(
         }
 
         // 过渡期间盖住大封面页的手势层，避免正在淡出的封面顺手接管触摸
-        if (coverLayerVisible && transitionProgress > 0.0001f) {
+        if (blockCoverGestures) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -568,7 +613,7 @@ Box(
                 onOpenDownload = { showDownloadDialog = true },
                 onOpenSpeedPicker = { showSpeedDialog = true },
                 onOpenSleepTimer = { showSleepDialog = true },
-                revealProgress = transitionProgress,
+                revealProgress = { pageProgress.value },
                 showHeaderCover = headerCoverVisible,
                 onHeaderCoverBounds = { rect -> headerCoverRect = rect },
                 modifier = Modifier.fillMaxSize(),
@@ -582,7 +627,7 @@ Box(
                 customCover = customCover,
                 source = sourceRect,
                 target = targetRect,
-                progress = transitionProgress,
+                progress = { coverProgress.value },
             )
         }
 

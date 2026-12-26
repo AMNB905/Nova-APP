@@ -126,8 +126,8 @@ internal fun AmPlayerLyricsPage(
     onOpenDownload: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
-    /** 整页过渡进度：0 = 还在大封面页，1 = 歌词页完全就位。 */
-    revealProgress: Float = 1f,
+    /** 整页过渡进度：0 = 还在大封面页，1 = 歌词页完全就位。只在 graphicsLayer 里读取，避免逐帧重组整页。 */
+    revealProgress: () -> Float = { 1f },
     /** 小封面正在由飞行的封面接管时隐藏，落位后显示。 */
     showHeaderCover: Boolean = true,
     /** 顶部小封面的全局位置，用于「一镜到底」的落点。 */
@@ -149,15 +149,16 @@ internal fun AmPlayerLyricsPage(
     val thresholdPx = with(density) { AM_PULL_BACK_THRESHOLD.toPx() }
     val aligning = align.active
     val ready = lyricsState is LyricsUiState.Ready
-    val backdropAlpha = ((revealProgress - 0.04f) / 0.42f).coerceIn(0f, 1f)
-    val contentAlpha = ((revealProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
 
     Box(modifier = modifier.fillMaxSize()) {
         // 全屏背景：NeriPlayer 风格的封面取色流光；旧系统自动退回虚化封面 + 暗角
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer { alpha = backdropAlpha },
+                .graphicsLayer {
+                    val progress = revealProgress()
+                    alpha = ((progress - 0.04f) / 0.42f).coerceIn(0f, 1f)
+                },
         ) {
             AmPlayerBackdrop(
                 model = coverModel,
@@ -182,13 +183,14 @@ internal fun AmPlayerLyricsPage(
                 val compact = maxHeight < 600.dp
                 val progressHeight = 46.dp
                 val transportHeight = (maxHeight * 0.12f).coerceIn(64.dp, 100.dp)
-                val toolbarHeight = if (compact) 44.dp else 54.dp
-                val bottomPad = if (compact) 2.dp else 12.dp
+                val bottomPad = if (compact) 4.dp else 14.dp
 
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val progress = revealProgress()
+                            val contentAlpha = ((progress - 0.30f) / 0.70f).coerceIn(0f, 1f)
                             val shift = (1f - contentAlpha) * 16.dp.toPx()
                             translationY = pull.value + shift
                             alpha = (1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)) * contentAlpha
@@ -203,6 +205,7 @@ internal fun AmPlayerLyricsPage(
                         sleepRemainingSeconds = sleepRemainingSeconds,
                         soundEffectOn = soundEffectOn,
                         onToggleFavorite = onToggleFavorite,
+                        onOpenQueue = onOpenQueue,
                         onOpenSpeedPicker = onOpenSpeedPicker,
                         onOpenSleepTimer = onOpenSleepTimer,
                         onOpenSoundEffect = onOpenSoundEffect,
@@ -328,12 +331,6 @@ internal fun AmPlayerLyricsPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(transportHeight),
-                        )
-                        AmPlayerToolbar(
-                            onOpenQueue = onOpenQueue,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(toolbarHeight),
                         )
                     }
                 }

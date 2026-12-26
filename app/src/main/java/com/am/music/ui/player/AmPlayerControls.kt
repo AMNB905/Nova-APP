@@ -73,8 +73,8 @@ import com.am.music.util.formatDuration
  * 歌词页（打开歌词后的整页）的头部与底部控件。
  *
  * 版式延续 AM++ 手机端播放页：
- * - 顶部：小封面 + 歌名/歌手 + 收藏星标 + 更多；
- * - 底部：进度条（已播 / 剩余）→ 上一首 / 播放暂停 / 下一首 → 队列。
+ * - 顶部：小封面 + 歌名/歌手 + 播放列表 + 收藏星标 + 更多；
+ * - 底部：进度条（已播 / 剩余）→ 上一首 / 播放暂停 / 下一首。
  *
  * 沉浸式（清屏）、音量条与返回按钮已移除；回封面统一走系统返回键。
  */
@@ -96,6 +96,7 @@ internal fun AmPlayerHeader(
     sleepRemainingSeconds: Long,
     soundEffectOn: Boolean,
     onToggleFavorite: () -> Unit,
+    onOpenQueue: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSoundEffect: () -> Unit,
@@ -125,7 +126,7 @@ internal fun AmPlayerHeader(
                     .onGloballyPositioned { coords ->
                         onCoverBounds(coords.boundsInRoot())
                     }
-                    .background(Color.White.copy(alpha = 0.12f)),
+                    .background(Color.White.copy(alpha = if (showCoverImage) 0.12f else 0f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (showCoverImage && coverModel != null) {
@@ -176,7 +177,11 @@ internal fun AmPlayerHeader(
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
+        AmRoundButton(onClick = onOpenQueue) {
+            AmQueueGlyph(modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(4.dp))
         AmRoundButton(onClick = onToggleFavorite, haptic = true) {
             AmStarGlyph(
                 filled = isFavorite,
@@ -184,7 +189,7 @@ internal fun AmPlayerHeader(
                 tint = Color.White.copy(alpha = if (isFavorite) 1f else 0.88f),
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         Box {
             AmRoundButton(onClick = { menuExpanded = true }) {
                 AmMoreGlyph(modifier = Modifier.size(20.dp))
@@ -373,28 +378,6 @@ internal fun AmTransportRow(
     }
 }
 
-/** 底栏只保留队列入口（沉浸式与返回按钮已移除），沿用 AM++ 的右侧三分之一位置。 */
-@Composable
-internal fun AmPlayerToolbar(
-    onOpenQueue: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(2f))
-        AmTapBox(
-            onClick = onOpenQueue,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            scale = 0.9f,
-        ) {
-            AmQueueGlyph(modifier = Modifier.size(24.dp))
-        }
-    }
-}
 
 /**
  * 通用胶囊滑条：细轨道 + 白色已播段；按下时轨道略微变粗。
