@@ -453,11 +453,11 @@ private fun CoverFlowBackdropApi33(
                 shader.setFloatUniform("uResolution", w, h)
                 shader.setFloatUniform("uTime", timeSeconds)
                 shader.setFloatUniform("uMotion", if (isPlaying) 1f else 0.45f)
-                shader.setColorUniform("uC0", colors[0])
-                shader.setColorUniform("uC1", colors[1])
-                shader.setColorUniform("uC2", colors[2])
-                shader.setColorUniform("uC3", colors[3])
-                shader.setColorUniform("uC4", colors[4])
+                shader.setArgbUniform("uC0", colors[0])
+                shader.setArgbUniform("uC1", colors[1])
+                shader.setArgbUniform("uC2", colors[2])
+                shader.setArgbUniform("uC3", colors[3])
+                shader.setArgbUniform("uC4", colors[4])
                 renderer.paint.setShader(shader)
                 canvas.nativeCanvas.drawRect(0f, 0f, w, h, renderer.paint)
             }
@@ -492,7 +492,7 @@ private class CoverFlowRenderer {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun RuntimeShader.setColorUniform(name: String, argb: Int) {
+private fun RuntimeShader.setArgbUniform(name: String, argb: Int) {
     setFloatUniform(
         name,
         ((argb ushr 16) and 0xFF) / 255f,
