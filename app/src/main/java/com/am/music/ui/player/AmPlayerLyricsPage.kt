@@ -126,6 +126,7 @@ internal fun AmPlayerLyricsPage(
     onOpenDownload: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    livePosition: (() -> Long)? = null,
     /** 整页过渡进度：0 = 还在大封面页，1 = 歌词页完全就位。只在 graphicsLayer 里读取，避免逐帧重组整页。 */
     revealProgress: () -> Float = { 1f },
     /** 小封面正在由飞行的封面接管时隐藏，落位后显示。 */
@@ -302,6 +303,7 @@ internal fun AmPlayerLyricsPage(
                                     pullThresholdPx = thresholdPx,
                                     alignTargetIndex = if (aligning) align.targetIndex else null,
                                     drawScrim = false,
+                                    livePosition = livePosition,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

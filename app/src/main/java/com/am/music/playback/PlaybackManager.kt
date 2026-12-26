@@ -446,6 +446,7 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
         _state.update { it.copy(positionMs = target) }
         controller?.seekTo(target)
         syncState()
+        stateSync.recordSeek(target)
     }
 
     // ------------------------------------------------------------------ 队列编辑
@@ -484,6 +485,9 @@ class PlaybackManager(context: Context, private val settings: SettingsRepository
     private fun toast(text: String) = PlaybackNotice.brief(text)
 
     // ------------------------------------------------------------------ 状态同步
+
+    /** 逐帧读取的实时播放位置（采样时刻 + 经过时间外推），供歌词高亮与音频严格对齐。 */
+    fun livePositionMs(): Long = stateSync.livePositionMs()
 
     private fun syncState() = stateSync.sync()
 

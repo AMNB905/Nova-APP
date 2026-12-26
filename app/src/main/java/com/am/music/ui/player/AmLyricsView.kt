@@ -71,6 +71,8 @@ internal fun AmLyricsView(
     alignTargetIndex: Int? = null,
     /** 独立歌词页自带整屏背景，不再叠这层暗角；单独使用（如旧清屏页）时保持默认开启。 */
     drawScrim: Boolean = true,
+    /** 逐帧读取的实时播放位置；提供后歌词高亮直接跟音频时钟走，不再依赖 500ms 状态刷新。 */
+    livePosition: (() -> Long)? = null,
 ) {
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -138,6 +140,13 @@ internal fun AmLyricsView(
             },
             update = { view ->
                 view.acceptsInput = !aligning
+                // 逐帧直接读实时播放位置（锚在采样时刻 + 按经过时间外推），
+                // 不再让引擎用迟到的 500ms 状态样本慢慢追，避免歌词高亮慢半拍。
+                view.playbackPositionReader = if (aligning || livePosition == null) {
+                    null
+                } else {
+                    { livePosition().coerceAtLeast(0L) }
+                }
                 view.pullThresholdPx = pullThresholdPx
                 view.onBlankTap = if (aligning) null else onBackToCover
                 view.onPull = if (aligning) null else onPull

@@ -195,6 +195,7 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     fun next() = container.playbackManager.next()
     fun previous() = container.playbackManager.previous()
     fun seekTo(positionMs: Long) = container.playbackManager.seekTo(positionMs)
+    fun livePositionMs(): Long = container.playbackManager.livePositionMs()
     fun cyclePlayMode() = container.playbackManager.cyclePlayMode()
 
     fun cycleSpeed() = container.playbackManager.cycleSpeed()

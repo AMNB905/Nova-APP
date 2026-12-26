@@ -613,6 +613,7 @@ Box(
                 onOpenDownload = { showDownloadDialog = true },
                 onOpenSpeedPicker = { showSpeedDialog = true },
                 onOpenSleepTimer = { showSleepDialog = true },
+                livePosition = viewModel::livePositionMs,
                 revealProgress = { pageProgress.value },
                 showHeaderCover = headerCoverVisible,
                 onHeaderCoverBounds = { rect -> headerCoverRect = rect },
