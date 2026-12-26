@@ -35,6 +35,7 @@ import com.am.music.ui.playlists.AddSongsScreen
 import com.am.music.ui.playlists.PlaylistDetailScreen
 import com.am.music.ui.playlists.PlaylistsScreen
 import com.am.music.ui.player.PlayerScreen
+import com.am.music.ui.player.lyriccard.LyricCardRoute
 import com.am.music.ui.player.lyricmv.LyricMvRoute
 import com.am.music.ui.queue.QueueScreen
 import com.am.music.ui.ranking.RankingScreen
@@ -337,6 +338,9 @@ fun AppNavGraph(
                 onOpenLyricMv = {
                     navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
                 },
+                onOpenLyricCard = {
+                    navController.navigate(Screen.LyricCard.route) { launchSingleTop = true }
+                },
             )
         }
         // 歌词 MV 是顶层独立页面（对齐参考项目 AppPage.LYRIC_MV 的切换方式）：
@@ -349,6 +353,18 @@ fun AppNavGraph(
             popExitTransition = { fadeOut(tween(Motion.SWAP)) },
         ) {
             LyricMvRoute(
+                container = container,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(
+            route = Screen.LyricCard.route,
+            enterTransition = { fadeIn(tween(Motion.SWAP)) },
+            exitTransition = { fadeOut(tween(Motion.SWAP)) },
+            popEnterTransition = { fadeIn(tween(Motion.SWAP)) },
+            popExitTransition = { fadeOut(tween(Motion.SWAP)) },
+        ) {
+            LyricCardRoute(
                 container = container,
                 onBack = { navController.popBackStack() },
             )

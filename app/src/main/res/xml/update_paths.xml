@@ -2,4 +2,6 @@
 <paths>
     <!-- 应用内更新的下载落地目录：cacheDir/update/ -->
     <cache-path name="update" path="update/" />
+    <!-- 歌词卡片分享的临时 PNG：cacheDir/lyric-card/ -->
+    <cache-path name="lyric_card" path="lyric-card/" />
 </paths>

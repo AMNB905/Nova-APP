@@ -121,6 +121,7 @@ internal fun AmPlayerLyricsPage(
     onNext: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenLyricMv: () -> Unit,
+    onOpenLyricCard: () -> Unit,
     onShareToFriend: () -> Unit,
     onOpenSoundEffect: () -> Unit,
     onOpenDownload: () -> Unit,
@@ -213,6 +214,7 @@ internal fun AmPlayerLyricsPage(
                         onOpenDownload = onOpenDownload,
                         onShareToFriend = onShareToFriend,
                         onOpenLyricMv = onOpenLyricMv,
+                        onOpenLyricCard = onOpenLyricCard,
                         showCoverImage = showHeaderCover,
                         onCoverBounds = onHeaderCoverBounds,
                         modifier = Modifier

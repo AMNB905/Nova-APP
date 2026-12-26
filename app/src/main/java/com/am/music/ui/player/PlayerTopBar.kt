@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -97,6 +98,7 @@ internal fun PlayerTopBar(
     onToggleFavorite: () -> Unit,
     onEnterClearScreen: () -> Unit,
     onOpenLyricMv: () -> Unit,
+    onOpenLyricCard: () -> Unit,
     speed: Float,
     sleepRemainingSeconds: Long,
     onOpenSpeedPicker: () -> Unit,
@@ -183,6 +185,14 @@ internal fun PlayerTopBar(
                         onClick = {
                             onMenuExpandedChange(false)
                             onOpenLyricMv()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("歌词卡片") },
+                        leadingIcon = { Icon(Icons.Default.Photo, contentDescription = null) },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onOpenLyricCard()
                         },
                     )
                     // 队列在下方播放条右侧已经有一个图标入口了，菜单里再放一遍是重复的

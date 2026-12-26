@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.DropdownMenu
@@ -103,6 +104,7 @@ internal fun AmPlayerHeader(
     onOpenDownload: () -> Unit,
     onShareToFriend: () -> Unit,
     onOpenLyricMv: () -> Unit,
+    onOpenLyricCard: () -> Unit,
     showCoverImage: Boolean = true,
     onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -231,6 +233,14 @@ internal fun AmPlayerHeader(
                     onClick = {
                         menuExpanded = false
                         onOpenLyricMv()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("歌词卡片") },
+                    leadingIcon = { Icon(Icons.Default.Photo, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onOpenLyricCard()
                     },
                 )
                 DropdownMenuItem(

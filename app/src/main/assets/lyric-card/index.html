@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>歌词卡片</title>
+<meta name="description" content="填入封面和歌词，生成一张分享用的歌词图片。">
+<meta name="theme-color" content="#F7F9FF">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-title" content="歌词卡片">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="styles/app.css">
+<style id="dynTheme"></style>
+</head>
+<body>
+<noscript><p class="noscript">这个页面需要开启 JavaScript 才能使用。</p></noscript>
+
+<header class="appbar">
+  <button class="icon-btn appbar-back" id="backBtn" type="button" aria-label="返回" title="返回">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <h1>歌词卡片</h1>
+  <button class="btn-text" id="resetBtn" type="button">清除所有</button>
+  <button class="btn" id="exportBtn" type="button">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>导出</span>
+  </button>
+</header>
+
+<main class="layout">
+  <section class="preview-pane" id="pane" aria-label="预览">
+    <!-- 手机端进入「内容」编辑时折叠为紧凑条，把空间留给输入框 -->
+    <button type="button" class="mini-preview" id="miniPreviewBtn" aria-label="展开实时预览">
+      <canvas id="miniThumb" width="72" height="90" aria-hidden="true"></canvas>
+      <span class="mini-info">
+        <strong id="miniTitle">紧凑模板</strong>
+        <span class="mono" id="miniSize">1080 × 1620 px</span>
+      </span>
+      <span class="mini-pill">
+        <span>看预览</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+    </button>
+
+    <div class="preview-stage" id="stage">
+      <canvas id="preview" aria-label="歌词卡片预览"></canvas>
+    </div>
+
+    <div class="preview-footer">
+      <p class="statusline">
+        <span class="mono" id="statusSize"></span>
+        <span id="statusWarn"></span>
+        <span id="statusMsg" role="status" aria-live="polite"></span>
+      </p>
+      <div class="focus-bar" id="focusBar">
+        <span class="focus-hint" id="focusHint">点击图上句子可设为重点</span>
+        <button type="button" class="btn-text btn-compact" id="quickClearFocus" hidden>清除重点</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel" id="editorPanel" aria-label="设置">
+    <!-- 手机端抽屉顶栏：下滑或轻点收起，看完整预览 -->
+    <div class="drawer-bar" id="drawerBar">
+      <button type="button" class="drawer-handle-btn" id="drawerCollapseBtn" aria-label="收起设置面板，查看完整预览">
+        <span class="drawer-handle" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    <!-- 桌面端常驻顶部；手机端对应底部导航的「模板」页 -->
+    <section class="card template-card" id="panel-template" aria-label="模板与比例">
+      <div class="row-block">
+        <h2 class="card-title">模板</h2>
+        <div class="tiles" id="tiles">
+          <button type="button" class="tile" data-t="compact"><canvas width="160" height="200" aria-hidden="true"></canvas><span>紧凑</span></button>
+          <button type="button" class="tile" data-t="classic"><canvas width="160" height="200" aria-hidden="true"></canvas><span>经典</span></button>
+          <button type="button" class="tile" data-t="immersive"><canvas width="160" height="200" aria-hidden="true"></canvas><span>沉浸</span></button>
+          <button type="button" class="tile" data-t="depth"><canvas width="160" height="200" aria-hidden="true"></canvas><span>景深</span></button>
+          <button type="button" class="tile" data-t="quiet"><canvas width="160" height="200" aria-hidden="true"></canvas><span>留白</span></button>
+        </div>
+      </div>
+      <div class="row-block">
+        <h3 class="label">图片比例</h3>
+        <div class="seg" role="group" aria-label="图片比例" id="ratioSeg">
+          <button type="button" data-v="auto">长图</button>
+          <button type="button" data-v="4:5">4:5</button>
+          <button type="button" data-v="9:16">9:16</button>
+          <button type="button" data-v="1:1">1:1</button>
+        </div>
+        <span class="helper" id="ratioHelp" hidden>沉浸和景深以封面画面为背景，没有长图。</span>
+      </div>
+      <div class="row-block" id="blurRow" hidden>
+        <h3 class="label">背景模糊</h3>
+        <div class="seg" role="group" aria-label="背景模糊" id="blurSeg">
+          <button type="button" data-v="light">轻</button>
+          <button type="button" data-v="mid">中</button>
+          <button type="button" data-v="heavy">重</button>
+        </div>
+      </div>
+      <div class="row-block" id="cropRow" hidden>
+        <div class="label label-row">
+          <label for="fCrop">取景</label>
+          <button type="button" class="btn-text btn-compact" id="cropAuto">自动</button>
+        </div>
+        <input type="range" id="fCrop" min="0" max="100" step="1" aria-describedby="cropHelp">
+        <span class="helper" id="cropHelp">默认对准封面的视觉重心。也可以在预览图上左右拖动。</span>
+      </div>
+      <div class="switch-row" id="photoCoverRow" hidden>
+        <span>显示左上角封面</span>
+        <button type="button" class="switch" role="switch" id="swPhotoCover" aria-label="显示左上角封面"><i></i></button>
+      </div>
+    </section>
+
+    <!-- 桌面端分类标签 -->
+    <div class="tabs" role="tablist" aria-label="设置分类" id="tabs">
+      <button type="button" role="tab" id="tab-content" aria-controls="panel-content" data-tab="content"><span>内容</span><i></i></button>
+      <button type="button" role="tab" id="tab-color" aria-controls="panel-color" data-tab="color"><span>配色</span><i></i></button>
+      <button type="button" role="tab" id="tab-type" aria-controls="panel-type" data-tab="type"><span>文字</span><i></i></button>
+      <button type="button" role="tab" id="tab-extra" aria-controls="panel-extra" data-tab="extra"><span>附加</span><i></i></button>
+    </div>
+
+    <!-- 内容 -->
+    <section class="card tabpanel" role="tabpanel" id="panel-content" aria-labelledby="tab-content">
+      <details class="guide-disclosure" id="guideDisclosure">
+        <summary class="guide-summary">
+          <span class="guide-summary-left">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v5.5M12 7.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span>怎么快速拿封面和歌词？</span>
+          </span>
+          <svg class="focus-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </summary>
+        <ul class="guide-list">
+          <li><strong>本地音乐 / 歌词文件</strong>：点歌词栏旁「导入文件」或直接拖入 <code>.m4a</code>、<code>.mp3</code>、<code>.flac</code>、<code>.lrc</code>、<code>.ttml</code>，自动提取封面、歌名、歌手并点选歌词片段。</li>
+          <li><strong>网易云音乐</strong>：播放页长按封面即可保存高清原图；点击进入歌词后再长按任意一句，可多选复制（勾选译文会一并复制，粘贴进来自动双语排版）。</li>
+          <li><strong>QQ 音乐</strong>：播放页右上角「…」可保存封面；进入歌词页长按即可多选复制。</li>
+          <li><strong>电脑端 / 通用</strong>：截好封面回到页面直接 <code>Ctrl+V</code> 粘贴替换；歌词栏点「粘贴替换」一键填入，带时间轴的 LRC 歌词会自动清洗。</li>
+        </ul>
+      </details>
+
+      <button type="button" class="cover-card" id="coverBtn">
+        <canvas id="coverThumb" width="144" height="144" aria-hidden="true"></canvas>
+        <span class="cover-card-body">
+          <strong>更换封面</strong>
+          <span class="helper">点此选图，或拖入图片 / 音乐 / 歌词</span>
+        </span>
+        <span class="cover-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 17l5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </span>
+      </button>
+
+      <div class="grid2">
+        <label class="field" for="fTitle"><span>歌名</span><input id="fTitle" autocomplete="off" maxlength="120" placeholder="输入歌名"></label>
+        <label class="field" for="fArtist"><span>歌手</span><input id="fArtist" autocomplete="off" maxlength="120" placeholder="输入歌手"></label>
+      </div>
+
+      <div class="field-wrap">
+        <div class="field-head">
+          <label class="label" for="fLyrics">歌词</label>
+          <div class="field-tools">
+            <button type="button" class="btn-text btn-compact" id="importMediaBtn">导入文件</button>
+            <button type="button" class="btn-text btn-compact" id="pasteLyricsBtn">粘贴替换</button>
+            <button type="button" class="btn-text btn-compact" id="clearLyricsBtn">清空</button>
+          </div>
+        </div>
+        <div class="field field-bare">
+          <textarea id="fLyrics" rows="7" spellcheck="false" placeholder="粘贴或输入歌词，LRC 时间轴会自动去掉"></textarea>
+        </div>
+        <span class="helper">从音乐软件复制的 LRC 歌词会自动去掉时间轴。日文注音写成 漢字《かんじ》，要给假名或一部分汉字注音时在前面加 ｜，如 ｜明日《あした》。</span>
+      </div>
+
+      <div class="row-block">
+        <h3 class="label">歌词排列</h3>
+        <div class="seg" role="group" aria-label="歌词排列方式" id="modeSeg">
+          <button type="button" data-v="bilingual">交替双语</button>
+          <button type="button" data-v="blocks">空行分段</button>
+          <button type="button" data-v="single">纯单语</button>
+        </div>
+        <span class="helper" id="modeHelp"></span>
+      </div>
+
+      <details class="focus-disclosure" id="focusDisclosure">
+        <summary class="focus-summary">
+          <span class="focus-summary-left">
+            <span class="focus-title">重点句（可选）</span>
+            <span class="focus-badge" id="focusBadge">未选</span>
+          </span>
+          <svg class="focus-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </summary>
+        <div class="focus-body">
+          <div class="section-head">
+            <p class="helper">不选时每句同等显示，也可直接点预览图。</p>
+            <button type="button" class="btn-text btn-compact" id="pickClear" disabled>清除</button>
+          </div>
+          <div class="picklist" id="pickList" role="group" aria-label="选择重点句"></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 配色 -->
+    <section class="card tabpanel" role="tabpanel" id="panel-color" aria-labelledby="tab-color" hidden>
+      <div class="row-block">
+        <div class="section-head">
+          <h3 class="label">从封面取的颜色</h3>
+          <button type="button" class="btn-tonal btn-compact" id="eyedropBtn" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M19.5 4.5a2.12 2.12 0 0 0-3 0L14 7l-1.3-1.3a1 1 0 1 0-1.4 1.4l.8.8-6.6 6.6a2 2 0 0 0-.5.9l-.9 3.6 3.6-.9a2 2 0 0 0 .9-.5l6.6-6.6.8.8a1 1 0 1 0 1.4-1.4L16 9l2.5-2.5a2.12 2.12 0 0 0 1-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>从封面吸色</span>
+          </button>
+        </div>
+        <div class="swatches" id="swatches"></div>
+        <div class="eyedrop-box" id="eyedropBox" hidden>
+          <div class="eyedrop-stage" id="eyedropStage">
+            <canvas id="eyedropCanvas" width="240" height="240" aria-label="点击或拖动封面取色"></canvas>
+            <div class="eyedrop-loupe" id="eyedropLoupe" hidden></div>
+          </div>
+          <div class="eyedrop-bar">
+            <span class="eyedrop-dot" id="eyedropDot"></span>
+            <span class="mono" id="eyedropHex">#5DAEE6</span>
+            <span class="helper">点按或拖动封面取色</span>
+            <button type="button" class="btn-text btn-compact" id="eyedropDone">完成</button>
+          </div>
+        </div>
+      </div>
+      <div class="row-block">
+        <h3 class="label">明暗</h3>
+        <div class="seg" role="group" aria-label="明暗" id="darkSeg">
+          <button type="button" data-v="auto">自动</button>
+          <button type="button" data-v="light">浅色</button>
+          <button type="button" data-v="dark">深色</button>
+        </div>
+        <span class="helper" id="darkHelp">自动：暗的封面出深色卡，亮的封面出浅色卡。</span>
+      </div>
+      <p class="helper">换封面会重新取色，页面自身配色也会同步跟随。</p>
+    </section>
+
+    <!-- 文字 -->
+    <section class="card tabpanel" role="tabpanel" id="panel-type" aria-labelledby="tab-type" hidden>
+      <div class="row-block">
+        <h3 class="label">字体</h3>
+        <div class="chips" id="fontChips">
+          <button type="button" class="chip" data-v="sans">黑体</button>
+          <button type="button" class="chip" data-v="serif">明朝</button>
+          <button type="button" class="chip" data-v="round">圆体</button>
+          <button type="button" class="chip" data-v="hand">手写</button>
+          <button type="button" class="chip" data-v="custom" id="customChip" hidden><span class="chip-label">导入的字体</span></button>
+          <button type="button" class="chip chip-add" id="fontBtn">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+            <span>导入字体</span>
+          </button>
+        </div>
+        <span class="helper" id="fontHelp">没联网时用系统自带字体。导入的字体仅保存在本机。</span>
+      </div>
+      <div class="row-block">
+        <div class="label label-row">
+          <label for="fScale">字号</label>
+          <button type="button" class="output-reset mono" id="scaleReset" title="点击恢复 100%"><output id="scaleOut">100%</output></button>
+        </div>
+        <input type="range" id="fScale" min="80" max="130" step="5">
+      </div>
+      <div class="row-block">
+        <h3 class="label">行距</h3>
+        <div class="seg" role="group" aria-label="行距" id="lineGapSeg">
+          <button type="button" data-v="tight">紧凑</button>
+          <button type="button" data-v="normal">标准</button>
+          <button type="button" data-v="loose">宽松</button>
+        </div>
+      </div>
+      <div class="row-block">
+        <h3 class="label">对齐</h3>
+        <div class="seg" role="group" aria-label="对齐" id="alignSeg">
+          <button type="button" data-v="left">左对齐</button>
+          <button type="button" data-v="center">居中</button>
+        </div>
+      </div>
+      <div class="switch-row">
+        <span>显示译文</span>
+        <button type="button" class="switch" role="switch" id="swTrans" aria-label="显示译文"><i></i></button>
+      </div>
+      <div class="switch-row" id="rubyRow" hidden>
+        <span>显示注音</span>
+        <button type="button" class="switch" role="switch" id="swRuby" aria-label="显示注音"><i></i></button>
+      </div>
+    </section>
+
+    <!-- 附加 -->
+    <section class="card tabpanel" role="tabpanel" id="panel-extra" aria-labelledby="tab-extra" hidden>
+      <p class="helper">图上默认只有封面、歌名、歌手和歌词，需要时再开启下面这些。</p>
+      <div class="extra" data-x="date">
+        <div class="switch-row">
+          <div class="switch-text"><span>日期</span><small>角落里的一行小字，可改成任意文字</small></div>
+          <button type="button" class="switch" role="switch" aria-label="日期"><i></i></button>
+        </div>
+        <label class="field field-sm" for="fDate"><span>印记文字</span><input id="fDate" autocomplete="off" maxlength="40"></label>
+      </div>
+      <div class="extra" data-x="note">
+        <div class="switch-row">
+          <div class="switch-text"><span>角落小字</span><small>只在留白模板里出现，放在左下角</small></div>
+          <button type="button" class="switch" role="switch" aria-label="角落小字"><i></i></button>
+        </div>
+        <label class="field field-sm" for="fNote"><span>小字内容</span><input id="fNote" autocomplete="off" maxlength="60" placeholder="比如：ここはまだ夏。"></label>
+      </div>
+      <div class="extra" data-x="progress">
+        <div class="switch-row">
+          <div class="switch-text"><span>进度条</span><small>标出这句在歌里的位置</small></div>
+          <button type="button" class="switch" role="switch" aria-label="进度条"><i></i></button>
+        </div>
+        <div class="grid2">
+          <label class="field field-sm" for="fCur"><span>当前</span><input id="fCur" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="01:52"></label>
+          <label class="field field-sm" for="fDur"><span>总长</span><input id="fDur" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="04:05"></label>
+        </div>
+      </div>
+      <div class="extra" data-x="qr">
+        <div class="switch-row">
+          <div class="switch-text"><span>二维码</span><small>填了链接才会出现，紧凑和经典模板可用</small></div>
+          <button type="button" class="switch" role="switch" aria-label="二维码"><i></i></button>
+        </div>
+        <label class="field field-sm" for="fLink"><span>歌曲链接</span><input id="fLink" inputmode="url" autocomplete="off" maxlength="500" placeholder="粘贴歌曲的分享链接"></label>
+        <label class="field field-sm" for="fSource"><span>来源（可空）</span><input id="fSource" autocomplete="off" maxlength="40" placeholder="比如：网易云音乐"></label>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<!-- 手机端底部导航栏（Material 3 Navigation Bar） -->
+<nav class="bottom-nav" id="mobileNav" role="tablist" aria-label="编辑切换">
+  <button type="button" role="tab" data-mtab="content" aria-selected="true">
+    <span class="nav-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </span>
+    <span>内容</span>
+  </button>
+  <button type="button" role="tab" data-mtab="template" aria-selected="false">
+    <span class="nav-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3.5" y="4" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </span>
+    <span>模板</span>
+  </button>
+  <button type="button" role="tab" data-mtab="color" aria-selected="false">
+    <span class="nav-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.5" cy="10" r="1.2" fill="currentColor"/><circle cx="14.5" cy="10" r="1.2" fill="currentColor"/><circle cx="12" cy="14.5" r="1.2" fill="currentColor"/></svg>
+    </span>
+    <span>配色</span>
+  </button>
+  <button type="button" role="tab" data-mtab="type" aria-selected="false">
+    <span class="nav-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 6h14M12 6v13M8.5 19h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </span>
+    <span>文字</span>
+  </button>
+  <button type="button" role="tab" data-mtab="extra" aria-selected="false">
+    <span class="nav-pill" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 8h16M4 16h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="8" r="2.2" fill="var(--surface-low)" stroke="currentColor" stroke-width="1.8"/><circle cx="15" cy="16" r="2.2" fill="var(--surface-low)" stroke="currentColor" stroke-width="1.8"/></svg>
+    </span>
+    <span>附加</span>
+  </button>
+</nav>
+
+<div class="scrim" id="exportDlg" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="exportTitle" tabindex="-1">
+    <header class="dialog-head">
+      <button type="button" class="icon-btn" id="exportClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <h2 id="exportTitle">导出图片</h2>
+    </header>
+    <div class="export-stage"><img id="exportImg" alt="生成的歌词图片"></div>
+    <div class="export-meta"><span id="exportHint">长按图片也能直接保存</span><span id="exportInfo" class="mono"></span></div>
+    <div class="switch-row export-wm-row">
+      <div class="switch-text">
+        <span>角落署名</span>
+        <small class="mono">by sw0721.me</small>
+      </div>
+      <button type="button" class="switch" role="switch" id="swWatermark" aria-label="角落署名 by sw0721.me"><i></i></button>
+    </div>
+    <div class="export-actions">
+      <button type="button" class="btn btn-lg" id="saveBtn">保存图片</button>
+      <div class="grid2">
+        <button type="button" class="btn-tonal btn-lg" id="shareBtn" hidden>分享</button>
+        <button type="button" class="btn-outlined btn-lg" id="copyBtn" hidden>复制图片</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="lyricPickDlg" hidden>
+  <div class="dialog lyric-pick-dialog" role="dialog" aria-modal="true" aria-labelledby="lyricPickTitle" tabindex="-1">
+    <header class="dialog-head lyric-pick-head">
+      <button type="button" class="icon-btn" id="lyricPickClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="lyric-pick-titles">
+        <h2 id="lyricPickTitle">选择歌词片段</h2>
+        <span class="helper" id="lyricPickSub">轻点句子多选，可跳过中间句</span>
+      </div>
+      <button type="button" class="btn-text btn-compact" id="lyricPickClear" disabled>重选</button>
+    </header>
+    <div class="lyric-pick-list" id="lyricPickList" role="group" aria-label="点选要分享的歌词"></div>
+    <div class="switch-row lyric-time-row" id="lyricTimeRow" hidden>
+      <div class="switch-text">
+        <span>同步开启进度条</span>
+        <small class="mono" id="lyricTimePreview">00:00 / 00:00</small>
+      </div>
+      <button type="button" class="switch" role="switch" id="swSyncProgress" aria-label="同步开启进度条"><i></i></button>
+    </div>
+    <div class="lyric-pick-actions">
+      <button type="button" class="btn btn-lg" id="lyricPickApply" disabled>请点选要分享的歌词</button>
+    </div>
+  </div>
+</div>
+
+<div class="snackbar" id="snack" role="status" aria-live="polite"></div>
+<input type="file" id="coverInput" accept="image/*" hidden>
+<input type="file" id="mediaInput" accept=".m4a,.mp4,.mp3,.flac,.aac,.lrc,.ttml,audio/mp4,audio/x-m4a,audio/mpeg,audio/flac" hidden>
+<input type="file" id="fontInput" accept=".ttf,.otf,.woff,.woff2" hidden>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

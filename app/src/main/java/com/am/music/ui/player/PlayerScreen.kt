@@ -94,6 +94,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenLyricMv: () -> Unit = {},
+    onOpenLyricCard: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
@@ -448,6 +449,7 @@ Box(
                     onToggleFavorite = viewModel::toggleFavorite,
                     onEnterClearScreen = { clearScreen = true },
                     onOpenLyricMv = onOpenLyricMv,
+                    onOpenLyricCard = onOpenLyricCard,
                     speed = state.speed,
                     sleepRemainingSeconds = sleepRemaining,
                     onOpenSpeedPicker = { showSpeedDialog = true },
@@ -608,6 +610,7 @@ Box(
                 onNext = viewModel::next,
                 onOpenQueue = onOpenQueue,
                 onOpenLyricMv = onOpenLyricMv,
+                onOpenLyricCard = onOpenLyricCard,
                 onShareToFriend = { showShare = true },
                 onOpenSoundEffect = { showSoundDialog = true },
                 onOpenDownload = { showDownloadDialog = true },
