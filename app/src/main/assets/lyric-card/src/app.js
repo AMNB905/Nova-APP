@@ -2615,6 +2615,7 @@ async function boot() {
  * ==================================================================== */
 
 let nativeLyricsSnapshot = '';
+let nativeCoverSource = null;
 
 function readNativePayload() {
   if (!nativeBridge || typeof nativeBridge.getPayload !== 'function') return null;
@@ -2647,18 +2648,22 @@ function applyNativeSong(payload) {
   }
 }
 
-async function applyNativeCover(payload) {
-  if (!payload || !payload.coverUrl) return;
+async function applyNativeCover(payload, opts = {}) {
+  if (!payload || !payload.coverUrl) return false;
+  if (opts.keepUserCover && nativeCoverSource && coverSource !== nativeCoverSource) return false;
   try {
     const res = await fetch(payload.coverUrl, { cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const blob = await res.blob();
     if (blob && blob.size > 0) {
-      await loadCoverBlob(blob, { user: false, persist: false });
+      const ok = await loadCoverBlob(blob, { user: false, persist: false });
+      if (ok) nativeCoverSource = coverSource;
+      return ok;
     }
   } catch (err) {
     console.warn('[歌词卡片] 当前歌曲封面加载失败', err);
   }
+  return false;
 }
 
 window.NovaLyricCard = {
@@ -2672,6 +2677,16 @@ window.NovaLyricCard = {
     state.focus = [];
     syncAll();
     touch({ fonts: true });
+  },
+  async refreshNativeCover() {
+    const payload = readNativePayload();
+    if (!payload) return false;
+    const ok = await applyNativeCover(payload, { keepUserCover: true });
+    if (!ok) return false;
+    syncAll();
+    scheduleThumbs();
+    scheduleFonts();
+    return true;
   },
 };
 

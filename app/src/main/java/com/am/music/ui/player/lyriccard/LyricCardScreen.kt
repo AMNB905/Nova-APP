@@ -42,7 +42,6 @@ import com.am.music.ui.player.lyricmv.loadCoverBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val CARD_BG = Color(LYRIC_CARD_BG)
 private val CARD_INK = Color(0xFF191B20)
@@ -69,18 +68,19 @@ internal fun LyricCardRoute(
 
     val customCover = rememberCustomCover(song.key)
     var coverBytes by remember(song.key) { mutableStateOf<ByteArray?>(null) }
-    var coverDone by remember(song.key) { mutableStateOf(false) }
+    var coverWaitDone by remember(song.key) { mutableStateOf(false) }
     var lyricLines by remember(song.key) { mutableStateOf<List<LyricLine>?>(null) }
     var lyricWaitDone by remember(song.key) { mutableStateOf(false) }
 
+    // 封面只做短暂等待：拿不到也先进入页面，晚到的封面由 Web 页面增量刷新。
     LaunchedEffect(song.key, song.artworkUri?.toString(), customCover?.path) {
-        coverDone = false
-        coverBytes = withTimeoutOrNull(2_500L) {
-            withContext(Dispatchers.IO) {
-                loadCoverBytes(context, container, song.artworkUri, customCover?.path)
-            }
+        coverBytes = withContext(Dispatchers.IO) {
+            loadCoverBytes(context, container, song.artworkUri, customCover?.path)
         }
-        coverDone = true
+    }
+    LaunchedEffect(song.key) {
+        delay(350L)
+        coverWaitDone = true
     }
 
     LaunchedEffect(song.key) {
@@ -93,7 +93,7 @@ internal fun LyricCardRoute(
         lyricWaitDone = true
     }
 
-    val ready = coverDone && (lyricLines != null || lyricWaitDone)
+    val ready = (coverBytes != null || coverWaitDone) && (lyricLines != null || lyricWaitDone)
     val lyricsText = remember(lyricLines) { lyricLines?.let(::lyricCardLyricsText).orEmpty() }
     val initialPlayback = remember(song.key) { container.playbackManager.state.value }
     val durationMs = remember(song.key) {

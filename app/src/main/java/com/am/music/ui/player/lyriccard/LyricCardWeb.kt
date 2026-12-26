@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -29,11 +30,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -109,8 +112,19 @@ internal class LyricCardWebController(
         webView = view
     }
 
-    fun detach(view: WebView) {
+    fun load(url: String) {
+        main.post { webView?.loadUrl(url) }
+    }
+
+    /** 页面销毁时彻底释放 WebView，避免残留渲染进程/绘制层。 */
+    fun release(view: WebView) {
         if (webView === view) webView = null
+        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+        runCatching { view.stopLoading() }
+        runCatching { view.loadUrl("about:blank") }
+        runCatching { view.removeJavascriptInterface("NovaBridge") }
+        runCatching { view.webViewClient = WebViewClient() }
+        runCatching { view.destroy() }
     }
 
     fun update(
@@ -133,8 +147,14 @@ internal class LyricCardWebController(
         if (coverBytes != null) cover = coverBytes
         if (lyricsChanged && webView != null) pushLyrics(next.lyrics)
         if (coverChanged && webView != null) {
-            // 封面在页面加载前就已备好；这里只做兜底，重新加载一次拿到新封面。
-            main.post { webView?.evaluateJavascript("window.location.reload()", null) }
+            // 晚到的封面直接交给页面刷新配色，避免整页 reload 打断用户编辑。
+            main.post {
+                webView?.evaluateJavascript(
+                    "(function(){if(window.NovaLyricCard&&window.NovaLyricCard.refreshNativeCover){" +
+                        "window.NovaLyricCard.refreshNativeCover();}})();",
+                    null,
+                )
+            }
         }
     }
 
@@ -324,6 +344,7 @@ internal class LyricCardAssetClient(
                 mapOf(
                     "Cache-Control" to "no-cache",
                     "Access-Control-Allow-Origin" to "*",
+                    "Cross-Origin-Resource-Policy" to "cross-origin",
                 ),
                 stream,
             )
@@ -357,7 +378,13 @@ internal class LyricCardAssetClient(
         if (request?.isForMainFrame == true && status >= 400) {
             Log.e(LYRIC_CARD_TAG, "HTTP $status url=${request.url}")
             controller.dispatchPageError("页面加载失败：HTTP $status")
+        } else {
+            Log.w(LYRIC_CARD_TAG, "HTTP $status url=${request?.url}")
         }
+    }
+
+    override fun onPageFinished(view: WebView?, url: String?) {
+        Log.d(LYRIC_CARD_TAG, "onPageFinished url=$url")
     }
 
     private fun coverResponse(): WebResourceResponse? {
@@ -367,7 +394,11 @@ internal class LyricCardAssetClient(
             null,
             200,
             "OK",
-            mapOf("Cache-Control" to "no-store"),
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to "*",
+                "Cross-Origin-Resource-Policy" to "cross-origin",
+            ),
             ByteArrayInputStream(bytes),
         )
     }
@@ -422,6 +453,7 @@ internal fun LyricCardWebSurface(
     controller: LyricCardWebController,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val callback = pendingFileCallback
@@ -434,73 +466,95 @@ internal fun LyricCardWebSurface(
             pendingFileCallback = null
         }
     }
+    val webView = remember(controller) {
+        createLyricCardWebView(
+            context = context,
+            controller = controller,
+            onShowFileChooser = { fileChooserParams, filePathCallback ->
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+                val accept = fileChooserParams?.acceptTypes?.joinToString(" ").orEmpty().lowercase(Locale.US)
+                val mime = when {
+                    accept.contains("image") && !accept.contains("audio") -> arrayOf("image/*")
+                    accept.contains("audio") && !accept.contains("image") -> arrayOf("audio/*")
+                    else -> arrayOf("*/*")
+                }
+                try {
+                    filePicker.launch(mime)
+                    true
+                } catch (e: Exception) {
+                    pendingFileCallback = null
+                    filePathCallback?.onReceiveValue(null)
+                    Log.w(LYRIC_CARD_TAG, "file picker failed", e)
+                    false
+                }
+            },
+        )
+    }
+    DisposableEffect(webView) {
+        onDispose { controller.release(webView) }
+    }
+    LaunchedEffect(webView) {
+        controller.load(LYRIC_CARD_URL)
+    }
     AndroidView(
+        factory = { webView },
         modifier = modifier,
-        factory = { ctx ->
-            val appCtx = ctx.applicationContext
-            WebView(ctx).apply {
-                setBackgroundColor(LYRIC_CARD_BG.toInt())
-                overScrollMode = View.OVER_SCROLL_NEVER
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    databaseEnabled = true
-                    allowFileAccess = false
-                    allowContentAccess = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    javaScriptCanOpenWindowsAutomatically = false
-                    setSupportZoom(false)
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                    mediaPlaybackRequiresUserGesture = false
-                    textZoom = 100
-                    cacheMode = WebSettings.LOAD_DEFAULT
-                }
-                addJavascriptInterface(LyricCardJsBridge(controller), "NovaBridge")
-                webViewClient = LyricCardAssetClient(appCtx, controller)
-                webChromeClient = object : WebChromeClient() {
-                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                        Log.d(
-                            LYRIC_CARD_TAG,
-                            "${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})",
-                        )
-                        return true
-                    }
-
-                    override fun onShowFileChooser(
-                        webView: WebView?,
-                        filePathCallback: ValueCallback<Array<Uri>>?,
-                        fileChooserParams: FileChooserParams?,
-                    ): Boolean {
-                        pendingFileCallback?.onReceiveValue(null)
-                        pendingFileCallback = filePathCallback
-                        val accept = fileChooserParams?.acceptTypes?.joinToString(" ").orEmpty().lowercase(Locale.US)
-                        val mime = when {
-                            accept.contains("image") && !accept.contains("audio") -> arrayOf("image/*")
-                            accept.contains("audio") && !accept.contains("image") -> arrayOf("audio/*")
-                            else -> arrayOf("*/*")
-                        }
-                        return try {
-                            filePicker.launch(mime)
-                            true
-                        } catch (e: Exception) {
-                            pendingFileCallback = null
-                            filePathCallback?.onReceiveValue(null)
-                            Log.w(LYRIC_CARD_TAG, "file picker failed", e)
-                            false
-                        }
-                    }
-                }
-                controller.attach(this)
-                loadUrl(LYRIC_CARD_URL)
-            }
-        },
-        update = {},
-        onRelease = { view ->
-            controller.detach(view)
-            view.removeJavascriptInterface("NovaBridge")
-            view.stopLoading()
-            view.destroy()
-        },
     )
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createLyricCardWebView(
+    context: Context,
+    controller: LyricCardWebController,
+    onShowFileChooser: (WebChromeClient.FileChooserParams?, ValueCallback<Array<Uri>>?) -> Boolean,
+): WebView {
+    return WebView(context).apply {
+        // 与歌词 MV 页保持一致：硬件加速层 + MATCH_PARENT，避免 WebView 在 Compose 全屏页里不绘制。
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        setBackgroundColor(LYRIC_CARD_BG.toInt())
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        overScrollMode = View.OVER_SCROLL_NEVER
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = false
+            textZoom = 100
+            cacheMode = WebSettings.LOAD_DEFAULT
+            setSupportMultipleWindows(false)
+        }
+        addJavascriptInterface(LyricCardJsBridge(controller), "NovaBridge")
+        webViewClient = LyricCardAssetClient(context.applicationContext, controller)
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val line = "${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                when (consoleMessage.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> Log.e(LYRIC_CARD_TAG, line)
+                    ConsoleMessage.MessageLevel.WARNING -> Log.w(LYRIC_CARD_TAG, line)
+                    else -> Log.d(LYRIC_CARD_TAG, line)
+                }
+                return true
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean = onShowFileChooser(fileChooserParams, filePathCallback)
+        }
+        controller.attach(this)
+    }
 }
