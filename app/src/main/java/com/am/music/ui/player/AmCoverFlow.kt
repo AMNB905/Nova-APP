@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.graphics.drawable.toBitmap
 import coil.Coil
 import coil.request.ImageRequest
@@ -267,22 +269,22 @@ private fun tuneRoleColor(raw: Int, anchor: Int, role: Int): Int {
     val satFloor: Float
     when (role) {
         ROLE_BASE -> {
-            targetL = 0.33f; lShift = 0.16f; satScale = 0.94f; satMax = 0.62f; satFloor = 0f
+            targetL = 0.34f; lShift = 0.18f; satScale = 0.94f; satMax = 0.64f; satFloor = 0.14f
         }
         ROLE_ACCENT -> {
-            targetL = 0.48f; lShift = 0.14f; satScale = 1.12f; satMax = 0.74f; satFloor = 0.30f
+            targetL = 0.48f; lShift = 0.18f; satScale = 1.14f; satMax = 0.70f; satFloor = 0.30f
         }
         ROLE_LIGHT -> {
-            targetL = 0.64f; lShift = 0.12f; satScale = 1.02f; satMax = 0.56f; satFloor = 0.12f
+            targetL = 0.62f; lShift = 0.24f; satScale = 1.02f; satMax = 0.64f; satFloor = 0.14f
         }
         ROLE_DARK -> {
-            targetL = 0.16f; lShift = 0.10f; satScale = 0.78f; satMax = 0.48f; satFloor = 0.08f
+            targetL = 0.18f; lShift = 0.34f; satScale = 0.76f; satMax = 0.64f; satFloor = 0.10f
         }
         else -> {
-            targetL = 0.45f; lShift = 0.14f; satScale = 0.96f; satMax = 0.60f; satFloor = 0.12f
+            targetL = 0.46f; lShift = 0.20f; satScale = 0.96f; satMax = 0.64f; satFloor = 0.14f
         }
     }
-    val lightness = (targetL + (hsl[2] - 0.5f) * lShift).coerceIn(0.10f, 0.74f)
+    val lightness = (targetL + (hsl[2] - 0.5f) * lShift).coerceIn(0.12f, 0.66f)
     val span = (1f - abs(2f * lightness - 1f)).coerceAtLeast(0.05f)
     val sourceChroma = hsl[1] * (1f - abs(2f * hsl[2] - 1f))
     var saturation = if (hsl[1] < 0.05f) 0f else (sourceChroma / span * satScale)
@@ -419,18 +421,32 @@ private fun CoverFlowBackdropApi33(
     }
 
     val latestPlaying by rememberUpdatedState(isPlaying)
+    val motion by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(700, easing = LinearEasing),
+        label = "amCoverFlowMotion",
+    )
+    val density = LocalDensity.current.density
     var timeSeconds by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(renderer) {
         var lastFrame = 0L
+        var lastEmit = 0L
+        var pending = 0f
         while (isActive) {
             withFrameNanos { frame ->
                 if (lastFrame != 0L) {
                     val dt = ((frame - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     val speed = if (latestPlaying) 1f else 0.55f
-                    // 6283.185 ≈ 1000 × 2π：回绕时 sin/cos 相位仍然连续
-                    timeSeconds = (timeSeconds + dt * speed) % 6283.185f
+                    pending += dt * speed
                 }
                 lastFrame = frame
+                // 色场变化很慢，30fps 足够顺滑，也能省下一半的整屏着色开销
+                if (lastEmit == 0L || frame - lastEmit >= 32_000_000L) {
+                    // 6283.185 ≈ 1000 × 2π：回绕时 sin/cos 相位仍然连续
+                    timeSeconds = (timeSeconds + pending) % 6283.185f
+                    pending = 0f
+                    lastEmit = frame
+                }
             }
         }
     }
@@ -448,11 +464,18 @@ private fun CoverFlowBackdropApi33(
                     t,
                 )
             }
+            // 色场集中在屏幕上方约 540dp 的“画布”里，下方向外自然延伸（与 NeriPlayer 动效观感一致）
+            val chartFraction = (540.8f * density / h).coerceAtLeast(0.35f)
+            val baseLuma = lumaOf(colors[0])
+            val lightOffset = (-0.06f + 0.12f * (baseLuma - 0.5f)).coerceIn(-0.12f, 0.12f)
             drawIntoCanvas { canvas ->
                 val shader = renderer.shader
                 shader.setFloatUniform("uResolution", w, h)
                 shader.setFloatUniform("uTime", timeSeconds)
-                shader.setFloatUniform("uMotion", if (isPlaying) 1f else 0.45f)
+                shader.setFloatUniform("uMotion", motion)
+                shader.setFloatUniform("uChartFrac", chartFraction)
+                shader.setFloatUniform("uLightOffset", lightOffset)
+                shader.setFloatUniform("uSatOffset", 0.24f)
                 shader.setArgbUniform("uC0", colors[0])
                 shader.setArgbUniform("uC1", colors[1])
                 shader.setArgbUniform("uC2", colors[2])
@@ -468,10 +491,10 @@ private fun CoverFlowBackdropApi33(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.30f),
-                        0.26f to Color.Black.copy(alpha = 0.10f),
-                        0.72f to Color.Black.copy(alpha = 0.12f),
-                        1f to Color.Black.copy(alpha = 0.42f),
+                        0f to Color.Black.copy(alpha = 0.24f),
+                        0.26f to Color.Black.copy(alpha = 0.06f),
+                        0.72f to Color.Black.copy(alpha = 0.08f),
+                        1f to Color.Black.copy(alpha = 0.38f),
                     )
                 ),
         )
@@ -502,68 +525,115 @@ private fun RuntimeShader.setArgbUniform(name: String, argb: Int) {
     )
 }
 
-/** 自写的 AGSL 流光色场：五团柔光随时间和播放状态缓慢游走、叠出细腻的流光带。 */
+/** 独立实现的 AGSL 动态色场：五团大范围柔光缓慢游走，融合出随封面变化的多彩流动渐变。 */
 private val COVER_FLOW_SHADER = """
 uniform float2 uResolution;
 uniform float uTime;
 uniform float uMotion;
+uniform float uChartFrac;
+uniform float uLightOffset;
+uniform float uSatOffset;
 uniform float4 uC0;
 uniform float4 uC1;
 uniform float4 uC2;
 uniform float4 uC3;
 uniform float4 uC4;
 
-float softField(float2 p, float2 c, float radius) {
-    float2 d = p - c;
-    float q = dot(d, d) / max(radius * radius, 0.0001);
-    float falloff = 1.0 + q * q * 2.35;
-    return 1.0 / falloff;
+float3 rgbToHsv(float3 c) {
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float d = mx - mn;
+    float h = 0.0;
+    if (d > 0.00001) {
+        if (mx == c.r) {
+            h = mod((c.g - c.b) / d, 6.0);
+        } else if (mx == c.g) {
+            h = (c.b - c.r) / d + 2.0;
+        } else {
+            h = (c.r - c.g) / d + 4.0;
+        }
+        h /= 6.0;
+        if (h < 0.0) h += 1.0;
+    }
+    float s = mx > 0.00001 ? d / mx : 0.0;
+    return float3(h, s, mx);
+}
+
+float3 hsvToRgb(float3 hsv) {
+    float h = fract(hsv.x) * 6.0;
+    float s = hsv.y;
+    float v = hsv.z;
+    float chroma = v * s;
+    float second = chroma * (1.0 - abs(mod(h, 2.0) - 1.0));
+    float floorValue = v - chroma;
+    float3 rgb = float3(0.0);
+    if (h < 1.0) {
+        rgb = float3(chroma, second, 0.0);
+    } else if (h < 2.0) {
+        rgb = float3(second, chroma, 0.0);
+    } else if (h < 3.0) {
+        rgb = float3(0.0, chroma, second);
+    } else if (h < 4.0) {
+        rgb = float3(0.0, second, chroma);
+    } else if (h < 5.0) {
+        rgb = float3(second, 0.0, chroma);
+    } else {
+        rgb = float3(chroma, 0.0, second);
+    }
+    return rgb + floorValue;
+}
+
+float fieldWeight(float2 p, float2 center, float radius) {
+    float2 delta = p - center;
+    float ratio = dot(delta, delta) / max(radius * radius, 0.0001);
+    float falloff = 1.0 + ratio * 9.3;
+    return 1.0 / (falloff * falloff);
+}
+
+float2 driftingCenter(float2 base, float t, float amount) {
+    return base + amount * float2(sin(t + base.y), cos(t + base.x));
 }
 
 half4 main(float2 fragCoord) {
     float2 res = max(uResolution, float2(1.0, 1.0));
     float2 uv = fragCoord / res;
-    float aspect = res.x / res.y;
-    float2 p = float2(uv.x * aspect, uv.y);
+    uv.y = 1.0 - uv.y;
+    float chart = max(uChartFrac, 0.35);
+    uv.y = (uv.y - (1.0 - chart)) / chart;
+
+    float play = uMotion;
+    float zoom = 1.0 + 0.024 * play;
+    uv = (uv - 0.5) / zoom + 0.5;
+
     float t = uTime;
-    float motion = uMotion;
-
-    float2 c0 = float2((0.50 + 0.085 * sin(t * 0.23)) * aspect, 0.43 + 0.095 * cos(t * 0.19));
-    float2 c1 = float2((0.17 + 0.095 * cos(t * 0.17 + 1.1)) * aspect, 0.29 + 0.075 * sin(t * 0.21 + 0.4));
-    float2 c2 = float2((0.84 + 0.085 * sin(t * 0.19 + 2.3)) * aspect, 0.23 + 0.075 * cos(t * 0.16 + 1.7));
-    float2 c3 = float2((0.24 + 0.085 * sin(t * 0.15 + 0.8)) * aspect, 0.83 + 0.075 * cos(t * 0.22 + 2.9));
-    float2 c4 = float2((0.79 + 0.095 * cos(t * 0.18 + 0.3)) * aspect, 0.79 + 0.085 * sin(t * 0.20 + 1.4));
-
-    float r0 = 0.57 + 0.030 * sin(t * 0.31);
-    float r1 = 0.50 + 0.030 * sin(t * 0.27 + 1.0);
-    float r2 = 0.48 + 0.030 * cos(t * 0.25 + 2.0);
-    float r3 = 0.52 + 0.030 * sin(t * 0.29 + 0.6);
-    float r4 = 0.50 + 0.030 * cos(t * 0.26 + 1.5);
-
-    float w0 = softField(p, c0, r0);
-    float w1 = softField(p, c1, r1);
-    float w2 = softField(p, c2, r2);
-    float w3 = softField(p, c3, r3);
-    float w4 = softField(p, c4, r4);
-    float total = max(w0 + w1 + w2 + w3 + w4, 0.0001);
-
+    float drift = 0.095 + 0.016 * play;
+    float grow = 1.0 + 0.045 * play;
+    float w0 = fieldWeight(uv, driftingCenter(float2(0.52, 0.47), t, drift), 0.92 * grow);
+    float w1 = fieldWeight(uv, driftingCenter(float2(0.15, 0.33), t, drift), 0.74 * grow);
+    float w2 = fieldWeight(uv, driftingCenter(float2(0.91, 0.30), t, drift), 0.76 * grow);
+    float w3 = fieldWeight(uv, driftingCenter(float2(0.25, 0.87), t, drift), 0.80 * grow);
+    float w4 = fieldWeight(uv, driftingCenter(float2(0.85, 0.85), t, drift), 0.84 * grow);
+    float total = max(w0 + w1 + w2 + w3 + w4, 0.00001);
     float3 col = (uC0.rgb * w0 + uC1.rgb * w1 + uC2.rgb * w2 + uC3.rgb * w3 + uC4.rgb * w4) / total;
+    col = clamp(col, 0.0, 1.0);
 
-    float ribbon = sin((uv.x * 1.7 + uv.y * 2.5) * 3.14159 + t * 0.52);
-    col *= 1.0 + (0.045 + 0.035 * motion) * ribbon;
-    float crossBand = sin((uv.x * 3.0 - uv.y * 1.5) * 3.14159 - t * 0.36);
-    float glowBand = smoothstep(0.52, 1.0, crossBand);
-    col += (uC2.rgb * 0.62 + float3(0.18, 0.18, 0.18)) * glowBand * (0.040 + 0.022 * motion);
+    float3 hsv = rgbToHsv(col);
+    float satCap = mix(0.66, 0.82, smoothstep(0.34, 0.74, hsv.z));
+    float sat = hsv.y * (1.16 + 0.05 * play) + 0.03 * play * uSatOffset;
+    hsv.y = clamp(min(sat, satCap), 0.0, 1.0);
+    hsv.z = clamp((hsv.z - 0.5) * (1.26 + 0.05 * play) + 0.5 + 0.018 * play, 0.0, 1.0);
+    col = hsvToRgb(hsv) + 0.010 * play * uLightOffset;
 
-    float depth = smoothstep(0.0, 28.0, uv.y * 100.0) * (1.0 - smoothstep(70.0, 100.0, uv.y * 100.0));
-    col *= 0.76 + 0.24 * depth;
+    float topness = 1.0 - fragCoord.y / res.y;
+    col *= mix(0.68, 1.10, smoothstep(0.10, 0.92, topness));
+    col = clamp(col, 0.0, 1.0);
 
-    float grain = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453);
-    col += (grain - 0.5) * (1.6 / 255.0);
+    float noise = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
+    col = clamp(col + (noise - 0.5) * (4.0 / 255.0), 0.0, 1.0);
     return half4(
-        half(clamp(col.r, 0.0, 1.0)),
-        half(clamp(col.g, 0.0, 1.0)),
-        half(clamp(col.b, 0.0, 1.0)),
+        half(col.r),
+        half(col.g),
+        half(col.b),
         half(1.0)
     );
 }
