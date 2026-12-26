@@ -60,8 +60,8 @@ private val PULL_BACK_THRESHOLD = 96.dp
 internal fun PlayerLyricsStage(
     lyricsState: LyricsUiState,
     positionMs: Long,
+    durationMs: Long,
     isPlaying: Boolean,
-    coverUrl: String?,
     onSeek: (Long) -> Unit,
     /** 长按某一行歌词：进入逐句对齐，参数是行下标。 */
     onAlignLine: (Int) -> Unit,
@@ -179,13 +179,27 @@ internal fun PlayerLyricsStage(
                 }
             }
 
-            is LyricsUiState.Ready -> LyricsView(
+            is LyricsUiState.Ready -> AmLyricsView(
                 lines = lyrics.lines,
                 positionMs = positionMs,
                 isPlaying = isPlaying,
+                durationMs = durationMs,
                 onSeek = onSeek,
                 onAlignLine = onAlignLine,
-                coverUrl = coverUrl,
+                onBackToCover = onBackToCover,
+                onPull = { dy ->
+                    scope.launch {
+                        pull.snapTo(dy.coerceIn(0f, maxPullPx))
+                    }
+                },
+                onPullRelease = { back ->
+                    if (back) {
+                        onBackToCover()
+                    } else {
+                        scope.launch { pull.animateTo(0f, Motion.settle()) }
+                    }
+                },
+                pullThresholdPx = thresholdPx,
                 alignTargetIndex = if (aligning) align.targetIndex else null,
                 modifier = Modifier.fillMaxSize(),
             )

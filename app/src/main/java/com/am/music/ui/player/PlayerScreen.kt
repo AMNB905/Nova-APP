@@ -404,8 +404,8 @@ fun PlayerScreen(
                         PlayerLyricsStage(
                             lyricsState = lyricsState,
                             positionMs = state.positionMs,
+                            durationMs = state.durationMs,
                             isPlaying = state.isPlaying,
-                            coverUrl = song.artworkUri?.toString(),
                             onSeek = viewModel::seekTo,
                             onAlignLine = viewModel::startLyricAlign,
                             onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
