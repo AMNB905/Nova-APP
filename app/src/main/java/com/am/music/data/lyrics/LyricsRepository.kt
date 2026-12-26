@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * 一条落盘的歌词缓存。
@@ -36,6 +37,20 @@ class LyricsRepository(private val context: Context) {
         // 缓存格式换了一版就整体作废：0.6.84 起拼句行会把每段的时间写回 LRC，
         // 旧缓存是「拼死的一整行」，读回来没有分段时间，扫光会退回整行亮。
         migrateCacheFormat()
+        // 旧版播到 25 秒会自动跑一次人声能量对齐并写入校准偏移，误判时会把整份歌词
+        // 往回拉两秒以上（英文歌尤其明显）。自动对齐已移除，这里一次性清掉它留下的偏移。
+        migrateLegacyAutoCalibration()
+    }
+
+    private fun migrateLegacyAutoCalibration() {
+        if (prefs.getBoolean(KEY_AUTO_CALIB_CLEAN, false)) return
+        val edit = prefs.edit()
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_CALIB) && value is Long && abs(value) >= AUTO_CALIB_MIN_ABS_MS) {
+                edit.remove(key)
+            }
+        }
+        edit.putBoolean(KEY_AUTO_CALIB_CLEAN, true).apply()
     }
 
     private fun migrateCacheFormat() {
@@ -286,6 +301,9 @@ class LyricsRepository(private val context: Context) {
         const val KEY_WORDS = "words_"
         const val KEY_ENTRY = "entry_"
         const val KEY_FORMAT = "cache_format"
+        const val KEY_AUTO_CALIB_CLEAN = "auto_calib_cleanup_v1"
+        /** 旧自动对齐只会接受 2 秒以上的偏移；手动校准一般远小于这个值。 */
+        const val AUTO_CALIB_MIN_ABS_MS = 2_000L
 
         /** 身份记录的字段分隔符：U+001F，歌名里不会出现。 */
         const val SEP = "\u001f"

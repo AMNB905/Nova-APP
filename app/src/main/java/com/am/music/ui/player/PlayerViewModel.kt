@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.am.music.AppContainer
-import com.am.music.data.lyrics.AudioLyricAligner
 import com.am.music.data.lyrics.LrcParser
 import com.am.music.data.lyrics.LyricOffsetTable
 import com.am.music.data.model.LyricLine
@@ -23,7 +22,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 sealed interface LyricsUiState {
     data object Loading : LyricsUiState
@@ -89,7 +87,6 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     private var baseLines: List<LyricLine> = emptyList()
     private var offsetMs = 0L
     private var validatedKey: String? = null
-    private var autoAlignedKey: String? = null
 
     /** 打点过程中累计的「这句真实时间 - 歌词时间」，取中位数就是整体偏移。 */
     private val alignDeviations = mutableListOf<Long>()
@@ -105,7 +102,6 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         val lines: List<LyricLine>,
         val offsetMs: Long,
         val validatedKey: String?,
-        val autoAlignedKey: String?,
         val missing: Boolean,
     )
 
@@ -159,29 +155,6 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
-        // 播到 25 秒后做一次「人声-歌词」能量对齐：解码音频前 150 秒，自动求整体偏移
-        viewModelScope.launch {
-            container.playbackManager.state.collect { state ->
-                val song = state.currentSong ?: return@collect
-                if (!song.isOnline || state.positionMs < 25_000L) return@collect
-                if (autoAlignedKey == song.key) return@collect
-                autoAlignedKey = song.key
-                if (offsetMs != 0L || baseLines.size < 15) return@collect
-                applyAutoOffset(song)
-            }
-        }
-    }
-
-    private suspend fun applyAutoOffset(song: Song) {
-        if (baseLinesKey != song.key) return
-        val url = runCatching { container.onlineMusicRepository.streamUrl(song) }.getOrNull() ?: return
-        val delta = withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { AudioLyricAligner.align(url, baseLines) }.getOrNull()
-        } ?: return
-        if (playbackState.value.currentSong?.key != song.key) return
-        offsetMs += delta
-        publishLines()
-        container.lyricsRepository.setCalibration(song.key, offsetMs)
     }
 
     fun importLyrics(uri: Uri) {
@@ -224,7 +197,6 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
             baseLines = memo.lines
             offsetMs = memo.offsetMs
             validatedKey = memo.validatedKey
-            autoAlignedKey = memo.autoAlignedKey
             publishLines()
             return
         }
@@ -242,7 +214,6 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
             ?: LyricOffsetTable.offsetFor(song.key)
             ?: 0L
         validatedKey = null
-        autoAlignedKey = null
 
         val local = container.lyricsRepository.load(song)
         if (local != null) {
@@ -255,7 +226,7 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         val cached = container.lyricsRepository.readCache(song.key)
         val lines = cached ?: onlineLines(song)
         if (lines == null) {
-            lyricsMemo[song.key] = LyricMemo(emptyList(), 0L, null, null, missing = true)
+            lyricsMemo[song.key] = LyricMemo(emptyList(), 0L, null, missing = true)
             _lyricsState.value = LyricsUiState.NotFound
             return
         }
@@ -307,7 +278,7 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
     /** 把当前这首的最终形态存进快照（publishLines/各收尾点调用）。 */
     private fun memoPut(song: Song) {
         if (baseLinesKey != song.key) return
-        lyricsMemo[song.key] = LyricMemo(baseLines, offsetMs, validatedKey, autoAlignedKey, missing = false)
+        lyricsMemo[song.key] = LyricMemo(baseLines, offsetMs, validatedKey, missing = false)
     }
 
     /** 供歌词过渡按歌取快照：旧/新内容各显示各的歌，同一首歌内部更新不重播过渡。 */
@@ -343,7 +314,7 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
         if (baseLinesKey != playbackState.value.currentSong?.key) return
         _lyricsState.value = LyricsUiState.Ready(shiftLines(baseLines, offsetMs))
         baseLinesKey?.let { key ->
-            lyricsMemo[key] = LyricMemo(baseLines, offsetMs, validatedKey, autoAlignedKey, missing = false)
+            lyricsMemo[key] = LyricMemo(baseLines, offsetMs, validatedKey, missing = false)
         }
     }
 
