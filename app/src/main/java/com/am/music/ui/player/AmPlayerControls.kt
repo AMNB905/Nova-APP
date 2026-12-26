@@ -1,11 +1,5 @@
 package com.am.music.ui.player
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioManager
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -18,10 +12,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +31,6 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -50,9 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,13 +51,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,19 +67,16 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.am.music.ui.components.rememberSmoothPosition
 import com.am.music.ui.theme.Motion
-import com.am.music.ui.theme.pressFeedback
 import com.am.music.util.formatDuration
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 /**
- * AM++ 风格歌词页（打开歌词后的整页）的头部与底部控件。
+ * 歌词页（打开歌词后的整页）的头部与底部控件。
  *
- * 版式对齐 AM++ 手机端播放页：
+ * 版式延续 AM++ 手机端播放页：
  * - 顶部：小封面 + 歌名/歌手 + 收藏星标 + 更多；
- * - 底部：进度条（已播 / 剩余）→ 上一首 / 播放暂停 / 下一首 → 音量条 → 歌词 / 清屏 / 队列。
+ * - 底部：进度条（已播 / 剩余）→ 上一首 / 播放暂停 / 下一首 → 队列。
  *
- * 这里只做 Nova 自己的界面实现，所有控制都接回 Nova 现有的播放能力。
+ * 沉浸式（清屏）、音量条与返回按钮已移除；回封面统一走系统返回键。
  */
 internal val AmHeaderHeight = 44.dp
 
@@ -98,18 +84,6 @@ internal val AmHeaderHeight = 44.dp
 internal fun formatRemaining(durationMs: Long, positionMs: Long): String {
     val remaining = (durationMs - positionMs).coerceAtLeast(0L)
     return "-" + formatDuration(remaining)
-}
-
-/** 音量进度 → 系统媒体音量档位（0..1 映射到 min..max）。 */
-internal fun volumeLevelFor(fraction: Float, min: Int, max: Int): Int {
-    if (max <= min) return min.coerceAtLeast(0)
-    return min + (fraction.coerceIn(0f, 1f) * (max - min)).roundToInt()
-}
-
-/** 系统媒体音量档位 → 0..1 的条位置。 */
-internal fun volumeFraction(level: Int, min: Int, max: Int): Float {
-    if (max <= min || level < 0) return 0f
-    return ((level - min).toFloat() / (max - min)).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -121,53 +95,47 @@ internal fun AmPlayerHeader(
     speed: Float,
     sleepRemainingSeconds: Long,
     soundEffectOn: Boolean,
-    onBackToCover: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSoundEffect: () -> Unit,
     onOpenDownload: () -> Unit,
     onShareToFriend: () -> Unit,
-    onEnterClearScreen: () -> Unit,
     onOpenLyricMv: () -> Unit,
+    showCoverImage: Boolean = true,
+    onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val headerTapInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 左侧：小封面 + 歌名歌手；点一下回 Nova 的大封面页
+        // 左侧：小封面 + 歌名歌手（纯信息展示，不再作为返回按钮）
         Row(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(12.dp))
-                .pressFeedback(scale = 0.98f)
-                .clickable(
-                    interactionSource = headerTapInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onBackToCover,
-                ),
+                .fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
                     .size(AmHeaderHeight)
                     .clip(RoundedCornerShape(10.dp))
+                    .onGloballyPositioned { coords ->
+                        onCoverBounds(coords.boundsInRoot())
+                    }
                     .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (coverModel != null) {
+                if (showCoverImage && coverModel != null) {
                     AsyncImage(
                         model = coverModel,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize(),
                     )
-                } else {
+                } else if (showCoverImage) {
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,
@@ -250,14 +218,6 @@ internal fun AmPlayerHeader(
                     onClick = {
                         menuExpanded = false
                         onShareToFriend()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("清屏模式") },
-                    leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onEnterClearScreen()
                     },
                 )
                 DropdownMenuItem(
@@ -413,44 +373,9 @@ internal fun AmTransportRow(
     }
 }
 
-/** 系统媒体音量滑条：左小喇叭、右大喇叭，拖动直接调系统媒体音量。 */
-@Composable
-internal fun AmVolumeRow(modifier: Modifier = Modifier) {
-    val volume = rememberMusicVolume(active = true)
-    var preview by remember { mutableStateOf<Float?>(null) }
-    val level = preview?.let { volumeLevelFor(it, volume.min, volume.max) } ?: volume.level
-    val fraction = volumeFraction(level, volume.min, volume.max)
-    val enabled = volume.enabled
-    val tint = Color.White.copy(alpha = if (enabled) 0.78f else 0.32f)
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AmSpeakerGlyph(withWaves = false, modifier = Modifier.size(24.dp, 22.dp), tint = tint)
-        AmCapsuleSlider(
-            fraction = fraction,
-            enabled = enabled,
-            height = 44.dp,
-            onPreview = { f ->
-                preview = f
-                if (f != null) volume.set(f)
-            },
-            onCommit = { f ->
-                volume.set(f)
-                preview = null
-            },
-            modifier = Modifier.weight(1f),
-        )
-        AmSpeakerGlyph(withWaves = true, modifier = Modifier.size(30.dp, 22.dp), tint = tint)
-    }
-}
-
-/** 底栏三个图标：歌词（当前选中，点一下回封面）/ 清屏 / 队列。 */
+/** 底栏只保留队列入口（沉浸式与返回按钮已移除），沿用 AM++ 的右侧三分之一位置。 */
 @Composable
 internal fun AmPlayerToolbar(
-    onBackToCover: () -> Unit,
-    onEnterClearScreen: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -458,28 +383,12 @@ internal fun AmPlayerToolbar(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AmTapBox(
-            onClick = onBackToCover,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            scale = 0.9f,
-        ) {
-            AmLyricsBubbleBadge(modifier = Modifier.size(28.dp), alpha = 0.62f)
-        }
-        AmTapBox(
-            onClick = onEnterClearScreen,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            scale = 0.9f,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Fullscreen,
-                contentDescription = "清屏模式",
-                modifier = Modifier.size(23.dp),
-                tint = Color.White.copy(alpha = 0.62f),
-            )
-        }
+        Spacer(Modifier.weight(2f))
         AmTapBox(
             onClick = onOpenQueue,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
             scale = 0.9f,
         ) {
             AmQueueGlyph(modifier = Modifier.size(24.dp))
@@ -489,7 +398,7 @@ internal fun AmPlayerToolbar(
 
 /**
  * 通用胶囊滑条：细轨道 + 白色已播段；按下时轨道略微变粗。
- * 进度条与音量条共用同一套手势：按下即预览，拖动持续回调，松手提交。
+ * 进度条使用这套手势：按下即预览，拖动持续回调，松手提交。
  */
 @Composable
 internal fun AmCapsuleSlider(
@@ -555,86 +464,4 @@ internal fun AmCapsuleSlider(
             )
         }
     }
-}
-
-/** 系统媒体音量：读当前档位 + 监听系统音量变化，拖动时同步写回。 */
-private class MusicVolume(context: Context) {
-    private val audio by lazy { context.getSystemService(AudioManager::class.java) }
-    var min by mutableIntStateOf(0)
-        private set
-    var max by mutableIntStateOf(0)
-        private set
-    var level by mutableIntStateOf(-1)
-        private set
-    var enabled by mutableStateOf(false)
-        private set
-
-    fun refresh() {
-        val manager = audio ?: return
-        try {
-            min = if (Build.VERSION.SDK_INT >= 28) {
-                manager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
-            } else {
-                0
-            }
-            max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            level = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            enabled = max > min && !manager.isVolumeFixed
-        } catch (_: RuntimeException) {
-            enabled = false
-        }
-    }
-
-    fun set(fraction: Float) {
-        val manager = audio ?: return
-        val target = volumeLevelFor(fraction, min, max)
-        if (!enabled || target == level) return
-        try {
-            manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        } catch (_: RuntimeException) {
-            refresh()
-            enabled = false
-            return
-        }
-        // 安全音量 / 路由限制可能覆盖请求值，按系统实际值回读
-        refresh()
-    }
-}
-
-@Composable
-private fun rememberMusicVolume(active: Boolean): MusicVolume {
-    val context = LocalContext.current.applicationContext
-    val volume = remember(context) { MusicVolume(context) }
-    LaunchedEffect(context, volume, active) {
-        volume.refresh()
-        if (!active) return@LaunchedEffect
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                volume.refresh()
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction("android.media.VOLUME_CHANGED_ACTION")
-            addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-            addAction(Intent.ACTION_HEADSET_PLUG)
-        }
-        val registered = runCatching {
-            if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                context.registerReceiver(receiver, filter)
-            }
-        }.isSuccess
-        try {
-            while (true) {
-                delay(500)
-                volume.refresh()
-            }
-        } finally {
-            if (registered) {
-                runCatching { context.unregisterReceiver(receiver) }
-            }
-        }
-    }
-    return volume
 }

@@ -58,8 +58,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.am.music.data.cover.CustomCover
@@ -95,6 +98,10 @@ internal fun PlayerCoverStage(
     onNext: () -> Unit,
     onDismiss: () -> Unit,
     threeD: Boolean = true,
+    /** 封面飞向歌词页头部时隐藏原位封面，由整页共享的飞行封面接管。 */
+    artVisible: Boolean = true,
+    /** 大封面在根布局里的位置，用于取「一镜到底」的起点。 */
+    onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 封面自带一圈很淡的主色光：播放时以 3.2 秒的周期明暗呼吸，暂停就静下来。
@@ -111,7 +118,7 @@ internal fun PlayerCoverStage(
     )
     // 入场时光晕跟着封面一起亮起来，不会先出现一团光等人
     val glowAlpha = (if (isPlaying) 0.10f + 0.12f * glowRaw else 0.07f) *
-        (0.2f + 0.8f * entryProgress)
+        (0.2f + 0.8f * entryProgress) * (if (artVisible) 1f else 0f)
 
     // 3D 封面：手机姿态驱动视差，播放时叠一层极缓的呼吸自转（暂停就停在半相位）
     val tilt = rememberFloat3DTilt()
@@ -224,7 +231,7 @@ internal fun PlayerCoverStage(
                     // 往下拽的时候整块微微缩、微微淡，像要把这张唱片塞回架子里
                     val pulled = (pull.value / maxPullPx).coerceIn(0f, 1f)
                     alpha = (1f - 0.18f * abs(dragFraction)) * (0.38f + 0.62f * e) *
-                        (1f - 0.45f * pulled)
+                        (1f - 0.45f * pulled) * (if (artVisible) 1f else 0f)
                 }
                 .pointerInput(song.key, widthPx) {
                     detectHorizontalDragGestures(
@@ -313,7 +320,7 @@ internal fun PlayerCoverStage(
                 // 两者尺寸/圆角/裁剪比例完全一致，换封面不会带动版式。
                 val custom = customCover?.takeIf { it.songKey == current.key }
                 // 封面本体抽出来：3D 和平面两种画法共用同一份内容，切换不会丢封面
-                val art: @Composable () -> Unit = {
+                val rawArt: @Composable () -> Unit = {
                     if (custom != null) {
                         CustomCoverArt(
                             cover = custom,
@@ -329,6 +336,18 @@ internal fun PlayerCoverStage(
                             // 播放中让封面极缓推近（14 秒一个来回），静止的图也有气息
                             drift = isPlaying,
                         )
+                    }
+                }
+                // 记录大封面中心点：飞行封面直接从这颗封面手里接过去，不另起一张图
+                val art: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .size(260.dp)
+                            .onGloballyPositioned { coords ->
+                                if (artVisible) onCoverBounds(coords.boundsInRoot())
+                            },
+                    ) {
+                        rawArt()
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -348,7 +367,7 @@ internal fun PlayerCoverStage(
                     if (threeD) {
                         Spacer(Modifier.height(4.dp))
                         // 封面正下方的倒影：30% 高，从上往下淡出去
-                        Reflection(art = art, side = 260.dp, height = 78.dp)
+                        Reflection(art = rawArt, side = 260.dp, height = 78.dp)
                     }
                 }
             }

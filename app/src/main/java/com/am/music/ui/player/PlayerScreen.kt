@@ -4,7 +4,6 @@ import com.am.music.ui.theme.Radius
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -15,9 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,7 +50,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,8 +83,9 @@ import kotlinx.coroutines.withContext
  *
  * - 未打开歌词时是大封面页 [PlayerCoverStage]（封面 / 手势 / 顶栏 / 进度条），保持原样；
  * - 点封面进入歌词后，整页换成 [AmPlayerLyricsPage]（AM++ 播放页布局：小封面头部 +
- *   整屏歌词 + 进度 / 播放控制 / 音量条 / 底栏）；
- * - 歌词页下滑 / 轻点歌词空白 / 点顶部小封面回大封面页；系统返回键退出播放页。
+ *   整屏歌词 + 进度 / 播放控制 / 队列；背景是封面取色的 NeriPlayer 风格流光）；
+ * - 两页切换时同一颗封面从大封面原位连续缩进 / 长回歌词页头部（一镜到底）；
+ * - 系统返回键：歌词页 → 大封面页 → 退出播放页。
  */
 @Composable
 fun PlayerScreen(
@@ -100,8 +108,26 @@ fun PlayerScreen(
     // 汽水「整首解密再播」的进度：当前歌正在解密时播放页给出等待卡
     val prepareStates by container.qishuiPrepare.states.collectAsStateWithLifecycle()
     val song = state.currentSong
-
     var showLyrics by rememberSaveable { mutableStateOf(false) }
+    // 大封面页 ↔ 歌词页的统一过渡进度：0 = 大封面页，1 = 歌词页完全就位。
+    // 两页在过渡期间同时保留，封面本体由 FlyingCoverOverlay 连续搬运，其余界面各自淡入淡出。
+    val lyricsMode = showLyrics && song != null
+    val pageProgress = remember { Animatable(0f) }
+    LaunchedEffect(lyricsMode) {
+        if (lyricsMode) {
+            pageProgress.animateTo(1f, tween(500, easing = Motion.EmphasizedDecel))
+        } else {
+            pageProgress.animateTo(0f, tween(420, easing = Motion.EmphasizedAccel))
+        }
+    }
+    val transitionProgress = pageProgress.value
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    // 大封面中心点（回到大封面页时会重新测量）与歌词页头部小封面的全局位置
+    var coverCenter by remember { mutableStateOf<Offset?>(null) }
+    var headerCoverRect by remember { mutableStateOf<Rect?>(null) }
+
     var clearScreen by rememberSaveable { mutableStateOf(false) }
     // 大封面页顶栏「更多」：收藏 / 清屏 / 倍速 / 定时关闭都从这里进
     var showMenu by remember { mutableStateOf(false) }
@@ -116,7 +142,6 @@ fun PlayerScreen(
     // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再进「更多」
     var showDownloadDialog by remember { mutableStateOf(false) }
     // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
-    BackHandler(enabled = clearScreen) { clearScreen = false }
 
     // 对齐面板只在歌词页上：切回封面 / 退出播放页都等于放弃这次调整，
     // 让偏移退回去，别留一个「看起来已经改过、其实没存」的时间轴在后台。
@@ -151,8 +176,10 @@ fun PlayerScreen(
             Unit
         }
     }
-    // 系统返回键也走同一条退出曲线（清屏模式那条 BackHandler 优先）
-    BackHandler(enabled = !clearScreen) { leave() }
+    // 系统返回键：清屏 → 退出清屏；歌词页 → 回大封面页；大封面页 → 退出播放页
+    BackHandler(enabled = clearScreen) { clearScreen = false }
+    BackHandler(enabled = !clearScreen && lyricsMode) { showLyrics = false }
+    BackHandler(enabled = !clearScreen && !lyricsMode) { leave() }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -313,194 +340,250 @@ fun PlayerScreen(
             onDismiss = { showDownloadDialog = false },
         )
     }
-    Box(modifier = modifier.fillMaxSize()) {
+Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { rootSize = it },
+    ) {
         // 环境底：当前封面放大虚化铺满，换歌时整屏颜色跟着交叉淡入
         if (song != null) {
             PlayerAmbientBackground(artUri = song.artworkUri)
         }
 
-        // 大封面页 ↔ 打开歌词后的 AM++ 风格整页：淡入放大进场，退场时缩小淡出
-        AnimatedContent(
-            targetState = showLyrics && song != null,
-            transitionSpec = {
-                (fadeIn(tween(Motion.SWAP)) +
-                    scaleIn(spring(dampingRatio = 0.82f, stiffness = 300f), initialScale = 0.94f)) togetherWith
-                    (fadeOut(tween(Motion.EXIT)) + scaleOut(tween(Motion.EXIT), targetScale = 0.96f))
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "playerPage",
-        ) { lyricsMode ->
-            val activeSong = song
-            if (lyricsMode && activeSong != null) {
-                AmPlayerLyricsPage(
-                    song = activeSong,
-                    customCover = customCover,
-                    lyricsState = lyricsState,
-                    songKey = activeSong.key,
-                    lyricsSnapshot = viewModel::lyricsSnapshotOf,
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    isPlaying = state.isPlaying,
+        val activeSong = song
+        val coverLayerVisible = !lyricsMode || transitionProgress < 0.9999f
+        val lyricsLayerVisible = activeSong != null && (lyricsMode || transitionProgress > 0.0001f)
+        val flyingVisible = transitionProgress > 0.0001f && transitionProgress < 0.9999f
+        val coverChromeAlpha = (1f - transitionProgress * 1.85f).coerceIn(0f, 1f)
+        val coverArtVisible = transitionProgress <= 0.0001f
+        val headerCoverVisible = transitionProgress >= 0.9999f
+        val coverSidePx = with(density) { 260.dp.toPx() }
+        val sourceRect = coverCenter?.let { center ->
+            Rect(
+                center.x - coverSidePx / 2f,
+                center.y - coverSidePx / 2f,
+                center.x + coverSidePx / 2f,
+                center.y + coverSidePx / 2f,
+            )
+        }
+        val fallbackHeaderRect = if (rootSize.width > 0 && rootSize.height > 0) {
+            val cutout = WindowInsets.displayCutout
+            val cutoutLeft = cutout.getLeft(density, layoutDirection).toFloat()
+            val cutoutRight = cutout.getRight(density, layoutDirection).toFloat()
+            val cutoutTop = cutout.getTop(density).toFloat()
+            val cutoutBottom = cutout.getBottom(density).toFloat()
+            val availableWidth = (rootSize.width - cutoutLeft - cutoutRight).coerceAtLeast(0f)
+            val frameWidth = minOf(availableWidth, with(density) { 540.dp.toPx() })
+            val headerLeft = cutoutLeft + (availableWidth - frameWidth) / 2f + with(density) { 28.5.dp.toPx() }
+            val headerTop = cutoutTop + with(density) { 8.dp.toPx() }
+            val headerSide = with(density) { AmHeaderHeight.toPx() }
+            Rect(headerLeft, headerTop, headerLeft + headerSide, headerTop + headerSide)
+        } else {
+            null
+        }
+        val targetRect = headerCoverRect ?: fallbackHeaderRect
+
+        // ---- 大封面页图层：版式与交互保持原样 ----
+        if (coverLayerVisible) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = coverChromeAlpha
+                        translationY = -(1f - coverChromeAlpha) * 10.dp.toPx()
+                    }
+                    // 播放页隐藏了系统栏，状态栏 inset 会变 0；挖孔屏的 cutout 仍然存在，单独让位
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(horizontal = 24.dp),
+            ) {
+                PlayerTopBar(
+                    visible = activeSong != null,
                     isFavorite = isFavorite,
-                    speed = state.speed,
-                    sleepRemainingSeconds = sleepRemaining,
-                    soundEffectOn = soundProfile.enabled,
-                    align = lyricAlign,
-                    onSeek = viewModel::seekTo,
-                    onAlignLine = viewModel::startLyricAlign,
-                    onAlignTap = viewModel::tapLyricAlign,
-                    onAlignUndo = viewModel::undoLyricAlign,
-                    onAlignNudge = viewModel::nudgeLyricAlign,
-                    onAlignDone = viewModel::finishLyricAlign,
-                    onAlignCancel = viewModel::cancelLyricAlign,
-                    onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
-                    onBackToCover = { showLyrics = false },
+                    onBack = leave,
                     onToggleFavorite = viewModel::toggleFavorite,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onPrevious = viewModel::previous,
-                    onNext = viewModel::next,
-                    onOpenQueue = onOpenQueue,
                     onEnterClearScreen = { clearScreen = true },
                     onOpenLyricMv = onOpenLyricMv,
-                    onShareToFriend = { showShare = true },
-                    onOpenSoundEffect = { showSoundDialog = true },
-                    onOpenDownload = { showDownloadDialog = true },
+                    speed = state.speed,
+                    sleepRemainingSeconds = sleepRemaining,
                     onOpenSpeedPicker = { showSpeedDialog = true },
                     onOpenSleepTimer = { showSleepDialog = true },
-                    modifier = Modifier.fillMaxSize(),
+                    onOpenSoundEffect = { showSoundDialog = true },
+                    onOpenDownload = { showDownloadDialog = true },
+                    soundEffectOn = soundProfile.enabled,
+                    onShareToFriend = { showShare = true },
+                    menuExpanded = showMenu,
+                    onMenuExpandedChange = { showMenu = it },
                 )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // 播放页隐藏了系统栏，状态栏 inset 会变 0；挖孔屏的 cutout 仍然存在，单独让位
-                        .windowInsetsPadding(WindowInsets.displayCutout)
-                        .padding(horizontal = 24.dp),
-                ) {
-                    PlayerTopBar(
-                        visible = activeSong != null,
-                        isFavorite = isFavorite,
-                        onBack = leave,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onEnterClearScreen = { clearScreen = true },
-                        onOpenLyricMv = onOpenLyricMv,
-                        speed = state.speed,
-                        sleepRemainingSeconds = sleepRemaining,
-                        onOpenSpeedPicker = { showSpeedDialog = true },
-                        onOpenSleepTimer = { showSleepDialog = true },
-                        onOpenSoundEffect = { showSoundDialog = true },
-                        onOpenDownload = { showDownloadDialog = true },
-                        soundEffectOn = soundProfile.enabled,
-                        onShareToFriend = { showShare = true },
-                        menuExpanded = showMenu,
-                        onMenuExpandedChange = { showMenu = it },
-                    )
 
-                    if (activeSong == null) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "暂无播放中的歌曲",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = 20.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val queue = state.queue
-                            val songIndex = state.currentIndex
-                            PlayerCoverStage(
-                                song = activeSong,
-                                prevSong = if (songIndex >= 1) queue.getOrNull(songIndex - 1) else null,
-                                nextSong = if (songIndex >= 0) queue.getOrNull(songIndex + 1) else null,
-                                isPlaying = state.isPlaying,
-                                entryProgress = coverEntry.value,
-                                customCover = customCover,
-                                onOpenLyrics = {
-                                    showLyrics = true
-                                },
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onLongPressCover = { showCoverMenu = true },
-                                onPrevious = viewModel::previous,
-                                onNext = viewModel::next,
-                                onDismiss = leave,
-                                threeD = cover3D,
-                            )
-                        }
+                if (activeSong == null) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "暂无播放中的歌曲",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(vertical = 20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val queue = state.queue
+                        val songIndex = state.currentIndex
+                        PlayerCoverStage(
+                            song = activeSong,
+                            prevSong = if (songIndex >= 1) queue.getOrNull(songIndex - 1) else null,
+                            nextSong = if (songIndex >= 0) queue.getOrNull(songIndex + 1) else null,
+                            isPlaying = state.isPlaying,
+                            entryProgress = coverEntry.value,
+                            customCover = customCover,
+                            onOpenLyrics = {
+                                showLyrics = true
+                            },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onLongPressCover = { showCoverMenu = true },
+                            onPrevious = viewModel::previous,
+                            onNext = viewModel::next,
+                            onDismiss = leave,
+                            threeD = cover3D,
+                            artVisible = coverArtVisible,
+                            onCoverBounds = { rect -> coverCenter = rect.center },
+                        )
+                    }
 
-                        PlayerSongMeta(song = activeSong)
+                    PlayerSongMeta(song = activeSong)
 
-                        // 汽水音源完整解密的等待卡：进度环 + 一句话进度，解完自动淡出
-                        val prepareState = prepareStates[activeSong.key]
-                        AnimatedVisibility(
-                            visible = prepareState != null,
-                            enter = fadeIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) +
-                                expandVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)),
-                            exit = fadeOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)) +
-                                shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)),
-                        ) {
-                            prepareState?.let { p ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp)
-                                        .clip(RoundedCornerShape(Radius.Panel))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(
-                                        progress = p.progress,
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
+                    // 汽水音源完整解密的等待卡：进度环 + 一句话进度，解完自动淡出
+                    val prepareState = prepareStates[activeSong.key]
+                    AnimatedVisibility(
+                        visible = prepareState != null,
+                        enter = fadeIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) +
+                            expandVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)),
+                        exit = fadeOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)) +
+                            shrinkVertically(tween(Motion.EXIT, easing = Motion.EmphasizedAccel)),
+                    ) {
+                        prepareState?.let { p ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp)
+                                    .clip(RoundedCornerShape(Radius.Panel))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = p.progress,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "汽水音源完整解密中",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = "汽水音源完整解密中",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = "${(p.progress * 100).toInt()}% · ${p.stage}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                    Text(
+                                        text = "${(p.progress * 100).toInt()}% · ${p.stage}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        PlayerTransportBar(
-                            positionMs = state.positionMs,
-                            durationMs = state.durationMs,
-                            isPlaying = state.isPlaying,
-                            playMode = state.playMode,
-                            onSeek = viewModel::seekTo,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onPrevious = viewModel::previous,
-                            onNext = viewModel::next,
-                            onCyclePlayMode = viewModel::cyclePlayMode,
-                            onOpenQueue = onOpenQueue,
-                        )
-
-                        Spacer(Modifier.height(28.dp))
                     }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    PlayerTransportBar(
+                        positionMs = state.positionMs,
+                        durationMs = state.durationMs,
+                        isPlaying = state.isPlaying,
+                        playMode = state.playMode,
+                        onSeek = viewModel::seekTo,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPrevious = viewModel::previous,
+                        onNext = viewModel::next,
+                        onCyclePlayMode = viewModel::cyclePlayMode,
+                        onOpenQueue = onOpenQueue,
+                    )
+
+                    Spacer(Modifier.height(28.dp))
                 }
             }
+        }
+
+        // 过渡期间盖住大封面页的手势层，避免正在淡出的封面顺手接管触摸
+        if (coverLayerVisible && transitionProgress > 0.0001f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(Unit) { detectTapGestures { } },
+            )
+        }
+
+        // ---- 歌词页图层：打开时为 AM++ 布局，背景是 NeriPlayer 风格流光 ----
+        if (lyricsLayerVisible && activeSong != null) {
+            AmPlayerLyricsPage(
+                song = activeSong,
+                customCover = customCover,
+                lyricsState = lyricsState,
+                songKey = activeSong.key,
+                lyricsSnapshot = viewModel::lyricsSnapshotOf,
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                isPlaying = state.isPlaying,
+                isFavorite = isFavorite,
+                speed = state.speed,
+                sleepRemainingSeconds = sleepRemaining,
+                soundEffectOn = soundProfile.enabled,
+                align = lyricAlign,
+                onSeek = viewModel::seekTo,
+                onAlignLine = viewModel::startLyricAlign,
+                onAlignTap = viewModel::tapLyricAlign,
+                onAlignUndo = viewModel::undoLyricAlign,
+                onAlignNudge = viewModel::nudgeLyricAlign,
+                onAlignDone = viewModel::finishLyricAlign,
+                onAlignCancel = viewModel::cancelLyricAlign,
+                onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
+                onBackToCover = { showLyrics = false },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onPrevious = viewModel::previous,
+                onNext = viewModel::next,
+                onOpenQueue = onOpenQueue,
+                onOpenLyricMv = onOpenLyricMv,
+                onShareToFriend = { showShare = true },
+                onOpenSoundEffect = { showSoundDialog = true },
+                onOpenDownload = { showDownloadDialog = true },
+                onOpenSpeedPicker = { showSpeedDialog = true },
+                onOpenSleepTimer = { showSleepDialog = true },
+                revealProgress = transitionProgress,
+                showHeaderCover = headerCoverVisible,
+                onHeaderCoverBounds = { rect -> headerCoverRect = rect },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // ---- 一镜到底的封面：同一颗图从大封面原位连续缩进 / 长回歌词页头部 ----
+        if (flyingVisible && activeSong != null && sourceRect != null && targetRect != null) {
+            FlyingCoverOverlay(
+                song = activeSong,
+                customCover = customCover,
+                source = sourceRect,
+                target = targetRect,
+                progress = transitionProgress,
+            )
         }
 
         // 清屏不再整页硬切：盖一层淡入的「只剩封面/歌词」，

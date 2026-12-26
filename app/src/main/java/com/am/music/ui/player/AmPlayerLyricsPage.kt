@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -82,12 +84,12 @@ private val AM_PULL_BACK_THRESHOLD = 96.dp
  *
  * 未打开歌词时的大封面页（PlayerCoverStage）不经过这里，保持原样；
  * 点封面进入歌词后整页换成这套：
- * - 整屏当前封面的高饱和虚化底（不是原来的深色蒙层）；
+ * - NeriPlayer 风格的封面取色流光背景（旧系统退回封面虚化底）；
  * - 顶部小封面 + 歌名歌手 + 收藏 + 更多；
  * - 中间 AM++ lyrickt 歌词区（上下渐变淡出）；
- * - 底部进度条 / 上一首·播放暂停·下一首 / 音量条 / 歌词·清屏·队列。
+ * - 底部进度条 / 上一首·播放暂停·下一首 / 队列。
  *
- * 回封面：下滑 / 轻点歌词空白 / 点顶部小封面 / 点底栏选中的歌词图标。
+ * 回封面：下滑 / 轻点歌词空白 / 系统返回键（页面不再放返回按钮）。
  */
 @Composable
 internal fun AmPlayerLyricsPage(
@@ -118,13 +120,18 @@ internal fun AmPlayerLyricsPage(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpenQueue: () -> Unit,
-    onEnterClearScreen: () -> Unit,
     onOpenLyricMv: () -> Unit,
     onShareToFriend: () -> Unit,
     onOpenSoundEffect: () -> Unit,
     onOpenDownload: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    /** 整页过渡进度：0 = 还在大封面页，1 = 歌词页完全就位。 */
+    revealProgress: Float = 1f,
+    /** 小封面正在由飞行的封面接管时隐藏，落位后显示。 */
+    showHeaderCover: Boolean = true,
+    /** 顶部小封面的全局位置，用于「一镜到底」的落点。 */
+    onHeaderCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -134,6 +141,7 @@ internal fun AmPlayerLyricsPage(
         resolveAmArtworkUri(song, customCover)
     }
     val coverModel = rememberUriModel(artUri)
+    val flowPalette = rememberCoverFlowPalette(coverModel)
 
     val pull = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -141,10 +149,23 @@ internal fun AmPlayerLyricsPage(
     val thresholdPx = with(density) { AM_PULL_BACK_THRESHOLD.toPx() }
     val aligning = align.active
     val ready = lyricsState is LyricsUiState.Ready
+    val backdropAlpha = ((revealProgress - 0.04f) / 0.42f).coerceIn(0f, 1f)
+    val contentAlpha = ((revealProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 全屏背景：当前封面高饱和重虚化 + 上下轻压暗，颜色跟着封面走
-        AmPlayerBackdrop(model = coverModel, modifier = Modifier.matchParentSize())
+        // 全屏背景：NeriPlayer 风格的封面取色流光；旧系统自动退回虚化封面 + 暗角
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = backdropAlpha },
+        ) {
+            AmPlayerBackdrop(
+                model = coverModel,
+                palette = flowPalette,
+                isPlaying = isPlaying,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -161,16 +182,16 @@ internal fun AmPlayerLyricsPage(
                 val compact = maxHeight < 600.dp
                 val progressHeight = 46.dp
                 val transportHeight = (maxHeight * 0.12f).coerceIn(64.dp, 100.dp)
-                val volumeHeight = (maxHeight * 0.086f).coerceIn(38.dp, 66.dp)
                 val toolbarHeight = if (compact) 44.dp else 54.dp
-                val bottomPad = if (compact) 2.dp else 10.dp
+                val bottomPad = if (compact) 2.dp else 12.dp
 
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            translationY = pull.value
-                            alpha = 1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)
+                            val shift = (1f - contentAlpha) * 16.dp.toPx()
+                            translationY = pull.value + shift
+                            alpha = (1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)) * contentAlpha
                         },
                 ) {
                     AmPlayerHeader(
@@ -181,15 +202,15 @@ internal fun AmPlayerLyricsPage(
                         speed = speed,
                         sleepRemainingSeconds = sleepRemainingSeconds,
                         soundEffectOn = soundEffectOn,
-                        onBackToCover = onBackToCover,
                         onToggleFavorite = onToggleFavorite,
                         onOpenSpeedPicker = onOpenSpeedPicker,
                         onOpenSleepTimer = onOpenSleepTimer,
                         onOpenSoundEffect = onOpenSoundEffect,
                         onOpenDownload = onOpenDownload,
                         onShareToFriend = onShareToFriend,
-                        onEnterClearScreen = onEnterClearScreen,
                         onOpenLyricMv = onOpenLyricMv,
+                        showCoverImage = showHeaderCover,
+                        onCoverBounds = onHeaderCoverBounds,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 28.5.dp, end = 20.dp, top = 8.dp)
@@ -308,14 +329,7 @@ internal fun AmPlayerLyricsPage(
                                 .fillMaxWidth()
                                 .height(transportHeight),
                         )
-                        AmVolumeRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(volumeHeight),
-                        )
                         AmPlayerToolbar(
-                            onBackToCover = onBackToCover,
-                            onEnterClearScreen = onEnterClearScreen,
                             onOpenQueue = onOpenQueue,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -357,82 +371,104 @@ internal fun AmPlayerLyricsPage(
 }
 
 /** 当前封面地址：优先用户自定的歌曲封面，再退回歌曲自带封面。 */
-private fun resolveAmArtworkUri(song: Song, customCover: CustomCover?): Uri? {
+internal fun resolveAmArtworkUri(song: Song, customCover: CustomCover?): Uri? {
     val custom = customCover?.takeIf { it.songKey == song.key && it.fileExists() }
     return if (custom != null) Uri.fromFile(File(custom.path)) else song.artworkUri
 }
 
 /**
- * AM++ 风格背景：封面放大重虚化 + 饱和度抬高，再叠一层上深下深的轻暗角。
- * 和封面页的 PlayerAmbientBackground 不同，这里不压满底色，保留封面的颜色与层次。
+ * 歌词页背景：Android 13+ 用封面取色的流光色场（NeriPlayer 同款动态取色思路）；
+ * 取色未就绪或旧系统退回封面放大重虚化 + 饱和度抬高，再叠一层轻暗角。
  */
 @Composable
 private fun AmPlayerBackdrop(
     model: Any?,
+    palette: CoverFlowPalette?,
+    isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     // Modifier.blur 走 RenderEffect，Android 12 以下不生效：
     // 旧系统直接铺清晰封面会压不住白字，所以退回重暗角底，保证歌词始终读得清
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val flowAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && palette != null
     val fallback = Brush.verticalGradient(listOf(Color(0xFF3A3B40), Color(0xFF1F2024)))
     Box(modifier = modifier.background(Color(0xFF242529))) {
-        AnimatedContent(
-            targetState = model,
-            transitionSpec = { fadeIn(tween(650)) togetherWith fadeOut(tween(650)) },
-            modifier = Modifier.fillMaxSize(),
-            label = "amBackdropArt",
-        ) { art ->
-            if (art == null) {
-                Box(Modifier.fillMaxSize().background(fallback))
-            } else {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(art)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = ColorFilter.colorMatrix(
-                        ColorMatrix().apply {
-                            setToSaturation(1.35f)
-                            // 压一档亮度：保留封面的色相，白字在亮封面上也有足够对比度
-                            timesAssign(ColorMatrix().apply { setToScale(0.72f, 0.72f, 0.72f, 1f) })
-                        },
-                    ),
-                    modifier = if (blurSupported) {
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = 1.26f
-                                scaleY = 1.26f
-                            }
-                            .blur(46.dp)
-                    } else {
-                        Modifier.fillMaxSize()
-                    },
-                )
-            }
-        }
-        val scrim = if (blurSupported) {
-            listOf(
-                0f to Color.Black.copy(alpha = 0.40f),
-                0.25f to Color.Black.copy(alpha = 0.26f),
-                0.60f to Color.Black.copy(alpha = 0.26f),
-                1f to Color.Black.copy(alpha = 0.48f),
+        if (flowAvailable) {
+            // 流光层铺满后不再叠封面虚化层，省掉整屏 blur 的开销
+            Box(Modifier.fillMaxSize().background(fallback))
+            var revealed by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { revealed = true }
+            val flowAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (revealed) 1f else 0f,
+                animationSpec = tween(650),
+                label = "amCoverFlowReveal",
+            )
+            AmCoverFlowBackdrop(
+                palette = palette!!,
+                isPlaying = isPlaying,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = flowAlpha },
             )
         } else {
-            listOf(
-                0f to Color.Black.copy(alpha = 0.78f),
-                0.25f to Color.Black.copy(alpha = 0.82f),
-                0.60f to Color.Black.copy(alpha = 0.82f),
-                1f to Color.Black.copy(alpha = 0.88f),
+            AnimatedContent(
+                targetState = model,
+                transitionSpec = { fadeIn(tween(650)) togetherWith fadeOut(tween(650)) },
+                modifier = Modifier.fillMaxSize(),
+                label = "amBackdropArt",
+            ) { art ->
+                if (art == null) {
+                    Box(Modifier.fillMaxSize().background(fallback))
+                } else {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(art)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply {
+                                setToSaturation(1.35f)
+                                // 压一档亮度：保留封面的色相，白字在亮封面上也有足够对比度
+                                timesAssign(ColorMatrix().apply { setToScale(0.72f, 0.72f, 0.72f, 1f) })
+                            },
+                        ),
+                        modifier = if (blurSupported) {
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.26f
+                                    scaleY = 1.26f
+                                }
+                                .blur(46.dp)
+                        } else {
+                            Modifier.fillMaxSize()
+                        },
+                    )
+                }
+            }
+            val scrim = if (blurSupported) {
+                listOf(
+                    0f to Color.Black.copy(alpha = 0.40f),
+                    0.25f to Color.Black.copy(alpha = 0.26f),
+                    0.60f to Color.Black.copy(alpha = 0.26f),
+                    1f to Color.Black.copy(alpha = 0.48f),
+                )
+            } else {
+                listOf(
+                    0f to Color.Black.copy(alpha = 0.78f),
+                    0.25f to Color.Black.copy(alpha = 0.82f),
+                    0.60f to Color.Black.copy(alpha = 0.82f),
+                    1f to Color.Black.copy(alpha = 0.88f),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colorStops = scrim.toTypedArray())),
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(colorStops = scrim.toTypedArray())),
-        )
     }
 }
 
