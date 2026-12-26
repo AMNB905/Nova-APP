@@ -69,6 +69,8 @@ internal fun AmLyricsView(
     modifier: Modifier = Modifier,
     /** 校准中要盯住的那一行；null 表示正常跟着播放走。 */
     alignTargetIndex: Int? = null,
+    /** 独立歌词页自带整屏背景，不再叠这层暗角；单独使用（如旧清屏页）时保持默认开启。 */
+    drawScrim: Boolean = true,
 ) {
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -116,12 +118,14 @@ internal fun AmLyricsView(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // 歌词直接浮在播放页已有的封面虚化底上，只压一层暗角保证白字可读
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(colorStops = scrim.toTypedArray())),
-        )
+        if (drawScrim) {
+            // 歌词直接浮在播放页已有的封面虚化底上，只压一层暗角保证白字可读
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colorStops = scrim.toTypedArray())),
+            )
+        }
         val heightPx = constraints.maxHeight
         AndroidView(
             modifier = Modifier.fillMaxSize(),

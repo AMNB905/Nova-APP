@@ -75,7 +75,7 @@ import kotlin.math.abs
  *
  * 手势分工：
  * - 左右拖：换歌，隔壁封面跟着滑进来；
- * - 单击：进歌词（歌词页用「下滑 / 轻点空白」回封面，见 [PlayerLyricsStage]）；
+ * - 单击：进歌词（歌词页用「下滑 / 轻点空白」回封面，见 [AmPlayerLyricsPage]）；
  * - 双击：收藏，一颗心从封面上浮起来。
  *
  * 这里只管画面和手势，播放状态与导航都由 [PlayerScreen] 决定。
