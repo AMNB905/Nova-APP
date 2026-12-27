@@ -47,7 +47,7 @@ internal fun FlyingCoverOverlay(
     val density = LocalDensity.current
     val baseSidePx = remember(source) { source.width.coerceAtLeast(1f) }
     val baseSideDp = with(density) { baseSidePx.toDp() }
-    val cornerStartPx = with(density) { 2.dp.toPx() }
+    val cornerStartPx = with(density) { 10.dp.toPx() }
     val cornerEndPx = with(density) { 10.dp.toPx() }
     val artUri = remember(song.key, song.artworkUri, customCover?.path) {
         resolveAmArtworkUri(song, customCover)

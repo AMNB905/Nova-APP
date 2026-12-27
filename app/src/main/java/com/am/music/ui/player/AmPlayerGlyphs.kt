@@ -285,6 +285,46 @@ internal fun AmSpeakerGlyph(
     }
 }
 
+/** 封面页底部工具栏的歌词气泡：未选中态用描边轮廓，和 AM++ 底栏一致。 */
+@Composable
+internal fun AmLyricsGlyph(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White.copy(alpha = 0.72f),
+) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = maxOf(1.4.dp.toPx(), h * 0.085f)
+        val bubble = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    rect = Rect(w * 0.13f, h * 0.16f, w * 0.87f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.17f, w * 0.17f),
+                )
+            )
+            moveTo(w * 0.30f, h * 0.64f)
+            lineTo(w * 0.24f, h * 0.86f)
+            lineTo(w * 0.49f, h * 0.67f)
+        }
+        drawPath(
+            path = bubble,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        val top = h * 0.32f
+        val bottom = h * 0.50f
+        listOf(0.40f, 0.60f).forEach { x ->
+            drawLine(
+                color = tint,
+                start = Offset(w * x, top),
+                end = Offset(w * x, bottom),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 private fun DrawScope.drawTriangle(a: Offset, b: Offset, c: Offset, color: Color) {
     val path = Path().apply {
         moveTo(a.x, a.y)

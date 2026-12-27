@@ -136,14 +136,12 @@ internal fun AmPlayerLyricsPage(
     onHeaderCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val artUri = remember(song.key, song.artworkUri, customCover?.path) {
         resolveAmArtworkUri(song, customCover)
     }
     val coverModel = rememberUriModel(artUri)
-    val flowPalette = rememberCoverFlowPalette(coverModel)
 
     val pull = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -153,23 +151,6 @@ internal fun AmPlayerLyricsPage(
     val ready = lyricsState is LyricsUiState.Ready
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 全屏背景：NeriPlayer 风格的封面取色流光；旧系统自动退回虚化封面 + 暗角
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val progress = revealProgress()
-                    alpha = ((progress - 0.04f) / 0.42f).coerceIn(0f, 1f)
-                },
-        ) {
-            AmPlayerBackdrop(
-                model = coverModel,
-                palette = flowPalette,
-                isPlaying = isPlaying,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
-
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -381,6 +362,30 @@ internal fun resolveAmArtworkUri(song: Song, customCover: CustomCover?): Uri? {
  * 歌词页背景：Android 13+ 用封面取色的流光色场（NeriPlayer 同款动态取色思路）；
  * 取色未就绪或旧系统退回封面放大重虚化 + 饱和度抬高，再叠一层轻暗角。
  */
+/**
+ * 播放页共享背景：封面取色流光（Android 13+）/ 虚化封面暗角（旧系统）。
+ * 封面页与歌词页共用同一层背景，切页时不会出现两块底图交叉淡入的接缝。
+ */
+@Composable
+internal fun AmPlayerBackdropForSong(
+    song: Song,
+    customCover: CustomCover?,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val artUri = remember(song.key, song.artworkUri, customCover?.path) {
+        resolveAmArtworkUri(song, customCover)
+    }
+    val coverModel = rememberUriModel(artUri)
+    val flowPalette = rememberCoverFlowPalette(coverModel)
+    AmPlayerBackdrop(
+        model = coverModel,
+        palette = flowPalette,
+        isPlaying = isPlaying,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun AmPlayerBackdrop(
     model: Any?,

@@ -1,5 +1,4 @@
 package com.am.music.ui.player
-import com.am.music.ui.theme.Radius
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -98,12 +97,19 @@ internal fun PlayerCoverStage(
     onNext: () -> Unit,
     onDismiss: () -> Unit,
     threeD: Boolean = true,
+    /** 封面边长：跟随 AM++ 竖屏布局的可视高度动态计算。 */
+    coverSize: Dp = 260.dp,
+    /** 封面圆角：与歌词页小封面和飞行封面统一为 10dp。 */
+    cornerRadius: Dp = 10.dp,
     /** 封面飞向歌词页头部时隐藏原位封面，由整页共享的飞行封面接管。 */
     artVisible: Boolean = true,
     /** 大封面在根布局里的位置，用于取「一镜到底」的起点。 */
     onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val coverShape = RoundedCornerShape(cornerRadius)
+    val reflectionHeight = if (threeD) coverSize * 0.30f else 0.dp
+    val reflectionGap = if (threeD) 4.dp else 0.dp
     // 封面自带一圈很淡的主色光：播放时以 3.2 秒的周期明暗呼吸，暂停就静下来。
     // 光是从封面「发出来」的，不是页面背景，所以整块画面有中心。
     val coverGlow = rememberInfiniteTransition(label = "coverGlow")
@@ -145,8 +151,10 @@ internal fun PlayerCoverStage(
     // 换歌方向：+1 下一首（从右侧进场）、-1 上一首。AnimatedContent 按它决定滑入方向
     var swapDir by remember { mutableIntStateOf(1) }
     var burstKey by remember { mutableIntStateOf(0) }
-    // 倒影让整块舞台比封面高出 82dp，光晕 / 侧封面 / 心形都要跟着上移一半才对齐封面中心
-    val reflectionShift = if (threeD) 41.dp else 0.dp
+    // 倒影让整块舞台比封面高出「间距 + 倒影高」，光晕 / 侧封面 / 心形都要跟着上移一半才对齐封面中心
+    val reflectionShift = (reflectionGap + reflectionHeight) / 2f
+    val sideArtSize = coverSize * 0.9077f
+    val glowSize = coverSize + 60.dp
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -159,7 +167,7 @@ internal fun PlayerCoverStage(
         Box(
             modifier = Modifier
                 .offset(y = -reflectionShift)
-                .size(320.dp)
+                .size(glowSize)
                 .graphicsLayer { alpha = glowAlpha }
                 .background(
                     Brush.radialGradient(
@@ -179,8 +187,8 @@ internal fun PlayerCoverStage(
             AlbumArt(
                 uri = prevSong.artworkUri,
                 songKey = prevSong.key,
-                size = 236.dp,
-                shape = RoundedCornerShape(Radius.Control),
+                size = sideArtSize,
+                shape = coverShape,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset(y = -reflectionShift)
@@ -200,8 +208,8 @@ internal fun PlayerCoverStage(
             AlbumArt(
                 uri = nextSong.artworkUri,
                 songKey = nextSong.key,
-                size = 236.dp,
-                shape = RoundedCornerShape(Radius.Control),
+                size = sideArtSize,
+                shape = coverShape,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset(y = -reflectionShift)
@@ -324,50 +332,49 @@ internal fun PlayerCoverStage(
                     if (custom != null) {
                         CustomCoverArt(
                             cover = custom,
-                            size = 260.dp,
-                            shape = RoundedCornerShape(Radius.Control),
+                            size = coverSize,
+                            shape = coverShape,
                         )
                     } else {
                         AlbumArt(
                             uri = current.artworkUri,
                             songKey = current.key,
-                            size = 260.dp,
-                            shape = RoundedCornerShape(Radius.Control),
+                            size = coverSize,
+                            shape = coverShape,
                             // 播放中让封面极缓推近（14 秒一个来回），静止的图也有气息
                             drift = isPlaying,
                         )
                     }
                 }
-                // 记录大封面中心点：飞行封面直接从这颗封面手里接过去，不另起一张图
-                val art: @Composable () -> Unit = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // 记录大封面在根布局里的实际方框（在 3D 倾斜层之外测量），飞行封面从这个方框接力
                     Box(
                         modifier = Modifier
-                            .size(260.dp)
+                            .size(coverSize)
                             .onGloballyPositioned { coords ->
                                 if (artVisible) onCoverBounds(coords.boundsInRoot())
-                            },
+                            }
+                            .pressScale(0.97f),
                     ) {
-                        rawArt()
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (threeD) {
-                        Float3DCover(
-                            tilt = tilt,
-                            breath = breath,
-                            dragFraction = dragFraction,
-                            modifier = Modifier.pressScale(0.97f),
-                            size = 260.dp,
-                            content = art,
-                        )
-                    } else {
-                        // 关掉 3D 就是一张安静的方图，按下的回弹还在
-                        Box(modifier = Modifier.pressScale(0.97f)) { art() }
+                        if (threeD) {
+                            Float3DCover(
+                                tilt = tilt,
+                                breath = breath,
+                                dragFraction = dragFraction,
+                                modifier = Modifier.matchParentSize(),
+                                size = coverSize,
+                                shape = coverShape,
+                                content = rawArt,
+                            )
+                        } else {
+                            // 关掉 3D 就是一张安静的方图，按下的回弹还在
+                            rawArt()
+                        }
                     }
                     if (threeD) {
-                        Spacer(Modifier.height(4.dp))
-                        // 封面正下方的倒影：30% 高，从上往下淡出去
-                        Reflection(art = rawArt, side = 260.dp, height = 78.dp)
+                        Spacer(Modifier.height(reflectionGap))
+                        // 封面正下方的倒影：30% 高，从上往下淡出去，保留原来的倒影效果
+                        Reflection(art = rawArt, side = coverSize, height = reflectionHeight)
                     }
                 }
             }
@@ -377,7 +384,7 @@ internal fun PlayerCoverStage(
                 key(burstKey) {
                     // 整块舞台现在比封面高出一个倒影，心要落在封面中心而不是倒影上
                     Box(Modifier.offset(y = -reflectionShift)) {
-                        HeartBurst(color = MaterialTheme.colorScheme.primary)
+                        HeartBurst(color = MaterialTheme.colorScheme.primary, size = coverSize)
                     }
                 }
             }
@@ -390,14 +397,14 @@ internal fun PlayerCoverStage(
  * 同时一圈很淡的光环向外散开。720ms 一次，不接手势、不占布局。
  */
 @Composable
-private fun HeartBurst(color: Color) {
+private fun HeartBurst(color: Color, size: Dp) {
     val t = remember { Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         t.animateTo(1f, tween(720, easing = Motion.EmphasizedDecel))
     }
     val p = t.value
     Box(contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxWidth().size(260.dp)) {
+        Canvas(Modifier.fillMaxWidth().size(size)) {
             val radius = (14f + 72f * p) * density
             drawCircle(
                 color = color.copy(alpha = 0.30f * (1f - p)),

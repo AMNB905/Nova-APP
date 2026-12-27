@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -36,10 +37,10 @@ internal fun Float3DCover(
     dragFraction: Float,
     modifier: Modifier = Modifier,
     size: Dp = 260.dp,
+    shape: Shape = RoundedCornerShape(Radius.Control),
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current.density
-    val shape = RoundedCornerShape(Radius.Control)
     // 姿态占大头，呼吸只加零点几度：手不动的时候卡片几乎静止，凑近看才发现它在呼吸
     val rotationY = tilt.y * 5.0f - dragFraction * 8f + (breath - 0.5f) * 1.6f
     val rotationX = -tilt.x * 4.0f + (breath - 0.5f) * 1.1f
