@@ -50,6 +50,7 @@ const THUMB_SCALE = 0.45;
 const PREVIEW_DPR_MAX = 2;
 const INTERACTIVE_DPR = 1;
 const INTERACTIVE_SETTLE = 170;
+const ZOOM_LEVELS = [1, 1.5, 2];
 const LONG_PRESS_MS = 360;
 const MAX_FONT_BYTES = 80 * 1024 * 1024;
 const MAX_COVER_EDGE = 3000;
@@ -188,6 +189,9 @@ const state = defaultState();
 const assets = { cover: null, analysis: null, seeds: [FALLBACK_SEED], customFont: false };
 const meta = defaultMeta();
 const mobileUI = { drawerOpen: true, drawerHeight: null };
+let previewZoom = 1;
+let pickerMode = 'focus';
+let rangePending = null;
 
 const defaults = { source: null, cover: null, analysis: null };
 let coverSource = null;
@@ -207,14 +211,16 @@ const els = {};
 function cacheEls() {
   const ids = [
     'pane', 'stage', 'preview', 'previewWrap', 'rangeOverlay', 'rangeBox', 'rangeTag',
+    'zoomIn', 'zoomOut', 'zoomReadout',
     'statusSize', 'statusWarn', 'statusMsg',
     'miniPreviewBtn', 'miniThumb', 'miniTitle', 'miniSize',
     'drawerBar', 'drawerCollapseBtn',
-    'focusBar', 'focusHint', 'clearRange', 'quickClearFocus',
+    'focusBar', 'focusHint', 'clearRange', 'quickClearFocus', 'pickRangeBtn',
     'editorPanel', 'ratioSeg', 'tiles', 'tabs', 'mobileNav',
     'coverThumb', 'coverBtn', 'coverInput', 'mediaInput',
     'fTitle', 'fArtist', 'fLyrics', 'importMediaBtn', 'pasteLyricsBtn', 'clearLyricsBtn',
     'modeSeg', 'modeHelp', 'focusDisclosure', 'focusBadge', 'pickList', 'pickClear',
+    'pickModeSeg', 'pickerHelp',
     'swatches', 'eyedropBtn', 'eyedropBox', 'eyedropStage', 'eyedropCanvas', 'eyedropLoupe', 'eyedropDot', 'eyedropHex', 'eyedropDone',
     'darkSeg', 'darkHelp',
     'ratioHelp', 'blurRow', 'blurSeg', 'cropRow', 'fCrop', 'cropAuto', 'photoCoverRow', 'swPhotoCover',
@@ -727,6 +733,51 @@ function desktopStageMaxHeight() {
   return max - pad - others - gap * count;
 }
 
+function zoomIndex() {
+  let best = 0;
+  let dist = Infinity;
+  for (let i = 0; i < ZOOM_LEVELS.length; i += 1) {
+    const d = Math.abs(ZOOM_LEVELS[i] - previewZoom);
+    if (d < dist) { dist = d; best = i; }
+  }
+  return best;
+}
+
+function syncZoomUI() {
+  if (!els.zoomReadout) return;
+  const i = zoomIndex();
+  const pct = `${Math.round(ZOOM_LEVELS[i] * 100)}%`;
+  els.zoomReadout.textContent = pct;
+  els.zoomReadout.disabled = i <= 0;
+  els.zoomReadout.setAttribute('aria-label', i > 0 ? `当前 ${pct}，点按恢复 100%` : '当前 100%');
+  els.zoomReadout.title = i > 0 ? '恢复 100%' : '当前 100%';
+  els.zoomOut.disabled = i <= 0;
+  els.zoomIn.disabled = i >= ZOOM_LEVELS.length - 1;
+  els.stage.classList.toggle('is-zoomed', ZOOM_LEVELS[i] > 1);
+}
+
+function setPreviewZoom(level, { preserveCenter = true } = {}) {
+  if (!ZOOM_LEVELS.includes(level) || level === previewZoom) return;
+  const stage = els.stage;
+  const ratioX = stage.scrollWidth ? (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth : 0.5;
+  const ratioY = stage.scrollHeight ? (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight : 0.5;
+  previewZoom = level;
+  markInteraction();
+  syncZoomUI();
+  renderPreview();
+  if (preserveCenter && stage.scrollWidth > stage.clientWidth) {
+    stage.scrollLeft = Math.max(0, ratioX * stage.scrollWidth - stage.clientWidth / 2);
+  }
+  if (preserveCenter && stage.scrollHeight > stage.clientHeight) {
+    stage.scrollTop = Math.max(0, ratioY * stage.scrollHeight - stage.clientHeight / 2);
+  }
+}
+
+function stepPreviewZoom(dir) {
+  const i = clamp(zoomIndex() + dir, 0, ZOOM_LEVELS.length - 1);
+  setPreviewZoom(ZOOM_LEVELS[i]);
+}
+
 function previewWidth(aspectHint) {
   const desktop = desktopMQ.matches;
   const stageW = Math.max(180, els.stage.clientWidth || (desktop ? 440 : window.innerWidth - 28));
@@ -738,7 +789,7 @@ function previewWidth(aspectHint) {
       const maxH = desktopStageMaxHeight();
       if (maxH > 0) w = Math.min(w, Math.max(200, maxH / hw));
     }
-    return Math.max(160, Math.floor(w));
+    return Math.max(160, Math.floor(Math.max(160, Math.floor(w)) * previewZoom));
   }
 
   // Phone compact mini-preview (hidden main canvas): lightweight render width
@@ -757,7 +808,7 @@ function previewWidth(aspectHint) {
     : Math.min(stageW, 172);
   const maxCap = mobileUI.drawerOpen ? stageW : Math.min(stageW, PREVIEW_MAX.phoneFull);
   const w = Math.min(maxCap, Math.max(minFloor, fitByHeight));
-  return Math.max(100, Math.floor(w));
+  return Math.max(100, Math.floor(Math.max(100, Math.floor(w)) * previewZoom));
 }
 
 function safeGroups() {
@@ -956,17 +1007,79 @@ function showRangeOverlay(startIdx, endIdx, hits) {
   els.rangeOverlay.hidden = false;
 }
 
-function applyLyricRange(a, b) {
+function applyLyricRange(a, b, { fromList = false } = {}) {
   const count = safeGroups().length;
   if (!Number.isInteger(a) || !Number.isInteger(b) || count < 2) return;
   const lo = clamp(Math.min(a, b), 0, count - 1);
   const hi = clamp(Math.max(a, b), 0, count - 1);
   const whole = lo === 0 && hi === count - 1;
+  rangePending = null;
   state.lyricRange = whole ? null : { start: lo, end: hi };
   syncPickerState(true);
   markInteraction();
   touch();
+  if (fromList && !desktopMQ.matches && mobileUI.drawerOpen && meta.mobileTab === 'content') {
+    setMobileDrawer(false);
+  }
   flash(whole ? '已显示全部歌词' : `已选定${rangeText({ start: lo, end: hi })}`, 1800);
+}
+
+function clearLyricRange() {
+  if (!state.lyricRange && rangePending === null) return;
+  rangePending = null;
+  state.lyricRange = null;
+  syncPickerState(true);
+  touch();
+  flash('已显示全部歌词', 2000);
+}
+
+function chooseRangeRow(index) {
+  if (!Number.isInteger(index)) return;
+  if (rangePending === null) {
+    rangePending = index;
+    syncPickerState(true);
+    flash(`已选第 ${index + 1} 句为起点，再点一句设为结束`, 1800);
+    return;
+  }
+  const start = rangePending;
+  rangePending = null;
+  applyLyricRange(start, index, { fromList: true });
+}
+
+function setPickerMode(mode) {
+  if (mode !== 'focus' && mode !== 'range') mode = 'focus';
+  if (pickerMode === mode) return;
+  pickerMode = mode;
+  rangePending = null;
+  syncPickerState(true);
+}
+
+function openRangePicker() {
+  const count = qsa('.pick', els.pickList).length;
+  if (count < 2) {
+    flash('至少需要两句歌词才能截取范围', 2200);
+    return;
+  }
+  pickerMode = 'range';
+  rangePending = null;
+  els.focusDisclosure.open = true;
+  if (desktopMQ.matches) {
+    selectDesktopTab('content');
+  } else {
+    selectMobileTab('content', { save: true });
+  }
+  syncPickerState(true);
+  requestAnimationFrame(() => {
+    if (!desktopMQ.matches && els.editorPanel) {
+      const er = els.editorPanel.getBoundingClientRect();
+      const fr = els.focusDisclosure.getBoundingClientRect();
+      const target = els.editorPanel.scrollTop + (fr.top - er.top) - 8;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      els.editorPanel.scrollTo({ top: Math.max(0, target), behavior: reduced ? 'auto' : 'smooth' });
+    } else if (typeof els.focusDisclosure.scrollIntoView === 'function') {
+      els.focusDisclosure.scrollIntoView({ block: 'nearest' });
+    }
+  });
 }
 
 /* ---------- 预览上的点按与拖动 ----------
@@ -998,6 +1111,7 @@ function activateRangeGesture(ev) {
   clearHold();
   gesture.mode = 'range';
   gesture.moved = true;
+  rangePending = null;
   hideRangeOverlay();
   if (state.lyricRange) {
     // Re-selecting: bring the full lyric list back on screen, then pick against its hit boxes.
@@ -1479,6 +1593,7 @@ function syncAll() {
   syncExtras();
   syncTemplateUI();
   syncSwatches();
+  syncZoomUI();
   syncNavigation();
   syncPickerState();
 }
@@ -1492,6 +1607,7 @@ function refreshPicker(groups) {
   const key = groups.map((g) => g.o).join('\u0001');
   if (key !== pickerKey) {
     pickerKey = key;
+    rangePending = null;
     els.pickList.textContent = '';
     if (!groups.length) {
       const p = document.createElement('p');
@@ -1526,39 +1642,98 @@ function refreshPicker(groups) {
 
 function syncPickerState(force = false) {
   const range = normalizedLyricRange();
+  const rows = qsa('.pick', els.pickList);
+  const count = rows.length;
   const mobileDrawerOpen = !desktopMQ.matches && mobileUI.drawerOpen;
   const direct = canDirectRangeSelect();
   const rangeKey = range ? `${range.start}-${range.end}` : '';
-  const key = `${state.focus.join(',')}|${rangeKey}|${mobileDrawerOpen ? 1 : 0}|${direct ? 1 : 0}`;
+  const key = `${state.focus.join(',')}|${rangeKey}|${mobileDrawerOpen ? 1 : 0}|${direct ? 1 : 0}|${pickerMode}|${rangePending ?? ''}|${count}`;
   if (force) pickerStateKey = '';
   if (key === pickerStateKey) return;
   pickerStateKey = key;
 
   const set = new Set(state.focus);
-  for (const b of qsa('.pick', els.pickList)) {
-    const on = set.has(Number(b.dataset.i));
-    b.setAttribute('aria-pressed', String(on));
-    b.lastElementChild.textContent = on ? '重点' : '普通';
+  const rangeMode = pickerMode === 'range';
+  setPressed(els.pickModeSeg, pickerMode);
+  els.pickList.setAttribute('aria-label', rangeMode ? '点选歌词显示范围的起止句' : '选择重点句');
+  for (const b of rows) {
+    const i = Number(b.dataset.i);
+    const tag = b.lastElementChild;
+    b.classList.remove('in-range', 'range-endpoint', 'range-pending');
+    if (rangeMode) {
+      b.removeAttribute('aria-pressed');
+      let label = '';
+      if (rangePending === i) {
+        b.classList.add('range-pending');
+        label = '起点';
+      } else if (range && i >= range.start && i <= range.end) {
+        b.classList.add('in-range');
+        if (range.start === range.end) {
+          b.classList.add('range-endpoint');
+          label = '仅此句';
+        } else if (i === range.start) {
+          b.classList.add('range-endpoint');
+          label = '起点';
+        } else if (i === range.end) {
+          b.classList.add('range-endpoint');
+          label = '终点';
+        } else {
+          label = '显示中';
+        }
+      }
+      tag.hidden = !label;
+      tag.textContent = label;
+    } else {
+      const on = set.has(i);
+      b.setAttribute('aria-pressed', String(on));
+      tag.hidden = false;
+      tag.textContent = on ? '重点' : '普通';
+    }
   }
   const n = state.focus.length;
-  els.pickClear.disabled = n === 0;
-  els.focusBadge.textContent = n ? `已选 ${n} 句` : '未选';
-  els.focusBadge.classList.toggle('has-focus', n > 0);
+  if (rangeMode) {
+    els.pickClear.textContent = '显示全部';
+    els.pickClear.disabled = !range && rangePending === null;
+  } else {
+    els.pickClear.textContent = '清除';
+    els.pickClear.disabled = n === 0;
+  }
+  els.pickRangeBtn.disabled = count < 2;
+  els.pickRangeBtn.textContent = range ? '重选范围' : '选歌词范围';
+
+  if (range) {
+    const base = range.start === range.end
+      ? `只显示第 ${range.start + 1} 句`
+      : `显示第 ${range.start + 1}–${range.end + 1} 句`;
+    els.focusBadge.textContent = n ? `${base} · ${n} 句重点` : base;
+  } else {
+    els.focusBadge.textContent = n ? `已选 ${n} 句` : '未选';
+  }
+  els.focusBadge.classList.toggle('has-focus', n > 0 || !!range);
   els.clearRange.hidden = !range;
+  els.quickClearFocus.hidden = n === 0;
+
+  if (rangeMode) {
+    if (rangePending !== null) {
+      els.pickerHelp.textContent = `已选第 ${rangePending + 1} 句为起点，再点一句设为结束；点同一句两次只显示该句。`;
+    } else if (range) {
+      els.pickerHelp.textContent = `正在显示${rangeText(range)}，再点两句可以重新选择。`;
+    } else {
+      els.pickerHelp.textContent = '先点开始句，再点结束句；点同一句两次只显示该句。';
+    }
+  } else {
+    els.pickerHelp.textContent = '不选时每句同等显示，也可直接点预览图。';
+  }
+
   let hint;
   if (range) {
-    hint = n ? `已选 ${n} 句重点 · 滑动可重选范围` : '滑动可重选范围';
+    hint = n ? `显示${rangeText(range)} · ${n} 句重点` : `显示${rangeText(range)}`;
   } else if (mobileDrawerOpen) {
-    hint = n
-      ? `已选 ${n} 句重点 · 轻点预览看大图`
-      : (direct ? '滑动歌词选范围 · 轻点预览看大图' : '长按歌词滑动选范围 · 轻点预览看大图');
+    hint = n ? `已选 ${n} 句重点 · 轻点预览看大图` : '点句设重点 · 轻点预览看大图';
   } else {
-    hint = n
-      ? `已选 ${n} 句重点 · 滑动歌词选范围`
-      : (direct ? '点句设重点，滑动歌词选范围' : '点句设重点，长按歌词滑动选范围');
+    hint = n ? `已选 ${n} 句重点` : '点句设重点';
   }
   els.focusHint.textContent = hint;
-  els.quickClearFocus.hidden = n === 0;
 }
 
 /* ---------- 色板 ---------- */
@@ -1895,6 +2070,7 @@ function bindEditor() {
   els.fLyrics.addEventListener('input', () => {
     state.lyrics = els.fLyrics.value;
     state.lyricRange = null;
+    rangePending = null;
     syncLyricsActions();
     touch({ fonts: true });
   });
@@ -1909,6 +2085,7 @@ function bindEditor() {
     state.lyrics = '';
     state.focus = [];
     state.lyricRange = null;
+    rangePending = null;
     setValue(els.fLyrics, '');
     syncLyricsActions();
     touch({ fonts: true });
@@ -1927,30 +2104,38 @@ function bindEditor() {
     state.parseMode = v;
     state.focus = [];
     state.lyricRange = null;
+    rangePending = null;
     setPressed(els.modeSeg, v);
     syncModeHelp();
     touch();
   });
 
-  // 重点句选择与清除（列表 + 预览条快捷清除 + 点击画布）
+  // 歌词显示（重点句 / 起止句范围）
   const clearAllFocus = () => {
     state.focus = [];
     syncPickerState();
     touch();
   };
+  onSeg(els.pickModeSeg, (v) => setPickerMode(v));
   els.pickList.addEventListener('click', (e) => {
     const b = e.target.closest('.pick');
-    if (b) toggleFocus(Number(b.dataset.i));
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    if (pickerMode === 'range') chooseRangeRow(i);
+    else toggleFocus(i);
   });
-  els.pickClear.addEventListener('click', clearAllFocus);
+  els.pickClear.addEventListener('click', () => {
+    if (pickerMode === 'range') clearLyricRange();
+    else clearAllFocus();
+  });
   els.quickClearFocus.addEventListener('click', clearAllFocus);
-  els.clearRange.addEventListener('click', () => {
-    if (!state.lyricRange) return;
-    state.lyricRange = null;
-    syncPickerState(true);
-    touch();
-    flash('已显示全部歌词', 2000);
-  });
+  els.clearRange.addEventListener('click', clearLyricRange);
+  els.pickRangeBtn.addEventListener('click', openRangePicker);
+
+  // 预览缩放（固定档位：100% / 150% / 200%）
+  els.zoomIn.addEventListener('click', () => stepPreviewZoom(1));
+  els.zoomOut.addEventListener('click', () => stepPreviewZoom(-1));
+  els.zoomReadout.addEventListener('click', () => setPreviewZoom(1));
 
   bindPreviewPointer();
 
@@ -3165,6 +3350,9 @@ if (new URLSearchParams(location.search).has('test')) {
     nativeExportDataUrl,
     get lastRes() { return lastRes; },
     get stageScrollable() { return stageScrollable; },
+    get previewZoom() { return previewZoom; },
+    get pickerMode() { return pickerMode; },
+    get rangePending() { return rangePending; },
     get thumbDirty() { return thumbDirty; },
     importFile: (file) => importMediaOrLyricsFile(file),
     loadCoverBlob: (blob) => loadCoverBlob(blob, { user: true, persist: false }),
