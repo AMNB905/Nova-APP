@@ -1,6 +1,5 @@
 package com.am.music.ui.components
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
@@ -27,31 +26,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.am.music.ui.theme.Motion
-import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressFeedback
 
-/** 收拢后那颗圆钮的直径，正好等于导航栏高度，缩到一半圆角就是正圆。 */
-private val DOCK_ROUND = 64.dp
+/** 收拢后圆钮的直径，与小播放器高度一致，缩到一半圆角就是正圆。 */
+private val DOCK_MINI_H = 43.dp
 
-/** 小播放器胶囊的高度（和原来单行时一致）。 */
-private val DOCK_MINI_H = 62.dp
+/** 展开时导航胶囊的高度。 */
+private val DOCK_NAV_H = 56.dp
 
 /** 收拢后圆钮与小播放器之间留的缝。 */
 private val DOCK_SEAM = 8.dp
 
-/** 展开时小播放器与导航栏之间留的缝（沿用原来的 10dp）。 */
-private val DOCK_ROW_GAP = 10.dp
+/** 展开时小播放器与导航栏之间留的缝。 */
+private val DOCK_ROW_GAP = 8.dp
+
+/** 胶囊形状：整颗两端都是半圆。 */
+private val DOCK_CAPSULE = RoundedCornerShape(percent = 50)
 
 /**
- * 底部浮岛：两行叠着 ↔ 一行并排，由同一个进度量连续驱动。
+ * 液态玻璃底部浮岛：两行叠着 ↔ 一行并排，由同一个进度量连续驱动。
  *
- * 展开：上面是小播放器胶囊（整行宽），下面是五格导航（整行宽）。
- * 收拢：导航那条从整行宽度缩成 64dp 的圆钮、停在左端，小播放器同时下沉到导航原来那一行、
- * 并向右让出圆钮的位置——两颗胶囊底部对齐，整块浮岛也顺势矮了一截。
+ * 展开：上面是小播放器胶囊（整行宽、43dp），下面隔 8dp 是五格导航（整行宽、56dp）。
+ * 收拢：导航那条从整行宽度缩成 43dp 的圆钮停在左端，小播放器同时下沉到同一行、
+ * 向右让出圆钮的位置——两颗玻璃胶囊底部对齐，整块浮岛顺势矮成一整行。
  *
- * 为什么要共用一个 `t`：如果让「导航变圆」「播放器下沉」「浮岛变矮」各跑各的 spring，
- * 中间几帧三者位置对不上，会看到播放器压着导航、或者浮岛底部忽然空出一条。
- * 这里所有尺寸都由 `t` 现算，任何一帧都自洽。
+ * 所有尺寸都由同一个 `t` 现算，任何一帧都自洽。
  */
 @Composable
 fun FloatingDock(
@@ -66,21 +65,18 @@ fun FloatingDock(
     modifier: Modifier = Modifier,
 ) {
     // 收拢进度：0 = 两行，1 = 圆钮 + 播放器一行。
-    // 收拢：走原来那根平顺弹簧（基本不过冲），干脆落位；
-    // 展开：走带一点过冲的弹簧——t 会短暂冲到负数，整条导航先撑宽一点（约 8dp）、
-    //       小播放器略高一点，再弹回原位。过冲钳在 -0.03 以内，正好落在左右 12dp 留白里不顶出屏幕。
+    // 收拢走平顺弹簧；展开走带一点过冲的弹簧，整条导航会先撑宽一点再弹回，像玻璃被拨了一下。
     val tRaw by animateFloatAsState(
         targetValue = if (collapsed) 1f else 0f,
         animationSpec = if (collapsed) {
-            spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+            spring(dampingRatio = 0.86f, stiffness = 250f)
         } else {
             Motion.bouncy()
         },
         label = "dockCollapse",
     )
-    val t = tRaw.coerceIn(-0.03f, 1f)
-    // 有没有歌是另一件事：用一层「存在感」单独淡，别和收拢进度搅在一起，
-    // 否则第一次点歌时播放大条会从「收拢态的一行」硬顶出来。
+    val t = tRaw.coerceIn(-0.04f, 1f)
+    // 有没有歌是另一件事：用一层「存在感」单独淡，别和收拢进度搅在一起
     val present by animateFloatAsState(
         targetValue = if (miniVisible) 1f else 0f,
         animationSpec = Motion.grow(),
@@ -89,15 +85,15 @@ fun FloatingDock(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val fullW = maxWidth
-        val navW = lerp(fullW, DOCK_ROUND, t)
+        val rowW = DOCK_MINI_H + DOCK_SEAM
+        val navW = lerp(fullW, DOCK_MINI_H, t)
+        val navH = lerp(DOCK_NAV_H, DOCK_MINI_H, t)
         // 收拢后小播放器要让出圆钮：宽度减少「直径 + 缝」，位置右移同样的距离
-        val miniW = lerp(fullW, (fullW - DOCK_ROUND - DOCK_SEAM).coerceAtLeast(160.dp), t)
-        val miniShift = (DOCK_ROUND + DOCK_SEAM) * t
-        // 展开时它坐在导航上面（74dp），收拢时落进导航那一行（离底 1dp，居中于 64dp 的行）
-        val miniBottom =
-            (DOCK_ROUND + DOCK_ROW_GAP - (DOCK_ROUND + DOCK_ROW_GAP - 1.dp) * t) * present
-        val dockH = DOCK_ROUND + (DOCK_ROW_GAP + DOCK_MINI_H) * (1f - t) * present
-        val cornerDp = (Radius.Sheet.value + (DOCK_ROUND.value / 2f - Radius.Sheet.value) * t).dp
+        val miniW = lerp(fullW, (fullW - rowW).coerceAtLeast(160.dp), t)
+        val miniShift = rowW * t
+        // 展开时坐在导航上面（nav 高 + gap），收拢时落进同一行
+        val miniBottom = (DOCK_NAV_H + DOCK_ROW_GAP) * (1f - t).coerceAtLeast(0f) * present
+        val dockH = navH + (DOCK_ROW_GAP + DOCK_MINI_H) * (1f - t).coerceAtLeast(0f) * present
         // 五格在收拢的前半程就淡干净，别让人看见五个小格被挤成一条
         val cellsAlpha = (1f - t * 2f).coerceIn(0f, 1f)
         val iconAlpha = ((t - 0.45f) / 0.55f).coerceIn(0f, 1f)
@@ -108,8 +104,8 @@ fun FloatingDock(
                 .fillMaxWidth()
                 .height(dockH),
         ) {
-            FloatingIsland(
-                shape = RoundedCornerShape(Radius.Sheet),
+            LiquidGlassSurface(
+                shape = DOCK_CAPSULE,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .offset(x = miniShift, y = -miniBottom)
@@ -117,15 +113,15 @@ fun FloatingDock(
                     .height(DOCK_MINI_H)
                     .graphicsLayer { alpha = present },
             ) {
-                miniPlayer(Modifier)
+                miniPlayer(Modifier.fillMaxSize())
             }
 
-            FloatingIsland(
-                shape = RoundedCornerShape(cornerDp),
+            LiquidGlassSurface(
+                shape = DOCK_CAPSULE,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .width(navW)
-                    .height(DOCK_ROUND),
+                    .height(navH),
             ) {
                 Box(Modifier.fillMaxSize()) {
                     FloatingTabBarContent(
@@ -137,7 +133,7 @@ fun FloatingDock(
                             .graphicsLayer {
                                 alpha = cellsAlpha
                                 // 淡出的同时缩一点：宽度在收，格子就不该再被横向压扁
-                                val s = 1f - 0.08f * t
+                                val s = 1f - 0.08f * t.coerceAtLeast(0f)
                                 scaleX = s
                                 scaleY = s
                             },
@@ -149,10 +145,10 @@ fun FloatingDock(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .size(23.dp)
+                                .size(21.dp)
                                 .graphicsLayer {
                                     alpha = iconAlpha
-                                    val s = 0.78f + 0.22f * t
+                                    val s = 0.78f + 0.22f * t.coerceIn(0f, 1f)
                                     scaleX = s
                                     scaleY = s
                                 },

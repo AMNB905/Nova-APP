@@ -117,7 +117,6 @@ import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
-import com.am.music.ui.components.FloatingIsland
 import com.am.music.ui.components.FloatingDock
 import com.am.music.ui.components.FloatingTabBar
 import com.am.music.ui.components.FloatingTabSpec
@@ -142,13 +141,13 @@ import com.am.music.ui.splash.NovaSplashGate
 import com.am.music.ui.splash.NovaSplashOverlay
 
 /** 浮岛导航栏的胶囊高度（不含离底留白与系统手势条）。 */
-private val NAV_BAR_HEIGHT = 64.dp
+private val NAV_BAR_HEIGHT = 56.dp
 
 /** 小播放器的高度，用来算滚动内容要让出多少。 */
-private val MINI_PLAYER_HEIGHT = 62.dp
+private val MINI_PLAYER_HEIGHT = 43.dp
 
 /** 浮岛离屏幕底边的留白，以及小播放器与浮岛之间的缝。 */
-private val BOTTOM_GAP = 10.dp
+private val BOTTOM_GAP = 16.dp
 
 /** 停止滚动多久后把收拢的导航放回来。 */
 private const val DOCK_IDLE_RESTORE_MS = 1_500L
@@ -564,7 +563,7 @@ fun AMMusicRoot(container: AppContainer) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = navigationBarBottomPadding() + BOTTOM_GAP),
                 ) {
                     // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
@@ -622,35 +621,21 @@ fun AMMusicRoot(container: AppContainer) {
                         // 没歌时这一格整体淡走，浮岛高度自己收回一条导航，不会留空槽
                         miniVisible = hasMiniPlayer,
                         miniPlayer = { inner ->
-                            FloatingIsland(
-                                shape = RoundedCornerShape(Radius.Sheet),
-                                modifier = inner.fillMaxWidth(),
-                            ) {
-                                MiniPlayer(
-                                    stateFlow = container.playbackManager.state,
-                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                    onNext = container.playbackManager::next,
-                                    // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
-                                    onPrevious = container.playbackManager::previous,
-                                    onClick = { navController.navigate(Screen.Player.route) },
-                                    // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
-                                    onOpenQueue = {
-                                        CrashBreadcrumb.action("点播放条队列胶囊")
-                                        navController.navigate(Screen.Queue.route)
-                                    },
-                                    // 一起听中：小播放器上直接给房间加歌
-                                    onAddToRoom = if (listenRoom != null) {
-                                        { showRoomQuickAdd = true }
-                                    } else {
-                                        null
-                                    },
-                                    // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
-                                    showDivider = false,
-                                    progressTrackColor = Color.Transparent,
-                                    // 收拢成一行后宽度少一截：换成紧凑排版（收起队列序号）
-                                    compact = dockCollapsed,
-                                )
-                            }
+                            MiniPlayer(
+                                stateFlow = container.playbackManager.state,
+                                onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                onNext = container.playbackManager::next,
+                                // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
+                                onPrevious = container.playbackManager::previous,
+                                onClick = { navController.navigate(Screen.Player.route) },
+                                // 一起听中：小播放器上直接给房间加歌
+                                onAddToRoom = if (listenRoom != null) {
+                                    { showRoomQuickAdd = true }
+                                } else {
+                                    null
+                                },
+                                modifier = inner,
+                            )
                         },
                     )
                 }

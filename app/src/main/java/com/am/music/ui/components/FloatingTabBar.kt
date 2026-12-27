@@ -1,33 +1,33 @@
 package com.am.music.ui.components
-import androidx.compose.foundation.shape.CircleShape
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,12 +35,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressFeedback
@@ -53,36 +59,75 @@ data class FloatingTabSpec(
 )
 
 /**
- * 浮岛的统一外观：比页面背景深一档的填充 + 一根发丝描边 + 极轻投影。
+ * 液态玻璃胶囊：半透明磨砂底 + 顶部高光边 + 柔和投影。
  *
- * 之前浮岛用的是 surface，和页面背景是同一个色值（浅色 Paper / 深色 NightInk），
- * 于是胶囊和背景糊成一片，看不出边界在哪。现在改成 surfaceContainer（浅色 Fog / 深色 NightFog），
- * 再补一根 outline 描边和 3dp 投影——浅色主题下是「白纸上一块浅灰」，深色主题下是
- * 「墨黑上一块略亮」；阴影在深色下几乎看不见，边界靠描边兜住。
+ * 底栏与小播放器共用这一层材质：深色主题下是透出底下内容的烟灰玻璃，
+ * 浅色主题下是带一点灰度的白玻璃；边缘上亮下暗，像一块有厚度的玻璃片。
  */
 @Composable
-fun FloatingIsland(
+fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
-    // 默认不用胶囊：整条宽度铺满时，半圆端头会显得很夸张，统一收成小圆角
-    shape: Shape = RoundedCornerShape(Radius.Sheet),
-    content: @Composable () -> Unit,
+    shape: Shape = RoundedCornerShape(28.dp),
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 3.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier,
-        content = content,
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val top = if (dark) Color(0xFF3C3E46).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.80f)
+    val middle = if (dark) Color(0xFF26272D).copy(alpha = 0.74f) else Color(0xFFF8F8FA).copy(alpha = 0.78f)
+    val bottom = if (dark) Color(0xFF17181C).copy(alpha = 0.80f) else Color(0xFFE8E8EC).copy(alpha = 0.80f)
+    val rimTop = if (dark) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.96f)
+    val rimBottom = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.09f)
+    val sheen = if (dark) 0.12f else 0.32f
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.24f),
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(top, middle, bottom)), shape)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(listOf(rimTop, Color.White.copy(alpha = 0.12f), rimBottom)),
+                shape = shape,
+            ),
+        content = {
+            // 顶部一层镜面反光：只压在上半截，往下快速收干净
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = sheen),
+                            0.42f to Color.White.copy(alpha = sheen * 0.12f),
+                            1f to Color.Transparent,
+                        ),
+                        shape,
+                    ),
+            )
+            content()
+        },
     )
 }
 
 /**
- * 浮岛式底部导航：一颗离底边、左右留白的胶囊，内容可以从它下面滚过去。
+ * 浮岛的兼容外壳：现在统一使用液态玻璃材质。
+ */
+@Composable
+fun FloatingIsland(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(Radius.Sheet),
+    content: @Composable () -> Unit,
+) {
+    LiquidGlassSurface(modifier = modifier, shape = shape) { content() }
+}
+
+/**
+ * 浮岛式底部导航：一颗离底边、左右留白的液态玻璃胶囊，内容可以从它下面滚过去。
  *
- * 5 个格子平分宽度，图标在上文字在下；选中只靠颜色深浅区分，没有 indicator 底色、没有阴影。
+ * 5 个格子平分宽度，图标在上文字在下；选中项背后有一枚会滑动的玻璃透镜。
  */
 @Composable
 fun FloatingTabBar(
@@ -91,24 +136,23 @@ fun FloatingTabBar(
     items: List<FloatingTabSpec>,
     modifier: Modifier = Modifier,
 ) {
-    FloatingIsland(
+    LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .height(56.dp),
+        shape = RoundedCornerShape(percent = 50),
     ) {
         FloatingTabBarContent(
             selectedIndex = selectedIndex,
             onTabSelected = onTabSelected,
             items = items,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
 
 /**
- * 五格导航的内容本体（不含外面那层浮岛）。
- *
- * 抽出来是因为底部浮岛会「整条收成一个圆钮」：收拢过程中浮岛的宽度和形状是连续变的，
- * 外壳得由外层按动画进度画；这里只负责五格 + 滑动光片本身。
+ * 五格导航的内容本体（不含外面的玻璃壳）。
  */
 @Composable
 fun FloatingTabBarContent(
@@ -117,20 +161,14 @@ fun FloatingTabBarContent(
     items: List<FloatingTabSpec>,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(64.dp),
-    ) {
-        // 选中格背后那枚会滑动的光片：换 tab 时它从一格滑到另一格（弹簧，带一点过冲），
-        // 不再是「这边暗下去、那边亮起来」两个互不相干的局部变化
+    Box(modifier = modifier) {
+        // 选中格背后那枚会滑动的透镜：换 tab 时从一格滑到另一格（弹簧，带一点过冲）
         TabGlowIndicator(selectedIndex = selectedIndex, count = items.size)
 
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 6.dp),
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { index, item ->
@@ -143,8 +181,7 @@ fun FloatingTabBarContent(
 }
 
 /**
- * 滑动光片：位置走数值动画（不是每格各自淡入），所以中间的格子是被「路过」的。
- * 光片很淡（主色 9%），只在深色底上做一层「气」，不喧宾夺主。
+ * 选中透镜：主色玻璃胶囊，位置走弹簧动画，所以中间的格子是被「路过」的。
  */
 @Composable
 private fun TabGlowIndicator(selectedIndex: Int, count: Int) {
@@ -152,37 +189,44 @@ private fun TabGlowIndicator(selectedIndex: Int, count: Int) {
     val position by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = Motion.travel(),
-        label = "tabGlowPos",
+        label = "tabLensPos",
     )
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp),
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val cellWidth = maxWidth / count
         val density = LocalDensity.current
-        val pillWidth = cellWidth - 8.dp
+        val pillWidth = (cellWidth - 8.dp).coerceAtLeast(0.dp)
+        val accent = MaterialTheme.colorScheme.primary
         Box(
             modifier = Modifier
                 .offset {
                     IntOffset(
                         x = with(density) { (cellWidth * position + 4.dp).roundToPx() },
-                        y = 0,
+                        y = with(density) { 4.dp.roundToPx() },
                     )
                 }
-                .width(pillWidth.coerceAtLeast(0.dp))
-                .height(52.dp)
-                .padding(top = 6.dp)
+                .width(pillWidth)
+                .height(48.dp)
+                .shadow(2.dp, CircleShape, clip = false)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.16f)),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.34f), accent.copy(alpha = 0.10f)),
+                    ),
+                    shape = CircleShape,
+                ),
         )
     }
 }
 
 @Composable
 private fun TabContent(item: FloatingTabSpec, selected: Boolean) {
-    // 选中的格子图标放大 + 上浮，切换时是「亮起来」而不是生硬换色。
-    // 走弹性曲线，图标会先窜高一点再落回，像被拨了一下。
+    // 选中的格子图标轻弹一下：像被拨了一下的玻璃键
     val emphasis by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 520f),
@@ -192,7 +236,7 @@ private fun TabContent(item: FloatingTabSpec, selected: Boolean) {
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
         },
         animationSpec = tween(Motion.EXIT),
         label = "tabColor",
@@ -201,19 +245,23 @@ private fun TabContent(item: FloatingTabSpec, selected: Boolean) {
         imageVector = item.icon,
         contentDescription = null,
         modifier = Modifier
-            .size(20.dp)
+            .size(22.dp)
             .graphicsLayer {
-                val s = 0.9f + 0.1f * emphasis
+                val s = 0.94f + 0.06f * emphasis
                 scaleX = s
                 scaleY = s
-                translationY = -2.5f * emphasis
+                translationY = -1f * emphasis
             },
         tint = contentColor,
     )
-    Spacer(Modifier.height(3.dp))
+    Spacer(Modifier.height(2.dp))
     Text(
         text = item.label,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        ),
         color = contentColor,
     )
 }
@@ -223,26 +271,21 @@ private fun RowScope.TabCell(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // 点 tab 不要水波纹：这个浮岛里已经有滑动光片 + 按压缩放两重反馈，
-    // 再叠一层圆形波纹会显得脏。这里把 indication 置空，点击照常生效。
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
             .clip(CircleShape)
-            // 切 tab 给一下轻震：底部这条是全局入口，按下去该「有回应」
             .pressFeedback(scale = 0.92f, haptic = true)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
-            )
-            .padding(vertical = 8.dp),
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         content()
     }
 }
-
