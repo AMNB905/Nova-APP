@@ -125,6 +125,7 @@ fun LiquidBottomTabs(
     panelHeight: androidx.compose.ui.unit.Dp = 64f.dp,
     diffusion: Float = GlassPolicy.DIFFUSION,
     clear: Boolean = false,
+    isDark: Boolean = isSystemInDarkTheme(),
     leadingWidth: androidx.compose.ui.unit.Dp = 0f.dp,
     leadingContent: (@Composable RowScope.() -> Unit)? = null,
     /** AM++ scroll collapse: 0 = expanded bar, 1 = collapsed capsule. */
@@ -151,7 +152,7 @@ fun LiquidBottomTabs(
 ) {
     // AM++: preserve Apple's reselect action without changing drag/animation behavior.
     val selectedTabClick = androidx.compose.runtime.rememberUpdatedState(onSelectedTabClick)
-    val isLightTheme = !isSystemInDarkTheme()
+    val isLightTheme = !isDark
     // AM++: allow the host accent without changing material or animation.
     val accentColor = if (accentOverride != Color.Unspecified) accentOverride else
         if (isLightTheme) Color(0xFF0088FF)

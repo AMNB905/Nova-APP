@@ -188,6 +188,7 @@ fun FloatingDock(
                     collapseProgress = { collapseProgress },
                     onExpandRequest = onExpand,
                     adaptiveForeground = true,
+                    isDark = isDark,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

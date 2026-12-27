@@ -117,6 +117,7 @@ fun GlassNavigation(
     expandReboundScale: Float = 1f,
     /** Adaptive black/white foreground; false keeps the host's static foreground colors. */
     adaptiveForeground: Boolean = true,
+    isDark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier,
     collapseHint: () -> Float = { 0f },
 ) {
@@ -142,7 +143,7 @@ fun GlassNavigation(
     val progress: () -> Float = collapseProgress ?: { 0f }
     val liveProgress = rememberUpdatedState(progress)
     fun expandedInteractive() = GlassBarCollapsePolicy.expandedInteractive(liveProgress.value())
-    val contrast = rememberGlassTextContrast(backdrop, isSystemInDarkTheme(), enabled = adaptiveForeground)
+    val contrast = rememberGlassTextContrast(backdrop, isDark, enabled = adaptiveForeground)
     // The visible and refraction rows share only the latest layout for each current tab.
     // Keep BasicText in the visible row so its semantics and font invalidation stay native.
     val labelLayouts = if (collapseProgress != null) remember(
@@ -207,6 +208,7 @@ fun GlassNavigation(
                     panelHeight = panelHeight,
                     diffusion = diffusion,
                     clear = clear,
+                    isDark = isDark,
                     leadingWidth = if (onDrawer == null) 0.dp else panelHeight - 8.dp,
                     leadingContent = onDrawer?.let { open -> {
                         Box(Modifier.width(panelHeight - 8.dp).fillMaxHeight()
@@ -240,6 +242,7 @@ fun GlassNavigation(
                         backdrop = backdrop,
                         diffusion = diffusion,
                         clear = clear,
+                        isDark = isDark,
                         // The row's own height is the control's expanded cell and the box it
                         // bottom-anchors inside, so it comes from the same value the capsule uses.
                         rowHeight = panelHeight,
@@ -342,6 +345,7 @@ private fun BoxScope.DetachedSearchControl(
     collapseReboundScale: Float = 1f,
     expandReboundScale: Float = 1f,
     adaptiveForeground: Boolean = true,
+    isDark: Boolean = isSystemInDarkTheme(),
 ) {
     val density = LocalDensity.current
     val liveProgress = rememberUpdatedState(collapseProgress)
@@ -355,7 +359,6 @@ private fun BoxScope.DetachedSearchControl(
         // Search is only placed with accessible content at the collapsed endpoint.
         derivedStateOf { liveProgress.value() != 1f }
     }
-    val isDark = isSystemInDarkTheme()
     val selected = tab.id == selectedId
     BoxWithConstraints(
         Modifier.align(Alignment.BottomEnd).fillMaxWidth().height(rowHeight),
