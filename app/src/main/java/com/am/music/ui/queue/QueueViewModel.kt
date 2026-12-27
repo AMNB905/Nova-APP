@@ -3,6 +3,7 @@ package com.am.music.ui.queue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.am.music.AppContainer
+import com.am.music.playback.PlayMode
 import com.am.music.playback.PlaybackNotice
 import com.am.music.playback.PlaybackState
 import kotlinx.coroutines.flow.StateFlow
@@ -16,9 +17,11 @@ class QueueViewModel(private val container: AppContainer) : ViewModel() {
     fun removeAt(index: Int) = container.playbackManager.removeFromQueue(index)
     fun insert(index: Int, song: com.am.music.data.model.Song) =
         container.playbackManager.insertIntoQueue(song, index)
-    /** 拖动途中：只重排本地队列，播放器等松手再对齐（否则每次换格都要打一轮 binder）。 */
-    fun moveBy(from: Int, direction: Int) =
-        container.playbackManager.moveInQueueLocal(from, (from + direction).coerceAtLeast(0))
+    /** 拖动排序：按绝对下标把第 from 首挪到第 to 位。拖动途中只改本地队列，松手再提交。 */
+    fun move(from: Int, to: Int) =
+        container.playbackManager.moveInQueueLocal(from, to)
+    /** 播放模式：随机 / 列表循环 / 单曲循环 / 顺序播放。 */
+    fun setPlayMode(mode: PlayMode) = container.playbackManager.setPlayMode(mode)
     /** 松手提交：本地播放器先对齐；在一起听里还要把新顺序推给房间，否则下一轮就被房间盖回去。 */
     fun commitOrder() {
         container.playbackManager.commitQueueOrder()
