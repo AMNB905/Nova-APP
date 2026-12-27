@@ -22,3 +22,5 @@ dependencyResolutionManagement {
 rootProject.name = "AMMusic"
 include(":app")
 include(":lyrics")
+include(":backdrop")
+include(":glass")

@@ -118,7 +118,9 @@ import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
 import com.am.music.ui.components.FloatingDock
-import com.am.music.ui.components.FloatingTabBar
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.am.music.ui.components.FloatingTabSpec
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
@@ -388,6 +390,7 @@ fun AMMusicRoot(container: AppContainer) {
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
     // 浮岛只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
+    val glassBackdrop = rememberLayerBackdrop()
     val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
     val hasMiniPlayer = currentSongKey != null
     val bottomInset = NAV_BAR_HEIGHT + BOTTOM_GAP + navigationBarBottomPadding() +
@@ -534,6 +537,8 @@ fun AMMusicRoot(container: AppContainer) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .layerBackdrop(glassBackdrop)
                             .nestedScroll(dockScrollConnection),
                     ) {
                         AppNavGraph(
@@ -596,6 +601,7 @@ fun AMMusicRoot(container: AppContainer) {
                         PreparingBar(title = lastPreparing)
                     }
                     FloatingDock(
+                        backdrop = glassBackdrop,
                         collapsed = dockCollapsed,
                         selectedIndex = selectedTabIndex,
                         items = tabItems,
