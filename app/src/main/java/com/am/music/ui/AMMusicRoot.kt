@@ -446,7 +446,7 @@ fun AMMusicRoot(container: AppContainer) {
     }
     val tabItems = remember {
         listOf(
-            FloatingTabSpec(Icons.Default.Radio, "在线"),
+            FloatingTabSpec(Icons.Default.Radio, "推荐"),
             FloatingTabSpec(Icons.Default.Leaderboard, "榜单"),
             FloatingTabSpec(Icons.Default.LibraryMusic, "本地"),
             FloatingTabSpec(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),

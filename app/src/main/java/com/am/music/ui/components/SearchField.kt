@@ -30,10 +30,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.theme.Layout
 import com.am.music.ui.theme.pressFeedback
@@ -58,6 +60,9 @@ fun SearchField(
     onSearch: (() -> Unit)? = null,
     /** 打开搜索框时由外部要焦点（歌单页展开搜索条后直接弹键盘）。 */
     focusRequester: FocusRequester? = null,
+    /** 输入框外轮廓，默认沿用全局直角/微圆角；推荐页等独立设计可传大圆角。 */
+    shape: Shape = RoundedCornerShape(Layout.ArtRadius),
+    horizontalPadding: Dp = Layout.Gutter,
 ) {
     val focusManager = LocalFocusManager.current
     val submit: () -> Unit = {
@@ -79,8 +84,8 @@ fun SearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Layout.Gutter)
-            .clip(RoundedCornerShape(Layout.ArtRadius))
+            .padding(horizontal = horizontalPadding)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

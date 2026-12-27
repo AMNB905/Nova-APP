@@ -5,8 +5,13 @@ import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.artist.ArtistSearchShortcut
 import com.am.music.ui.artist.hasSingerApi
 import com.am.music.ui.components.SearchField
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,18 +77,19 @@ import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.pressFeedback
+import kotlinx.coroutines.delay
 
 /**
- * 在线页：顶栏 + 发现（听歌识曲/每日推荐/推荐歌单）+ 搜索结果。
+ * 推荐页（原在线页）：Coda 风格发现页 + 多源并排搜索结果。
  *
- * 拆分说明（这一层曾经是 1000 多行的单文件）：
- * - 分块部件在 `OnlineDiscoverParts.kt`（入口行、区块标题、封面墙、歌单卡、消息块）；
- * - 歌单抽屉在 `PlaylistDrawer.kt`；
- * - 数据口径在 `OnlineMusicViewModel`（先盘后网、按音源记忆、多源并行搜索）。
+ * 发现态布局对齐 Coda iPhone 推荐页：
+ * - 大标题「推荐」+ 搜索 / 识曲 / 侧栏入口；
+ * - 音源横向切换、专属精选推荐大卡片（封面下沿模糊倒影）；
+ * - 每日推荐三行横向歌曲栏、推荐歌单两行横向封面墙；
+ * - 搜索框折叠在标题右侧，展开后显示最近搜索 / 热门搜索。
  *
- * 布局说明：**搜索时整页换成多源横向并排**（QQ / 网易 / 汽水 / 波点 / 酷狗）。
- * 每列宽度固定、横向滑动查看，各自滚动；谁先回源谁先出结果，慢的那列自己转等待动画；
- * 发现页仍是单列滚动，顶栏作为列表第一项跟着走。
+ * 搜索态仍然是整页换成多源横向并排（QQ / 网易 / 汽水 / 波点 / 酷狗），
+ * 各列固定宽度、横向滑动、各自加载；歌单抽屉与分块部件在同包其他文件里。
  */
 @Composable
 fun OnlineMusicScreen(
@@ -97,6 +105,16 @@ fun OnlineMusicScreen(
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val play = rememberPlayAction(container)
     val searching = uiState.query.isNotBlank()
+    var searchOpen by remember { mutableStateOf(false) }
+    var pendingSearchFocus by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(pendingSearchFocus) {
+        if (pendingSearchFocus) {
+            delay(70)
+            runCatching { searchFocus.requestFocus() }
+            pendingSearchFocus = false
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (searching) {
@@ -109,6 +127,7 @@ fun OnlineMusicScreen(
                     viewModel = viewModel,
                     keyboard = keyboard,
                     onRecognize = onRecognize,
+                    searchFocus = searchFocus,
                 )
                 if (uiState.platform.hasSingerApi) {
                     ArtistSearchShortcut(
@@ -136,126 +155,212 @@ fun OnlineMusicScreen(
                 }
             }
         } else {
+            val platform = uiState.platform.unified()
+            val featuredItems: List<CodaFeaturedItem> = when {
+                uiState.playlists.isNotEmpty() -> uiState.playlists.take(5).map { playlist ->
+                    CodaFeaturedItem(
+                        key = "playlist:${playlist.key}",
+                        coverUrl = playlist.coverUrl,
+                        title = playlist.name,
+                        detail = buildList {
+                            if (playlist.trackCount > 0) add("${playlist.trackCount} 首")
+                            if (playlist.playCount > 0) add("${formatCount(playlist.playCount)} 播放")
+                            if (isEmpty()) add(playlist.creator)
+                        }.joinToString(" · ").ifBlank { "精选歌单" },
+                        platform = playlist.platform,
+                        onClick = { viewModel.openPlaylist(playlist) },
+                    )
+                }
+                uiState.dailySongs.isNotEmpty() -> uiState.dailySongs.take(5).mapIndexed { index, song ->
+                    CodaFeaturedItem(
+                        key = "song:${song.key}",
+                        coverUrl = song.artworkUri?.toString() ?: song.coverUrl,
+                        title = song.title,
+                        detail = listOf(song.artist, song.album)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                            .ifBlank { "每日推荐" },
+                        platform = song.platform ?: platform,
+                        onClick = { play(uiState.dailySongs, index) },
+                    )
+                }
+                else -> emptyList()
+            }
+
             LazyColumn(
                 // 键盘弹起时不把底部结果/歌单压在键盘下面
                 modifier = Modifier.fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
             ) {
-                item(key = "topbar") {
-                    OnlineTopBar(
-                        container = container,
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        keyboard = keyboard,
-                        onRecognize = onRecognize,
-                    )
+                item(key = "header") {
+                    Column {
+                        CodaRecommendHeader(
+                            reachable = uiState.reachable,
+                            searchExpanded = searchOpen,
+                            onToggleSearch = {
+                                searchOpen = !searchOpen
+                                if (searchOpen) pendingSearchFocus = true
+                            },
+                            onRecognize = onRecognize,
+                            container = container,
+                        )
+                        AnimatedVisibility(
+                            visible = searchOpen,
+                            enter = expandVertically(tween(Motion.SWAP)) + fadeIn(tween(Motion.SWAP)),
+                            exit = shrinkVertically(tween(Motion.SWAP)) + fadeOut(tween(Motion.FAST)),
+                        ) {
+                            Column {
+                                Spacer(Modifier.height(8.dp))
+                                SearchField(
+                                    query = uiState.query,
+                                    onQueryChange = { value ->
+                                        viewModel.onQueryChange(value)
+                                        if (uiState.query.isBlank() && value.isNotBlank()) {
+                                            pendingSearchFocus = true
+                                        }
+                                    },
+                                    onSearch = {
+                                        keyboard?.hide()
+                                        viewModel.search()
+                                    },
+                                    onClear = {
+                                        keyboard?.hide()
+                                        viewModel.resetSearch()
+                                        if (searchOpen) pendingSearchFocus = true
+                                    },
+                                    placeholder = "搜索歌曲、歌手",
+                                    focusRequester = searchFocus,
+                                    shape = RoundedCornerShape(22.dp),
+                                    horizontalPadding = 20.dp,
+                                )
+                            }
+                        }
+                        CodaPlatformSelector(
+                            selected = uiState.platform,
+                            onSelect = viewModel::switchPlatform,
+                        )
+                        if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .height(1.5.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                trackColor = MaterialTheme.colorScheme.surface,
+                            )
+                        }
+                    }
                 }
 
-                item(key = "recognize-entry") { RecognizeEntry(onClick = onRecognize) }
-
-                // 每日推荐：一行三张封面，**自动轮换 + 可左右滑动**，高度固定；点封面直接起播。
-                // 不提供刷新入口：这份数据每进程只拉一次，之后走本地快照。
-                if (uiState.dailySongs.isNotEmpty()) {
-                    item(key = "daily-label") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                            SectionHeader(title = "每日推荐")
-                        }
-                    }
-                    item(key = "daily-pager") {
-                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                            DailyPager(uiState.dailySongs, play)
-                        }
-                    }
-                } else if (uiState.isSearching) {
-                    item(key = "daily-skeleton") {
-                        Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
-                            SectionHeader(title = "每日推荐")
-                            CoverWallSkeleton(cells = 3)
-                        }
-                    }
-                }
-                if (uiState.searchHistory.isNotEmpty()) {
-                    item(key = "history-label") {
-                        SectionHeader(
-                            title = "最近搜索",
-                            action = "清空",
-                            onAction = viewModel::clearSearchHistory,
+                if (searchOpen) {
+                    item(key = "search-suggestions") {
+                        CodaSearchSuggestions(
+                            history = uiState.searchHistory,
+                            hotKeywords = uiState.hotKeywords,
+                            onClearHistory = viewModel::clearSearchHistory,
+                            onWordClick = { word ->
+                                searchOpen = false
+                                keyboard?.hide()
+                                viewModel.searchKeyword(word)
+                            },
                         )
                     }
-                    item(key = "history-list") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(uiState.searchHistory, key = { "history-$it" }) { word ->
-                                KeywordChip(word) {
-                                    keyboard?.hide()
-                                    viewModel.searchKeyword(word)
-                                }
-                            }
-                        }
-                    }
                 }
-                if (uiState.hotKeywords.isNotEmpty()) {
-                    item(key = "hot-label") { SectionLabel("热门搜索") }
-                    item(key = "hot-list") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(uiState.hotKeywords, key = { it }) { word ->
-                                KeywordChip(word) {
-                                    keyboard?.hide()
-                                    viewModel.searchKeyword(word)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (uiState.playlists.isNotEmpty()) {
-                    // 唯一保留「刷新」的入口：推荐歌单会变，用户想立刻看到新的就点这里
-                    item(key = "playlist-label") {
+
+                if (featuredItems.isNotEmpty()) {
+                    item(key = "featured-header") {
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                            SectionHeader(
+                            CodaSectionHeader(title = "专属精选推荐")
+                        }
+                    }
+                    item(key = "featured-shelf") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaFeaturedShelf(featuredItems)
+                        }
+                    }
+                } else if (uiState.isSearching && uiState.playlists.isEmpty() && uiState.dailySongs.isEmpty()) {
+                    item(key = "featured-header-skeleton") {
+                        Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
+                            CodaSectionHeader(title = "专属精选推荐")
+                            CodaFeaturedSkeleton()
+                        }
+                    }
+                }
+
+                if (uiState.dailySongs.isNotEmpty()) {
+                    item(key = "daily-header") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSectionHeader(title = "每日推荐", platform = platform)
+                        }
+                    }
+                    item(key = "daily-shelf") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSongShelf(
+                                songs = uiState.dailySongs,
+                                currentKey = currentSongKey,
+                                onPlayIndex = { index -> play(uiState.dailySongs, index) },
+                                onLongClick = { actionSong = it },
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.playlists.isNotEmpty()) {
+                    item(key = "playlist-header") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSectionHeader(
                                 title = "推荐歌单",
-                                action = "刷新",
+                                platform = platform,
+                                actionLabel = "刷新",
                                 onAction = viewModel::refreshDiscover,
                             )
                         }
                     }
-                    itemsIndexed(
-                        uiState.playlists.chunked(2),
-                        key = { i, row -> "${row.first().key}@$i" },
-                    ) { _, row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateItem(
-                                    fadeInSpec = tween(Motion.SWAP),
-                                    fadeOutSpec = tween(Motion.FAST),
-                                    placementSpec = Motion.place(),
-                                )
-                                .padding(horizontal = 24.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    item(key = "playlist-shelf") {
+                        Box(
+                            Modifier.animateItem(
+                                fadeInSpec = tween(Motion.SWAP),
+                                fadeOutSpec = tween(Motion.FAST),
+                                placementSpec = Motion.place(),
+                            ),
                         ) {
-                            row.forEach { item ->
-                                PlaylistCard(
-                                    playlist = item,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { viewModel.openPlaylist(item) },
-                                )
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                            CodaPlaylistShelf(
+                                playlists = uiState.playlists,
+                                onOpen = viewModel::openPlaylist,
+                            )
                         }
                     }
                 } else if (uiState.isSearching &&
-                    (uiState.platform == OnlinePlatform.QQ || uiState.platform == OnlinePlatform.NETEASE)
+                    uiState.dailySongs.isEmpty() &&
+                    platform != OnlinePlatform.BODIAN
                 ) {
                     item(key = "playlist-skeleton") {
                         Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
-                            SectionLabel("推荐歌单")
-                            CoverWallSkeleton(cells = 2)
+                            CodaSectionHeader(title = "推荐歌单", platform = platform)
+                            CodaPlaylistSkeleton()
                         }
+                    }
+                }
+
+                if (featuredItems.isEmpty() &&
+                    uiState.dailySongs.isEmpty() &&
+                    uiState.playlists.isEmpty() &&
+                    !uiState.isSearching &&
+                    uiState.message == null
+                ) {
+                    item(key = "empty") {
+                        CodaEmptyState(
+                            message = if (platform == OnlinePlatform.QISHUI) {
+                                "汽水暂不支持推荐流，搜索想听的歌吧"
+                            } else {
+                                "暂时没有推荐内容，搜索想听的歌吧"
+                            },
+                            actionLabel = "去搜索",
+                            onAction = {
+                                searchOpen = true
+                                pendingSearchFocus = true
+                            },
+                        )
                     }
                 }
 
@@ -299,6 +404,7 @@ private fun OnlineTopBar(
     viewModel: OnlineMusicViewModel,
     keyboard: SoftwareKeyboardController?,
     onRecognize: () -> Unit,
+    searchFocus: FocusRequester? = null,
 ) {
     Column {
         // ---------------------------------------------------------- 顶栏
@@ -310,7 +416,11 @@ private fun OnlineTopBar(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (uiState.openedPlaylist != null) "歌单" else "在线",
+                    text = when {
+                        uiState.openedPlaylist != null -> "歌单"
+                        uiState.query.isNotBlank() -> "搜索"
+                        else -> "推荐"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -357,6 +467,9 @@ private fun OnlineTopBar(
                     viewModel.resetSearch()
                 },
                 placeholder = "搜索歌曲、歌手",
+                focusRequester = searchFocus,
+                shape = RoundedCornerShape(22.dp),
+                horizontalPadding = 20.dp,
             )
 
             Spacer(Modifier.height(14.dp))
@@ -394,7 +507,7 @@ private fun OnlineTopBar(
                     )
                 }
                 Text(
-                    text = "返回在线首页",
+                    text = "返回推荐首页",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
