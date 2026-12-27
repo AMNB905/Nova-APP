@@ -117,10 +117,9 @@ import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
+import com.am.music.ui.components.FloatingIsland
 import com.am.music.ui.components.FloatingDock
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.am.music.ui.components.FloatingTabBar
 import com.am.music.ui.components.FloatingTabSpec
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
@@ -143,13 +142,13 @@ import com.am.music.ui.splash.NovaSplashGate
 import com.am.music.ui.splash.NovaSplashOverlay
 
 /** 浮岛导航栏的胶囊高度（不含离底留白与系统手势条）。 */
-private val NAV_BAR_HEIGHT = 56.dp
+private val NAV_BAR_HEIGHT = 64.dp
 
 /** 小播放器的高度，用来算滚动内容要让出多少。 */
-private val MINI_PLAYER_HEIGHT = 43.dp
+private val MINI_PLAYER_HEIGHT = 62.dp
 
 /** 浮岛离屏幕底边的留白，以及小播放器与浮岛之间的缝。 */
-private val BOTTOM_GAP = 16.dp
+private val BOTTOM_GAP = 10.dp
 
 /** 停止滚动多久后把收拢的导航放回来。 */
 private const val DOCK_IDLE_RESTORE_MS = 1_500L
@@ -390,7 +389,6 @@ fun AMMusicRoot(container: AppContainer) {
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
     // 浮岛只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
-    val glassBackdrop = rememberLayerBackdrop()
     val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
     val hasMiniPlayer = currentSongKey != null
     val bottomInset = NAV_BAR_HEIGHT + BOTTOM_GAP + navigationBarBottomPadding() +
@@ -537,8 +535,6 @@ fun AMMusicRoot(container: AppContainer) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .layerBackdrop(glassBackdrop)
                             .nestedScroll(dockScrollConnection),
                     ) {
                         AppNavGraph(
@@ -568,7 +564,7 @@ fun AMMusicRoot(container: AppContainer) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 12.dp)
                         .padding(bottom = navigationBarBottomPadding() + BOTTOM_GAP),
                 ) {
                     // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
@@ -601,7 +597,6 @@ fun AMMusicRoot(container: AppContainer) {
                         PreparingBar(title = lastPreparing)
                     }
                     FloatingDock(
-                        backdrop = glassBackdrop,
                         collapsed = dockCollapsed,
                         selectedIndex = selectedTabIndex,
                         items = tabItems,
@@ -627,21 +622,35 @@ fun AMMusicRoot(container: AppContainer) {
                         // 没歌时这一格整体淡走，浮岛高度自己收回一条导航，不会留空槽
                         miniVisible = hasMiniPlayer,
                         miniPlayer = { inner ->
-                            MiniPlayer(
-                                stateFlow = container.playbackManager.state,
-                                onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                onNext = container.playbackManager::next,
-                                // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
-                                onPrevious = container.playbackManager::previous,
-                                onClick = { navController.navigate(Screen.Player.route) },
-                                // 一起听中：小播放器上直接给房间加歌
-                                onAddToRoom = if (listenRoom != null) {
-                                    { showRoomQuickAdd = true }
-                                } else {
-                                    null
-                                },
-                                modifier = inner,
-                            )
+                            FloatingIsland(
+                                shape = RoundedCornerShape(Radius.Sheet),
+                                modifier = inner.fillMaxWidth(),
+                            ) {
+                                MiniPlayer(
+                                    stateFlow = container.playbackManager.state,
+                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                    onNext = container.playbackManager::next,
+                                    // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
+                                    onPrevious = container.playbackManager::previous,
+                                    onClick = { navController.navigate(Screen.Player.route) },
+                                    // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
+                                    onOpenQueue = {
+                                        CrashBreadcrumb.action("点播放条队列胶囊")
+                                        navController.navigate(Screen.Queue.route)
+                                    },
+                                    // 一起听中：小播放器上直接给房间加歌
+                                    onAddToRoom = if (listenRoom != null) {
+                                        { showRoomQuickAdd = true }
+                                    } else {
+                                        null
+                                    },
+                                    // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
+                                    showDivider = false,
+                                    progressTrackColor = Color.Transparent,
+                                    // 收拢成一行后宽度少一截：换成紧凑排版（收起队列序号）
+                                    compact = dockCollapsed,
+                                )
+                            }
                         },
                     )
                 }
