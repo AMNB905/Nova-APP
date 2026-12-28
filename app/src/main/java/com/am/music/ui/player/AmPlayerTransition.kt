@@ -267,6 +267,7 @@ internal fun PlayerCoverFlightLayer(
         onDispose { flight.detachRoot(token) }
     }
     Layout(
+        content = { content(Modifier.fillMaxSize()) },
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { flight.reportRoot(token, it) }
