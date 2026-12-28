@@ -10,6 +10,7 @@ import com.am.music.data.online.LinkResolver
 import com.am.music.data.online.PlaylistLinkParser
 import com.am.music.data.online.PlaylistLinkResult
 import com.am.music.data.playlist.PlaylistCovers
+import com.am.music.data.playlist.PlaylistOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,9 +67,10 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
                 container.playlistRepository.observePlaylists(),
                 container.favoritesRepository.observeSongs(container.localMusicRepository.library),
                 container.recentlyPlayedRepository.observeSongs(container.localMusicRepository.library),
-            ) { playlists, favorites, recent ->
+                container.settingsRepository.playlistOrder,
+            ) { playlists, favorites, recent, order ->
                 PlaylistsUiState(
-                    playlists = playlists,
+                    playlists = PlaylistOrder.apply(order, playlists) { it.id },
                     favoriteCount = favorites.size,
                     recentCount = recent.size,
                 )
@@ -85,6 +87,11 @@ class PlaylistsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun rename(playlistId: Long, name: String) {
         viewModelScope.launch { container.playlistRepository.rename(playlistId, name) }
+    }
+
+    /** 保存歌单页的拖动顺序；null 恢复默认（新歌单在前）。 */
+    fun setOrder(ids: List<Long>?) {
+        container.settingsRepository.setPlaylistOrder(ids)
     }
 
     fun delete(playlistId: Long) {

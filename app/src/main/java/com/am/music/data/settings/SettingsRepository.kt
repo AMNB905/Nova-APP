@@ -1,6 +1,7 @@
 package com.am.music.data.settings
 
 import android.content.Context
+import com.am.music.data.playlist.PlaylistOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,17 +20,6 @@ enum class AudioQuality(val value: String, val label: String, val note: String) 
     companion object {
         fun fromValue(value: String?): AudioQuality =
             entries.firstOrNull { it.value == value } ?: AUTO
-    }
-}
-
-/** 歌单页的两种看法：海报墙（找）和唱片架（翻）。 */
-enum class PlaylistViewMode(val label: String) {
-    GRID("列表"),
-    SHELF("唱片架");
-
-    companion object {
-        fun fromName(name: String?): PlaylistViewMode =
-            entries.firstOrNull { it.name == name } ?: GRID
     }
 }
 
@@ -109,11 +99,11 @@ class SettingsRepository(context: Context) {
     val soundEffectValue: SoundEffectProfile
         get() = _soundEffect.value
 
-    /** 歌单页默认用哪种看法：列表（海报墙）或唱片架。 */
-    private val _playlistViewMode = MutableStateFlow(
-        PlaylistViewMode.fromName(prefs.getString(KEY_PLAYLIST_VIEW, null))
+    /** 歌单页的自定义顺序（Coda LibraryPlaylistOrder）；空 = 默认的新歌单在前。 */
+    private val _playlistOrder = MutableStateFlow(
+        PlaylistOrder.decode(prefs.getString(KEY_PLAYLIST_ORDER, null))
     )
-    val playlistViewMode: StateFlow<PlaylistViewMode> = _playlistViewMode.asStateFlow()
+    val playlistOrder: StateFlow<List<Long>> = _playlistOrder.asStateFlow()
 
     /** 播放页封面是否走 3D（分层 + 传感器倾斜）。关掉就画平面封面。 */
     private val _cover3D = MutableStateFlow(prefs.getBoolean(KEY_COVER_3D, true))
@@ -123,7 +113,7 @@ class SettingsRepository(context: Context) {
      * 歌单页「最近播放」入口是否显示。
      *
      * 有人把最近播放当隐私（不想让人一眼看到在听什么），也有人嫌它占一格；
-     * 默认显示，关掉之后只是把入口从海报墙/唱片架里摘掉，听歌记录本身照常累积，
+     * 默认显示，关掉之后只是把入口从歌单页里摘掉，听歌记录本身照常累积，
      * 哪天想开回来还在。
      */
     private val _recentEntryVisible = MutableStateFlow(prefs.getBoolean(KEY_RECENT_ENTRY, true))
@@ -208,10 +198,12 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }
 
-    fun setPlaylistViewMode(mode: PlaylistViewMode) {
-        if (_playlistViewMode.value == mode) return
-        _playlistViewMode.value = mode
-        prefs.edit().putString(KEY_PLAYLIST_VIEW, mode.name).apply()
+    /** 传 null 恢复默认顺序（新歌单在前）。 */
+    fun setPlaylistOrder(ids: List<Long>?) {
+        val next = ids.orEmpty()
+        if (_playlistOrder.value == next) return
+        _playlistOrder.value = next
+        prefs.edit().putString(KEY_PLAYLIST_ORDER, PlaylistOrder.encode(next)).apply()
     }
 
     fun setCover3D(value: Boolean) {
@@ -256,7 +248,7 @@ class SettingsRepository(context: Context) {
         const val KEY_FAVORITES_NEWEST_FIRST = "favorites_newest_first"
         const val KEY_DATA_SAVER = "data_saver"
         const val KEY_ACCENT = "theme_accent"
-        const val KEY_PLAYLIST_VIEW = "playlist_view_mode"
+        const val KEY_PLAYLIST_ORDER = "library_playlist_order"
         const val KEY_COVER_3D = "player_cover_3d"
         const val KEY_RECENT_ENTRY = "recent_entry_visible"
         const val KEY_SOUND_ON = "sound_effect_enabled"

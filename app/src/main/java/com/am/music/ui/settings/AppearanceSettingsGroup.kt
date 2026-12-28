@@ -23,20 +23,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
-import com.am.music.data.settings.PlaylistViewMode
 import com.am.music.data.settings.ThemeMode
 import com.am.music.ui.components.Chip
 import com.am.music.ui.theme.ThemeAccentPresets
 
 /**
- * 设置页「外观与界面」分组：主题深浅、主题色，以及两处和「看法」有关的开关——
- * 歌单默认视图、播放页封面要不要 3D。都归在「看起来怎样」这一类，省得来回找。
+ * 设置页「外观与界面」分组：主题深浅、主题色，以及和「看法」有关的开关——
+ * 最近播放入口、播放页封面要不要 3D。都归在「看起来怎样」这一类，省得来回找。
  */
 @Composable
 internal fun AppearanceSettingsGroup(container: AppContainer) {
     val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
     val accentArgb by container.settingsRepository.accentColor.collectAsStateWithLifecycle()
-    val playlistView by container.settingsRepository.playlistViewMode.collectAsStateWithLifecycle()
     val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
     val recentVisible by container.settingsRepository.recentEntryVisible.collectAsStateWithLifecycle()
 
@@ -91,30 +89,6 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
                         .clickable {
                             container.settingsRepository.setAccentColor(preset)
                         },
-                )
-            }
-        }
-
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-
-        Text(
-            text = "歌单视图",
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PlaylistViewMode.entries.forEach { mode ->
-                Chip(
-                    text = mode.label,
-                    selected = mode == playlistView,
-                    onClick = { container.settingsRepository.setPlaylistViewMode(mode) },
                 )
             }
         }
