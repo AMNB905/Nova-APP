@@ -130,8 +130,8 @@ internal fun AmPlayerLyricsPage(
     livePosition: (() -> Long)? = null,
     /** 整页过渡进度：0 = 还在大封面页，1 = 歌词页完全就位。只在 graphicsLayer 里读取，避免逐帧重组整页。 */
     revealProgress: () -> Float = { 1f },
-    /** 小封面正在由飞行的封面接管时隐藏，落位后显示。 */
-    showHeaderCover: Boolean = true,
+    /** 小封面正在由飞行的封面接管时隐藏，落位后显示。在图层里读取，避免逐帧重组。 */
+    hideHeaderCover: () -> Boolean = { false },
     /** 顶部小封面的全局位置，用于「一镜到底」的落点。 */
     onHeaderCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -172,11 +172,10 @@ internal fun AmPlayerLyricsPage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val progress = revealProgress()
-                            val contentAlpha = ((progress - 0.30f) / 0.70f).coerceIn(0f, 1f)
-                            val shift = (1f - contentAlpha) * 16.dp.toPx()
-                            translationY = pull.value + shift
-                            alpha = (1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)) * contentAlpha
+                            // 页面整体线性淡入；不再额外上移整列，避免目标小封面跟着漂移导致落点对不上。
+                            val progress = revealProgress().coerceIn(0f, 1f)
+                            translationY = pull.value
+                            alpha = (1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)) * progress
                         },
                 ) {
                     AmPlayerHeader(
@@ -196,7 +195,7 @@ internal fun AmPlayerLyricsPage(
                         onShareToFriend = onShareToFriend,
                         onOpenLyricMv = onOpenLyricMv,
                         onOpenLyricCard = onOpenLyricCard,
-                        showCoverImage = showHeaderCover,
+                        hideCover = hideHeaderCover,
                         onCoverBounds = onHeaderCoverBounds,
                         modifier = Modifier
                             .fillMaxWidth()

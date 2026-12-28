@@ -101,8 +101,8 @@ internal fun PlayerCoverStage(
     coverSize: Dp = 260.dp,
     /** 封面圆角：与歌词页小封面和飞行封面统一为 10dp。 */
     cornerRadius: Dp = 10.dp,
-    /** 封面飞向歌词页头部时隐藏原位封面，由整页共享的飞行封面接管。 */
-    artVisible: Boolean = true,
+    /** 封面飞向歌词页头部时隐藏原位封面与倒影，由整页共享的飞行封面接管。 */
+    coverHidden: () -> Boolean = { false },
     /** 大封面在根布局里的位置，用于取「一镜到底」的起点。 */
     onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -124,7 +124,7 @@ internal fun PlayerCoverStage(
     )
     // 入场时光晕跟着封面一起亮起来，不会先出现一团光等人
     val glowAlpha = (if (isPlaying) 0.10f + 0.12f * glowRaw else 0.07f) *
-        (0.2f + 0.8f * entryProgress) * (if (artVisible) 1f else 0f)
+        (0.2f + 0.8f * entryProgress)
 
     // 3D 封面：手机姿态驱动视差，播放时叠一层极缓的呼吸自转（暂停就停在半相位）
     val tilt = rememberFloat3DTilt()
@@ -168,7 +168,7 @@ internal fun PlayerCoverStage(
             modifier = Modifier
                 .offset(y = -reflectionShift)
                 .size(glowSize)
-                .graphicsLayer { alpha = glowAlpha }
+                .graphicsLayer { alpha = glowAlpha * if (coverHidden()) 0f else 1f }
                 .background(
                     Brush.radialGradient(
                         listOf(
@@ -239,7 +239,7 @@ internal fun PlayerCoverStage(
                     // 往下拽的时候整块微微缩、微微淡，像要把这张唱片塞回架子里
                     val pulled = (pull.value / maxPullPx).coerceIn(0f, 1f)
                     alpha = (1f - 0.18f * abs(dragFraction)) * (0.38f + 0.62f * e) *
-                        (1f - 0.45f * pulled) * (if (artVisible) 1f else 0f)
+                        (1f - 0.45f * pulled) * if (coverHidden()) 0f else 1f
                 }
                 .pointerInput(song.key, widthPx) {
                     detectHorizontalDragGestures(
@@ -347,12 +347,13 @@ internal fun PlayerCoverStage(
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // 记录大封面在根布局里的实际方框（在 3D 倾斜层之外测量），飞行封面从这个方框接力
+                    // 记录大封面在根布局里的实际方框（在 3D 倾斜层之外测量），飞行封面从这个方框接力。
+                    // 隐藏时也要继续上报：从歌词页回来时大封面会重新挂载，必须拿到当前布局位置。
                     Box(
                         modifier = Modifier
                             .size(coverSize)
                             .onGloballyPositioned { coords ->
-                                if (artVisible) onCoverBounds(coords.boundsInRoot())
+                                onCoverBounds(coords.boundsInRoot())
                             }
                             .pressScale(0.97f),
                     ) {

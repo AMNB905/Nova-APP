@@ -55,10 +55,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,6 +68,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.am.music.ui.components.coverArtDecodePx
+import com.am.music.ui.components.rememberCoverArtRequest
 import com.am.music.ui.components.rememberSmoothPosition
 import com.am.music.ui.theme.Motion
 import com.am.music.util.formatDuration
@@ -105,11 +109,15 @@ internal fun AmPlayerHeader(
     onShareToFriend: () -> Unit,
     onOpenLyricMv: () -> Unit,
     onOpenLyricCard: () -> Unit,
-    showCoverImage: Boolean = true,
+    /** 一镜到底期间隐藏头部小封面；图片仍保持组合与加载，落位时切回无空帧。 */
+    hideCover: () -> Boolean = { false },
     onCoverBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val coverPx = coverArtDecodePx(AmHeaderHeight, density)
+    val coverRequest = rememberCoverArtRequest(coverModel, coverPx, crossfade = false)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -124,21 +132,22 @@ internal fun AmPlayerHeader(
             Box(
                 modifier = Modifier
                     .size(AmHeaderHeight)
+                    .graphicsLayer { alpha = if (hideCover()) 0f else 1f }
                     .clip(RoundedCornerShape(10.dp))
                     .onGloballyPositioned { coords ->
                         onCoverBounds(coords.boundsInRoot())
                     }
-                    .background(Color.White.copy(alpha = if (showCoverImage) 0.12f else 0f)),
+                    .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (showCoverImage && coverModel != null) {
+                if (coverRequest != null) {
                     AsyncImage(
-                        model = coverModel,
+                        model = coverRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize(),
                     )
-                } else if (showCoverImage) {
+                } else {
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,

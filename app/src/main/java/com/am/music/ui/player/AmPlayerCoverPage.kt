@@ -85,7 +85,8 @@ internal fun AmPlayerCoverPage(
     positionMs: Long,
     durationMs: Long,
     threeD: Boolean,
-    artVisible: Boolean,
+    /** 飞行封面接管期间隐藏原位大封面与倒影；在图层里读取，避免逐帧重组整页。 */
+    coverHidden: () -> Boolean = { false },
     prepareState: QishuiPrepareManager.PrepareState?,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
@@ -176,7 +177,7 @@ internal fun AmPlayerCoverPage(
                     threeD = threeD,
                     coverSize = coverSize,
                     cornerRadius = 10.dp,
-                    artVisible = artVisible,
+                    coverHidden = coverHidden,
                     onCoverBounds = onCoverBounds,
                     modifier = Modifier.fillMaxWidth(),
                 )

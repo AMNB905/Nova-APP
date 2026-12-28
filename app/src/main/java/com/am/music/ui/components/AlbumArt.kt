@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -54,6 +56,36 @@ fun rememberCustomCover(songKey: String?): CustomCover? {
     val store = remember(context) { CoverOverrideStore.of(context) }
     val covers by store.covers.collectAsState()
     return covers[songKey]
+}
+
+/**
+ * 封面统一按「布局尺寸 × 2」解码成正方形，并固定 memoryCacheKey：
+ * 封面页、歌词页头部和一镜到底的飞行层只要拿到同一张图的同一档 px，
+ * 就能直接命中 Coil 内存缓存，不会在转场中重新解码出一帧空白。
+ */
+internal fun coverArtDecodePx(size: Dp, density: Density): Int =
+    with(density) { (size.roundToPx() * 2).coerceAtLeast(1) }
+
+internal fun coverArtMemoryCacheKey(model: Any, px: Int): String =
+    "art:$model:${px.coerceAtLeast(1)}"
+
+@Composable
+internal fun rememberCoverArtRequest(
+    model: Any?,
+    px: Int,
+    crossfade: Boolean = true,
+): ImageRequest? {
+    if (model == null) return null
+    val context = LocalContext.current
+    val decodePx = px.coerceAtLeast(1)
+    return remember(context, model, decodePx, crossfade) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .size(decodePx, decodePx)
+            .memoryCacheKey(coverArtMemoryCacheKey(model, decodePx))
+            .apply { if (crossfade) crossfade(200) }
+            .build()
+    }
 }
 
 @Composable
@@ -94,20 +126,10 @@ fun AlbumArt(
         if (model != null) {
             // 封面落位不要「啪」地贴上：200ms 淡入打底，再叠一层 0.92 → 1 的缩放，
             // 图从中间「长」到位，列表滚动时整屏都柔和一档。
-            // 用 ImageRequest 而不是直接传 model，是因为 crossfade 只能在 request 上开。
-            val context = LocalContext.current
             // 只解码到显示尺寸（×2 给高分屏），一张列表缩略图不必占一张原图的内存
-            val px = with(androidx.compose.ui.platform.LocalDensity.current) {
-                (size * 2f).toPx().toInt().coerceAtLeast(1)
-            }
-            val request = remember(model, px) {
-                ImageRequest.Builder(context)
-                    .data(model)
-                    .size(px, px)
-                    .memoryCacheKey("art:$model:$px")
-                    .crossfade(200)
-                    .build()
-            }
+            val density = LocalDensity.current
+            val px = coverArtDecodePx(size, density)
+            val request = rememberCoverArtRequest(model, px)
             // 换图（换歌）时随 model 一起重置，自然又是一次落位动画
             var loaded by remember(model) { mutableStateOf(false) }
             val scale by animateFloatAsState(

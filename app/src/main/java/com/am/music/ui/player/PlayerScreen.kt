@@ -5,8 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,65 +105,19 @@ fun PlayerScreen(
     val prepareStates by container.qishuiPrepare.states.collectAsStateWithLifecycle()
     val song = state.currentSong
     var showLyrics by rememberSaveable { mutableStateOf(false) }
-    // 大封面页 ↔ 歌词页的统一过渡进度：0 = 大封面页，1 = 歌词页完全就位。
-    // 两页在过渡期间同时保留，封面本体由 FlyingCoverOverlay 连续搬运，其余界面各自淡入淡出。
     val lyricsMode = showLyrics && song != null
-    // 大封面页 ↔ 歌词页的两条进度：
-    // - pageProgress 只管背景与内容的淡入淡出（缓动曲线）；
-    // - coverProgress 只管飞行封面的位置/大小/圆角，用弹簧曲线落位并轻微回弹。
-    val pageProgress = remember { Animatable(0f) }
-    val coverProgress = remember { Animatable(0f) }
-    // 这三个只在阶段切换时变化，不随动画逐帧重组整页
-    var coverFlightActive by remember { mutableStateOf(false) }
-    var lyricsLayerMounted by remember { mutableStateOf(false) }
-    var lyricsReady by remember { mutableStateOf(false) }
-    LaunchedEffect(lyricsMode) {
-        if (lyricsMode) {
-            // 先让歌词页完成首帧组合与布局（着色器、歌词列表等），再开始动画，避免第一帧卡顿
-            if (!coverFlightActive) withFrameNanos { }
-            lyricsLayerMounted = true
-            coverFlightActive = true
-            val pageJob = launch {
-                pageProgress.animateTo(1f, tween(440, easing = Motion.EmphasizedDecel))
-            }
-            coverProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 300f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
-            pageJob.join()
-            pageProgress.snapTo(1f)
-            coverProgress.snapTo(1f)
-            lyricsReady = true
-            coverFlightActive = false
-        } else if (coverProgress.value > 0.001f || pageProgress.value > 0.001f) {
-            coverFlightActive = true
-            val pageJob = launch {
-                pageProgress.animateTo(0f, tween(340, easing = Motion.EmphasizedAccel))
-            }
-            coverProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = 320f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
-            pageJob.join()
-            pageProgress.snapTo(0f)
-            coverProgress.snapTo(0f)
-            lyricsLayerMounted = false
-            lyricsReady = false
-            coverFlightActive = false
-        }
-    }
+    // 大封面页 ↔ 歌词页由同一个 Transition 驱动：
+    // - 页面内容线性淡入淡出（300ms，与 NeriPlayer 歌词页切换一致）；
+    // - 飞行封面走 NeriPlayer 同款矩形 spring + 独立圆角 spring，中途反向也能连续减速。
+    val lyricsTransition = updateTransition(targetState = lyricsMode, label = "playerLyricsTransition")
+    val pageProgress = lyricsTransition.animateFloat(
+        transitionSpec = { tween(300, easing = LinearEasing) },
+        label = "playerLyricsPageFade",
+    ) { lyrics -> if (lyrics) 1f else 0f }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
-    // 大封面中心点（回到大封面页时会重新测量）与歌词页头部小封面的全局位置
+    // 大封面与歌词页头部小封面的根布局位置，用于取「一镜到底」的两端
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
     var headerCoverRect by remember { mutableStateOf<Rect?>(null) }
 
@@ -391,13 +346,10 @@ Box(
         }
 
         val activeSong = song
-        val coverLayerVisible = !lyricsMode || !lyricsReady
-        val lyricsLayerVisible = lyricsMode || lyricsLayerMounted
-        val flyingVisible = coverFlightActive
-        val coverArtVisible = !coverFlightActive
-        val headerCoverVisible = !coverFlightActive
-        val blockCoverGestures = coverLayerVisible && (lyricsMode || coverFlightActive)
-        val sourceRect = coverBounds
+        val transitioning = lyricsTransition.currentState != lyricsTransition.targetState
+        val coverLayerVisible = !lyricsMode || !lyricsTransition.currentState
+        val lyricsLayerVisible = (lyricsMode || lyricsTransition.currentState) && activeSong != null
+        val blockCoverGestures = coverLayerVisible && (lyricsMode || transitioning)
         val fallbackHeaderRect = if (rootSize.width > 0 && rootSize.height > 0) {
             val cutout = WindowInsets.displayCutout
             val cutoutLeft = cutout.getLeft(density, layoutDirection).toFloat()
@@ -414,15 +366,21 @@ Box(
             null
         }
         val targetRect = headerCoverRect ?: fallbackHeaderRect
+        val coverFlight = rememberPlayerCoverFlight(
+            transition = lyricsTransition,
+            coverBounds = coverBounds,
+            headerBounds = targetRect,
+            coverCornerPx = with(density) { 10.dp.toPx() },
+            lyricsCornerPx = with(density) { 10.dp.toPx() },
+        )
+        val hideEndpoints = { coverFlight.hidesEndpoints }
 
         // ---- 大封面页图层：AM++ 竖屏封面版式，保留倒影与一镜到底 ----
         if (coverLayerVisible) {
             val layerModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val alpha = (1f - pageProgress.value * 1.85f).coerceIn(0f, 1f)
-                    this.alpha = alpha
-                    translationY = -(1f - alpha) * 10.dp.toPx()
+                    alpha = (1f - pageProgress.value).coerceIn(0f, 1f)
                 }
             if (activeSong == null) {
                 Box(modifier = layerModifier.background(Color(0xFF242529))) {
@@ -465,7 +423,7 @@ Box(
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
                     threeD = cover3D,
-                    artVisible = coverArtVisible,
+                    coverHidden = hideEndpoints,
                     prepareState = prepareStates[activeSong.key],
                     menuExpanded = showMenu,
                     onMenuExpandedChange = { showMenu = it },
@@ -503,7 +461,7 @@ Box(
         }
 
         // ---- 歌词页图层：打开时为 AM++ 布局，背景是 NeriPlayer 风格流光 ----
-        if (lyricsLayerVisible && activeSong != null) {
+        if (lyricsLayerVisible) {
             AmPlayerLyricsPage(
                 song = activeSong,
                 customCover = customCover,
@@ -541,21 +499,22 @@ Box(
                 onOpenSleepTimer = { showSleepDialog = true },
                 livePosition = viewModel::livePositionMs,
                 revealProgress = { pageProgress.value },
-                showHeaderCover = headerCoverVisible,
+                hideHeaderCover = hideEndpoints,
                 onHeaderCoverBounds = { rect -> headerCoverRect = rect },
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        // ---- 一镜到底的封面：同一颗图从大封面原位连续缩进 / 长回歌词页头部 ----
-        if (flyingVisible && activeSong != null && sourceRect != null && targetRect != null) {
-            FlyingCoverOverlay(
-                song = activeSong,
-                customCover = customCover,
-                source = sourceRect,
-                target = targetRect,
-                progress = { coverProgress.value },
-            )
+        // ---- 一镜到底的封面：始终挂在最上层，转场期间由单层飞行封面接管两端 ----
+        if (activeSong != null) {
+            PlayerCoverFlightLayer(flight = coverFlight) { contentModifier ->
+                PlayerCoverFlightArt(
+                    song = activeSong,
+                    customCover = customCover,
+                    flight = coverFlight,
+                    modifier = contentModifier,
+                )
+            }
         }
     }
 }
