@@ -1,5 +1,4 @@
 package com.am.music.ui
-import com.am.music.ui.theme.Radius
 import com.am.music.data.local.MediaRequests
 
 import android.Manifest
@@ -42,11 +41,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -74,21 +71,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -97,10 +87,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.ui.listen.AddSongDialog
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -111,16 +97,19 @@ import com.am.music.data.announce.AnnouncementFeed
 import com.am.music.data.model.Song
 import com.am.music.data.update.UpdateInfo
 import com.am.music.data.update.UpdateVerdict
-import com.am.music.util.CrashBreadcrumb
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
-import com.am.music.ui.components.FloatingIsland
-import com.am.music.ui.components.FloatingDock
-import com.am.music.ui.components.FloatingTabBar
-import com.am.music.ui.components.FloatingTabSpec
+import com.am.music.ui.components.CodaGlassTabBar
+import com.am.music.ui.components.CodaMiniPlayerBar
+import com.am.music.ui.components.CodaTabItem
+import com.am.music.ui.components.CodaTabBarHeight
+import com.am.music.ui.components.CodaMiniPlayerHeight
+import com.am.music.ui.components.CodaChromeSpacing
+import com.am.music.ui.components.CodaChromeBottomMargin
+import com.am.music.ui.components.CodaChromeHorizontalMargin
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -131,7 +120,6 @@ import com.am.music.ui.navigation.ExternalNavigation
 import com.am.music.util.CrashLog
 import com.am.music.playback.PlaybackNotice
 import kotlinx.coroutines.launch
-import com.am.music.ui.components.MiniPlayer
 import com.am.music.ui.components.PlaybackPending
 import com.am.music.ui.components.NoticeBar
 import com.am.music.ui.components.PreparingBar
@@ -140,18 +128,6 @@ import com.am.music.ui.artist.ArtistNavigator
 import com.am.music.ui.navigation.Screen
 import com.am.music.ui.splash.NovaSplashGate
 import com.am.music.ui.splash.NovaSplashOverlay
-
-/** 浮岛导航栏的胶囊高度（不含离底留白与系统手势条）。 */
-private val NAV_BAR_HEIGHT = 64.dp
-
-/** 小播放器的高度，用来算滚动内容要让出多少。 */
-private val MINI_PLAYER_HEIGHT = 62.dp
-
-/** 浮岛离屏幕底边的留白，以及小播放器与浮岛之间的缝。 */
-private val BOTTOM_GAP = 10.dp
-
-/** 停止滚动多久后把收拢的导航放回来。 */
-private const val DOCK_IDLE_RESTORE_MS = 1_500L
 
 /**
  * 底部浮岛（小播放器 + 导航胶囊）整块让位的页面。
@@ -187,7 +163,6 @@ fun AMMusicRoot(container: AppContainer) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
 
     // 冷启动动画：只在进程首次启动播一次；播放期间页面已经在底下加载好
     var showSplash by remember { mutableStateOf(NovaSplashGate.consume()) }
@@ -388,54 +363,13 @@ fun AMMusicRoot(container: AppContainer) {
     // LocalBottomBarInset 留出底部内边距，保证最后几行还能滑出来。
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
-    // 浮岛只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
+    // 浮层只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
     val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
-    val hasMiniPlayer = currentSongKey != null
-    val bottomInset = NAV_BAR_HEIGHT + BOTTOM_GAP + navigationBarBottomPadding() +
-        if (hasMiniPlayer) MINI_PLAYER_HEIGHT + BOTTOM_GAP else 0.dp
-    // 浮岛收起后，页面内容要一直画到屏幕底边，但最后一行/最后一个按钮不能压在手势条上，
-    // 留一条「系统手势条 + 一点点缝」的兜底，比直接归零安全。
-    val collapsedBottomInset = navigationBarBottomPadding() + BOTTOM_GAP
-
-    // ------------------------------------------------------- 底部浮岛随滚动收拢
-    // 滚一下：五格栏缩成左端一颗圆钮，小播放器顺势落进它原来那一行；
-    // 停止滚动 1.5 秒：自己还原（collectLatest 每次滚动都打断上一次的倒计时）。
-    // 只在这一层接线：五个 tab 页各自的 LazyColumn / LazyGrid 会通过 nestedScroll 把滚动量递上来，
-    // 页面一行都不用改，也顺带覆盖了它们下面那些共用同一套浮岛的浏览页。
-    var dockCollapsed by remember { mutableStateOf(false) }
-    val dockScroll = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 32) }
-    LaunchedEffect(Unit) {
-        dockScroll.collectLatest {
-            dockCollapsed = true
-            delay(DOCK_IDLE_RESTORE_MS)
-            dockCollapsed = false
-        }
-    }
-    val dockDensity = LocalDensity.current
-    val dockScrollConnection = remember(dockDensity) {
-        object : NestedScrollConnection {
-            // 一丁点抖动不算滚动：累计到 6dp 才认，免得手指按住不动也把栏收起来
-            private var travelled = 0f
-            private val threshold = with(dockDensity) { 6.dp.toPx() }
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                val dy = consumed.y
-                if (dy != 0f) {
-                    travelled += abs(dy)
-                    if (travelled >= threshold) {
-                        travelled = 0f
-                        dockScroll.tryEmit(Unit)
-                    }
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    // 换页就先把导航放回来：从二级页回来时不该还挂着上一次的收拢态
-    LaunchedEffect(currentRoute) { dockCollapsed = false }
+    // Coda：浮层常驻「悬浮播放器 + 底部导航」两颗胶囊，不再随滚动收拢。
+    val bottomInset = CodaTabBarHeight + CodaChromeBottomMargin + navigationBarBottomPadding() +
+        CodaMiniPlayerHeight + CodaChromeSpacing
+    // 不挂浮层的页面也要给手势条留一条安全边，避免内容压到系统边缘。
+    val collapsedBottomInset = navigationBarBottomPadding() + 12.dp
 
     val selectedTabIndex = when (currentRoute) {
         Screen.Ranking.route -> 1
@@ -446,11 +380,11 @@ fun AMMusicRoot(container: AppContainer) {
     }
     val tabItems = remember {
         listOf(
-            FloatingTabSpec(Icons.Default.Radio, "推荐"),
-            FloatingTabSpec(Icons.Default.Leaderboard, "榜单"),
-            FloatingTabSpec(Icons.Default.LibraryMusic, "本地"),
-            FloatingTabSpec(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),
-            FloatingTabSpec(Icons.Default.Tune, "设置"),
+            CodaTabItem(Icons.Default.Radio, "推荐"),
+            CodaTabItem(Icons.Default.Leaderboard, "榜单"),
+            CodaTabItem(Icons.Default.LibraryMusic, "本地"),
+            CodaTabItem(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),
+            CodaTabItem(Icons.Default.Tune, "设置"),
         )
     }
     // 一起听：房间在的时候，小播放器上会多一颗「加歌」，任何页面都能给房间挑歌
@@ -527,23 +461,15 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 },
             ) {
-                // 导航页与底部浮岛同处抽屉内容层：抽屉展开时，遮罩和面板画在
-                // tab 栏与悬浮播放器之上，不会被浮岛压住。
+                // 导航页与底部浮层同处抽屉内容层：抽屉展开时，遮罩和面板画在
+                // tab 栏与悬浮播放器之上，不会被浮层压住。
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 这里挂一层嵌套滚动：页面自己的 LazyColumn / LazyGrid 滚了多少会递上来，
-                    // 底部浮岛据此决定要不要收拢。只旁观、不消费，滚动照旧归列表自己。
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(dockScrollConnection),
-                    ) {
-                        AppNavGraph(
-                            navController = navController,
-                            container = container,
-                            hasAudioPermission = hasAudioPermission,
-                            onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
-                        )
-                    }
+                    AppNavGraph(
+                        navController = navController,
+                        container = container,
+                        hasAudioPermission = hasAudioPermission,
+                        onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
+                    )
 
                     AnimatedVisibility(
             visible = showBottomBars,
@@ -557,104 +483,88 @@ fun AMMusicRoot(container: AppContainer) {
                 animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
             ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
         ) {
-            // 浮岛：不再是贴屏宽的栏，而是离底边、左右留白的两颗胶囊（小播放器一颗、导航一颗）。
-            // 内容一直画到屏幕底边，从浮岛下面滚过去；底部该让多少由页面按 LocalBottomBarInset 自己留。
-            // 页面一滚，整块会收拢：五格栏缩成左端一颗圆钮、小播放器顺势落进它原来那一行（见 FloatingDock）。
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = navigationBarBottomPadding() + BOTTOM_GAP),
-                ) {
-                    // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
-                    // 进出都给一段收缩动画——它是临时状态，不该在浮岛上硬生生顶出一块空隙
-                    AnimatedVisibility(
-                        visible = notice != null,
-                        enter = expandVertically(
-                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                            expandFrom = Alignment.Bottom,
-                        ) + fadeIn(tween(Motion.EXIT)),
-                        exit = shrinkVertically(
-                            animationSpec = tween(Motion.EXIT),
-                            shrinkTowards = Alignment.Bottom,
-                        ) + fadeOut(tween(Motion.FAST)),
-                    ) {
-                        NoticeBar(text = lastNotice)
-                    }
-                    // 点歌到出声之间的空档：显式告诉用户在准备哪首，别让人以为点了没反应
-                    AnimatedVisibility(
-                        visible = preparing != null,
-                        enter = expandVertically(
-                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                            expandFrom = Alignment.Bottom,
-                        ) + fadeIn(tween(Motion.EXIT)),
-                        exit = shrinkVertically(
-                            animationSpec = tween(Motion.EXIT),
-                            shrinkTowards = Alignment.Bottom,
-                        ) + fadeOut(tween(Motion.FAST)),
-                    ) {
-                        PreparingBar(title = lastPreparing)
-                    }
-                    FloatingDock(
-                        collapsed = dockCollapsed,
-                        selectedIndex = selectedTabIndex,
-                        items = tabItems,
-                        onTabSelected = { index ->
-                            // 换 tab 一定是「要用导航」：先把它放回来，再切页
-                            dockCollapsed = false
-                            val target = when (index) {
-                                1 -> Screen.Ranking
-                                2 -> Screen.Local
-                                3 -> Screen.Playlists
-                                4 -> Screen.Settings
-                                else -> Screen.Online
-                            }
-                            navController.navigate(target.route) {
-                                launchSingleTop = true
-                                // save/restore：切走的 tab 连同滚动位置、已加载数据一起存着，
-                                // 切回来原地恢复，而不是每次都回顶 + 重新请求
-                                popUpTo(Screen.Online.route) { saveState = true }
-                                restoreState = true
-                            }
-                        },
-                        onExpand = { dockCollapsed = false },
-                        // 没歌时这一格整体淡走，浮岛高度自己收回一条导航，不会留空槽
-                        miniVisible = hasMiniPlayer,
-                        miniPlayer = { inner ->
-                            FloatingIsland(
-                                shape = RoundedCornerShape(Radius.Sheet),
-                                modifier = inner.fillMaxWidth(),
+            // Coda 底部浮层：小播放器与导航栏是上下两颗独立胶囊，
+                    // 左右各留 12dp，小节间距 8dp，贴底 6dp；不再随滚动收拢。
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = CodaChromeHorizontalMargin)
+                                .padding(bottom = navigationBarBottomPadding() + CodaChromeBottomMargin),
+                        ) {
+                            // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
+                            // 进出都给一段收缩动画——它是临时状态，不该在浮岛上硬生生顶出一块空隙
+                            AnimatedVisibility(
+                                visible = notice != null,
+                                enter = expandVertically(
+                                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                    expandFrom = Alignment.Bottom,
+                                ) + fadeIn(tween(Motion.EXIT)),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(Motion.EXIT),
+                                    shrinkTowards = Alignment.Bottom,
+                                ) + fadeOut(tween(Motion.FAST)),
                             ) {
-                                MiniPlayer(
-                                    stateFlow = container.playbackManager.state,
-                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                    onNext = container.playbackManager::next,
-                                    // 迷你条上右滑回上一首（左滑下一首由组件自己处理）
-                                    onPrevious = container.playbackManager::previous,
-                                    onClick = { navController.navigate(Screen.Player.route) },
-                                    // 队列进度胶囊：直接进队列页，不用先翻播放页再找队列
-                                    onOpenQueue = {
-                                        CrashBreadcrumb.action("点播放条队列胶囊")
-                                        navController.navigate(Screen.Queue.route)
-                                    },
-                                    // 一起听中：小播放器上直接给房间加歌
-                                    onAddToRoom = if (listenRoom != null) {
-                                        { showRoomQuickAdd = true }
-                                    } else {
-                                        null
-                                    },
-                                    // 浮块里不要那条通栏分隔线，进度轨道也透明，胶囊里才是一整块
-                                    showDivider = false,
-                                    progressTrackColor = Color.Transparent,
-                                    // 收拢成一行后宽度少一截：换成紧凑排版（收起队列序号）
-                                    compact = dockCollapsed,
-                                )
+                                Box(Modifier.padding(bottom = CodaChromeSpacing)) {
+                                    NoticeBar(text = lastNotice)
+                                }
                             }
-                        },
-                    )
-                }
-            }
+                            // 点歌到出声之间的空档：显式告诉用户在准备哪首，别让人以为点了没反应
+                            AnimatedVisibility(
+                                visible = preparing != null,
+                                enter = expandVertically(
+                                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                    expandFrom = Alignment.Bottom,
+                                ) + fadeIn(tween(Motion.EXIT)),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(Motion.EXIT),
+                                    shrinkTowards = Alignment.Bottom,
+                                ) + fadeOut(tween(Motion.FAST)),
+                            ) {
+                                Box(Modifier.padding(bottom = CodaChromeSpacing)) {
+                                    PreparingBar(title = lastPreparing)
+                                }
+                            }
+                            // Coda IOSMiniPlayerBar：始终常驻（无歌时显示占位「未在播放」并禁用控件）
+                            CodaMiniPlayerBar(
+                                stateFlow = container.playbackManager.state,
+                                onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                onNext = container.playbackManager::next,
+                                onPrevious = container.playbackManager::previous,
+                                onOpenPlayer = {
+                                    navController.navigate(Screen.Player.route) { launchSingleTop = true }
+                                },
+                                // 一起听中：小播放器上直接给房间加歌
+                                onAddToRoom = if (listenRoom != null) {
+                                    { showRoomQuickAdd = true }
+                                } else {
+                                    null
+                                },
+                            )
+                            Spacer(Modifier.height(CodaChromeSpacing))
+                            // Coda GlassTabBar：滑块跟手拖动，松手弹簧落位
+                            CodaGlassTabBar(
+                                items = tabItems,
+                                selectedIndex = selectedTabIndex,
+                                onTabSelected = { index ->
+                                    val target = when (index) {
+                                        1 -> Screen.Ranking
+                                        2 -> Screen.Local
+                                        3 -> Screen.Playlists
+                                        4 -> Screen.Settings
+                                        else -> Screen.Online
+                                    }
+                                    navController.navigate(target.route) {
+                                        launchSingleTop = true
+                                        // save/restore：切走的 tab 连同滚动位置、已加载数据一起存着，
+                                        // 切回来原地恢复，而不是每次都回顶 + 重新请求
+                                        popUpTo(Screen.Online.route) { saveState = true }
+                                        restoreState = true
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
