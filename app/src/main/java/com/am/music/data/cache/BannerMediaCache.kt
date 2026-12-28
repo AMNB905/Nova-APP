@@ -55,6 +55,7 @@ class BannerMediaCache(context: Context) {
                 if (key != keep) runCatching { cache.removeResource(key) }
             }
         }
+        BannerPosterCache.keepOnly(appContext, url.trim())
     }
 
     /** 清空全部封面视频缓存。 */
@@ -63,6 +64,7 @@ class BannerMediaCache(context: Context) {
             val keys = cache.keys.toList()
             for (key in keys) runCatching { cache.removeResource(key) }
         }
+        BannerPosterCache.clear(appContext)
     }
 
     companion object {

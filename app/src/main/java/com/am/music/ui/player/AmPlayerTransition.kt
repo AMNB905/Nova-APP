@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
@@ -122,6 +123,13 @@ internal class PlayerCoverFlight internal constructor(
 
     internal val cornerPx: Float
         get() = lyricsCornerPx + (coverCornerPx - lyricsCornerPx) * coverCornerProgress
+
+    /**
+     * 飞行倒影透明度：大封面端为 1，歌词页头部小封面端为 0。
+     * 去歌词页时倒影跟着封面一起缩小并淡出，回封面页时一起放大并淡入。
+     */
+    internal val reflectionAlpha: Float
+        get() = coverReflectionAlpha(coverCornerProgress)
 
     internal val hasGeometry: Boolean
         get() = coverBoundsState.value?.isUsable() == true ||
@@ -252,6 +260,64 @@ private fun BindPlayerCoverFlightAnimations(
             label = "cover_flight_corner_progress",
         ) { lyrics -> if (lyrics) 0f else 1f }
         flight.bindAnimation(bounds, cornerProgress, navigating)
+    }
+}
+
+/**
+ * 封面页 ↔ 歌词页一镜到底的倒影层：跟封面共用同一份飞行几何（bounds / 进度），
+ * 始终贴在封面下方 30% 高度处一起移动、缩放；去歌词页时淡出，回封面页时淡入。
+ * 必须放在 [PlayerCoverFlightLayer] 之前组合，保证倒影在封面主体下面。
+ */
+@Composable
+internal fun PlayerCoverReflectionLayer(
+    flight: PlayerCoverFlight,
+    song: Song,
+    customCover: CustomCover?,
+    gapPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val baseSidePx = flight.sourceBoundsForLayout()?.width
+        ?.roundToInt()?.coerceAtLeast(1) ?: 0
+    if (baseSidePx <= 0) return
+    val reflectionHeightPx = (baseSidePx * CoverReflectionHeightRatio)
+        .roundToInt().coerceAtLeast(1)
+    val origin = remember(flight) { floatArrayOf(0f, 0f) }
+    Layout(
+        content = {
+            FlyingCoverReflectionArt(
+                song = song,
+                customCover = customCover,
+                baseSidePx = baseSidePx,
+                modifier = Modifier.fillMaxSize(),
+            )
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                origin[0] = pos.x
+                origin[1] = pos.y
+            }
+            .clearAndSetSemantics { }
+            .graphicsLayer { alpha = flight.reflectionAlpha },
+    ) { measurables, constraints ->
+        val imageConstraints = Constraints.fixed(baseSidePx, reflectionHeightPx)
+        val placeables = measurables.map { it.measure(imageConstraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (!flight.shouldDraw) return@layout
+            val bounds = flight.bounds ?: return@layout
+            val scale = bounds.width / baseSidePx.toFloat()
+            if (scale <= 0f) return@layout
+            val left = bounds.left - origin[0]
+            val top = bounds.bottom + gapPx * scale - origin[1]
+            placeables.forEach { child ->
+                child.placeWithLayer(left.roundToInt(), top.roundToInt()) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
     }
 }
 

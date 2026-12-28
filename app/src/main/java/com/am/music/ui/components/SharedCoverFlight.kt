@@ -50,6 +50,10 @@ import coil.compose.AsyncImage
 import com.am.music.data.cover.CustomCover
 import com.am.music.data.model.Song
 import com.am.music.playback.PlaybackState
+import com.am.music.ui.player.CoverReflectionGap
+import com.am.music.ui.player.CoverReflectionHeightRatio
+import com.am.music.ui.player.FlyingCoverReflectionArt
+import com.am.music.ui.player.coverReflectionAlpha
 import com.am.music.ui.player.resolveAmArtworkUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -324,6 +328,14 @@ class SharedCoverFlightState {
 
     internal val shouldDraw: Boolean
         get() = flying && artworkReady && geometryReady
+
+    /**
+     * 倒影随飞行进度淡入/淡出：小播放器端 p=0 没有倒影，落位播放页 p=1 时
+     * 倒影完全显出来，和封面页自己的倒影无缝衔接；返回时反向淡出。
+     * 在 graphicsLayer 里读取，只重绘不重组。
+     */
+    internal val reflectionAlpha: Float
+        get() = coverReflectionAlpha(progress.value)
 }
 
 private class OriginHolder {
@@ -339,6 +351,7 @@ fun SharedCoverFlightOverlay(
     flight: SharedCoverFlightState,
     stateFlow: kotlinx.coroutines.flow.StateFlow<PlaybackState>,
     modifier: Modifier = Modifier,
+    showReflection: Boolean = true,
 ) {
     if (!flight.flying) return
     val playbackState by stateFlow.collectAsStateWithLifecycle()
@@ -346,13 +359,82 @@ fun SharedCoverFlightOverlay(
     val customCover = rememberCustomCover(song.key)
     val baseSidePx = flight.playerBaseSidePxForLayout()
     if (baseSidePx <= 0) return
-    SharedCoverFlightLayer(
-        flight = flight,
-        song = song,
-        customCover = customCover,
-        baseSidePx = baseSidePx,
-        modifier = modifier,
-    )
+    val gapBasePx = with(LocalDensity.current) { CoverReflectionGap.toPx() }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (showReflection) {
+            // 倒影先组合、先布局，永远垫在封面主体下面；与封面共用同一份 frame。
+            SharedCoverFlightReflectionLayer(
+                flight = flight,
+                song = song,
+                customCover = customCover,
+                baseSidePx = baseSidePx,
+                gapBasePx = gapBasePx,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        SharedCoverFlightLayer(
+            flight = flight,
+            song = song,
+            customCover = customCover,
+            baseSidePx = baseSidePx,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
+
+/**
+ * 跨页面飞行封面的倒影层：高度固定为封面边长的 30%，间距按当前缩放同步缩放，
+ * 始终贴在飞行封面的正下方，随封面一起从小播放器飞到大封面、再一起飞回去。
+ */
+@Composable
+private fun SharedCoverFlightReflectionLayer(
+    flight: SharedCoverFlightState,
+    song: Song,
+    customCover: CustomCover?,
+    baseSidePx: Int,
+    gapBasePx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val origin = remember(flight) { floatArrayOf(0f, 0f) }
+    val reflectionHeightPx = (baseSidePx * CoverReflectionHeightRatio)
+        .roundToInt().coerceAtLeast(1)
+    Layout(
+        content = {
+            FlyingCoverReflectionArt(
+                song = song,
+                customCover = customCover,
+                baseSidePx = baseSidePx,
+                modifier = Modifier.fillMaxSize(),
+            )
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                origin[0] = pos.x
+                origin[1] = pos.y
+            }
+            .clearAndSetSemantics { }
+            .graphicsLayer { alpha = flight.reflectionAlpha },
+    ) { measurables, constraints ->
+        val imageConstraints = Constraints.fixed(baseSidePx, reflectionHeightPx)
+        val placeables = measurables.map { it.measure(imageConstraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (!flight.shouldDraw) return@layout
+            val frame = flight.currentFrame() ?: return@layout
+            val scale = frame.bounds.width / baseSidePx.toFloat()
+            if (scale <= 0f) return@layout
+            val left = frame.bounds.left - origin[0]
+            val top = frame.bounds.bottom + gapBasePx * scale - origin[1]
+            placeables.forEach { child ->
+                child.placeWithLayer(left.roundToInt(), top.roundToInt()) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
+    }
 }
 
 @Composable

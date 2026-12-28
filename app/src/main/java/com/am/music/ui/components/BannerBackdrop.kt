@@ -4,9 +4,11 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
 import android.view.ViewGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +19,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -27,6 +32,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.am.music.data.cache.BannerPosterCache
 
 /** 判断封面地址是否为视频（后端按魔数存成 .mp4 / .mov / .webm）。 */
 fun isVideoBannerUrl(url: String): Boolean {
@@ -40,6 +46,10 @@ fun isVideoBannerUrl(url: String): Boolean {
 /**
  * 主页封面背景：图片走 Coil，横屏视频走静音循环的 TextureView + ExoPlayer。
  * 视频按 center-crop 铺满，和图片封面一样裁切，不会被拉伸变形。
+ *
+ * 视频加载顺序：先铺同一段视频的第一帧封面（[BannerPosterCache]，同样 center-crop），
+ * 等 TextureView 真正渲染出第一帧且裁切矩阵已经生效后再淡入接管；因此不会出现
+ * 浅色底闪白，也不会先看到一帧被拉伸/压扁的画面。
  *
  * [active] 由调用方控制播放时机（例如侧边栏收起时释放播放器，不后台空转）。
  */
@@ -87,16 +97,49 @@ private fun BannerVideo(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val textureHolder = remember { arrayOfNulls<TextureView>(1) }
-    // 记住最近一次视频的显示尺寸（已换算旋转与像素比）：控件尺寸变化时按同样比例重算裁切矩阵
-    val videoSizeRef = remember { floatArrayOf(0f, 0f) }
+    // 第一帧占位：从磁盘/网络取同一段视频的首帧，未就绪前用深色底，绝不露浅色页面底。
+    var poster by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) {
+        poster = BannerPosterCache.load(context, url)
+    }
+
+    // 每次重新激活（例如抽屉再次拉开）都是一次全新的播放会话：
+    // 先回到海报状态，等新会话渲染出第一帧并套好裁切矩阵后再淡入。
+    val textureHolder = remember(url, active) { arrayOfNulls<TextureView>(1) }
+    val boundTexture = remember(url, active) { arrayOfNulls<TextureView>(1) }
+    val videoSizeRef = remember(url, active) { floatArrayOf(0f, 0f) }
+    val firstFrameRef = remember(url, active) { booleanArrayOf(false) }
+    val readyState = remember(url, active) { mutableStateOf(false) }
+    val videoReady by readyState
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (videoReady) 1f else 0f,
+        animationSpec = tween(180),
+        label = "bannerVideoAlpha",
+    )
     var player by remember(url) { mutableStateOf<ExoPlayer?>(null) }
     val bannerCache = remember(context) {
         (context.applicationContext as? com.am.music.AMMusicApp)?.container?.bannerMediaCache
     }
 
+    val revealIfReady: () -> Unit = {
+        val tv = textureHolder[0]
+        val vw = videoSizeRef[0]
+        val vh = videoSizeRef[1]
+        if (firstFrameRef[0] && tv != null && tv.isAvailable && vw > 0f && vh > 0f) {
+            // 先确保矩阵已经生效，再允许 TextureView 显形。
+            applyCenterCrop(tv, vw, vh)
+            readyState.value = true
+        }
+    }
+
     DisposableEffect(url, active, bannerCache) {
         if (!active) return@DisposableEffect onDispose {}
+        boundTexture[0] = null
+        textureHolder[0] = null
+        videoSizeRef[0] = 0f
+        videoSizeRef[1] = 0f
+        firstFrameRef[0] = false
+        readyState.value = false
         val exo = ExoPlayer.Builder(context).build().apply {
             val source = bannerCache?.let { runCatching { it.mediaSource(url) }.getOrNull() }
             if (source != null) {
@@ -115,19 +158,25 @@ private fun BannerVideo(
                     videoSizeRef[0] = w
                     videoSizeRef[1] = h
                     textureHolder[0]?.let { applyCenterCrop(it, w, h) }
+                    revealIfReady()
                 }
+            }
+
+            override fun onRenderedFirstFrame() {
+                firstFrameRef[0] = true
+                val tv = textureHolder[0]
+                if (tv != null) {
+                    val (w, h) = displayVideoSize(exo.videoSize)
+                    if (w > 0f && h > 0f) {
+                        videoSizeRef[0] = w
+                        videoSizeRef[1] = h
+                        applyCenterCrop(tv, w, h)
+                    }
+                }
+                revealIfReady()
             }
         }
         exo.addListener(listener)
-        textureHolder[0]?.let { tv ->
-            runCatching { exo.setVideoTextureView(tv) }
-            val (w, h) = displayVideoSize(exo.videoSize)
-            if (w > 0f && h > 0f) {
-                videoSizeRef[0] = w
-                videoSizeRef[1] = h
-            }
-            applyCenterCrop(tv, videoSizeRef[0], videoSizeRef[1])
-        }
         exo.prepare()
         player = exo
         onDispose {
@@ -142,10 +191,24 @@ private fun BannerVideo(
         player?.playWhenReady = shouldPlay
     }
 
-    Box(modifier = modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .background(Color(0xFF17181C)),
+    ) {
+        poster?.let { bitmap ->
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         if (active) {
             AndroidView(
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = videoAlpha },
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
@@ -161,13 +224,17 @@ private fun BannerVideo(
                     textureHolder[0] = tv
                     val exo = player
                     if (exo != null) {
-                        runCatching { exo.setVideoTextureView(tv) }
+                        if (boundTexture[0] !== tv) {
+                            boundTexture[0] = tv
+                            runCatching { exo.setVideoTextureView(tv) }
+                        }
                         val (w, h) = displayVideoSize(exo.videoSize)
                         if (w > 0f && h > 0f) {
                             videoSizeRef[0] = w
                             videoSizeRef[1] = h
+                            applyCenterCrop(tv, w, h)
                         }
-                        applyCenterCrop(tv, videoSizeRef[0], videoSizeRef[1])
+                        revealIfReady()
                     }
                 },
             )
@@ -195,9 +262,8 @@ private fun applyCenterCrop(texture: TextureView, videoWidth: Float = 0f, videoH
     val viewW = texture.width
     val viewH = texture.height
     if (viewW <= 0 || viewH <= 0) return
-    val vw = if (videoWidth > 0f) videoWidth else viewW.toFloat()
-    val vh = if (videoHeight > 0f) videoHeight else viewH.toFloat()
-    if (vw <= 0f || vh <= 0f) return
+    val vw = videoWidth.takeIf { it > 0f } ?: return
+    val vh = videoHeight.takeIf { it > 0f } ?: return
     val scale = maxOf(viewW.toFloat() / vw, viewH.toFloat() / vh)
     val matrix = Matrix()
     matrix.setScale(

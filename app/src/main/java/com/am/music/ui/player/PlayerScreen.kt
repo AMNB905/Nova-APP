@@ -522,8 +522,16 @@ Box(
             )
         }
 
-        // ---- 一镜到底的封面：始终挂在最上层，转场期间由单层飞行封面接管两端 ----
+        // ---- 一镜到底的封面 + 倒影：始终挂在最上层，转场期间由同一套飞行几何接管 ----
         if (activeSong != null) {
+            if (cover3D) {
+                PlayerCoverReflectionLayer(
+                    flight = coverFlight,
+                    song = activeSong,
+                    customCover = customCover,
+                    gapPx = with(density) { 4.dp.toPx() },
+                )
+            }
             PlayerCoverFlightLayer(flight = coverFlight) { contentModifier ->
                 PlayerCoverFlightArt(
                     song = activeSong,

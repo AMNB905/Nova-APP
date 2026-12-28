@@ -94,12 +94,14 @@ import androidx.compose.animation.core.spring
 import com.am.music.AppContainer
 import com.am.music.BuildConfig
 import com.am.music.data.announce.AnnouncementFeed
+import com.am.music.data.cache.BannerPosterCache
 import com.am.music.data.model.Song
 import com.am.music.data.update.UpdateInfo
 import com.am.music.data.update.UpdateVerdict
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
+import com.am.music.ui.components.isVideoBannerUrl
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
 import com.am.music.ui.components.CodaGlassTabBar
@@ -173,6 +175,16 @@ fun AMMusicRoot(container: AppContainer) {
     // 全局侧边栏：只留头部按钮唤起（手势关闭），避免和页面内横向滑动手势抢触控。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    // 封面是否带倒影（3D 封面开关）：跨页面共享封面和页内一镜到底都跟随它决定倒影层。
+    val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
+    // 提前把当前主页视频封面的首帧取好：打开侧边栏/主页时直接有正确的首帧铺底，不闪白。
+    val accountUser by container.accountManager.session.collectAsStateWithLifecycle()
+    val bannerUrl = accountUser?.banner.orEmpty()
+    LaunchedEffect(bannerUrl) {
+        if (isVideoBannerUrl(bannerUrl)) {
+            BannerPosterCache.load(context, bannerUrl)
+        }
+    }
     // 悬浮播放器小封面 ↔ 播放页大封面的共享飞行状态，由根布局持有，跨路由存活。
     val sharedCoverFlight = remember { SharedCoverFlightState() }
     val sharedCoverFlightScope = rememberCoroutineScope()
@@ -599,6 +611,7 @@ fun AMMusicRoot(container: AppContainer) {
         SharedCoverFlightOverlay(
             flight = sharedCoverFlight,
             stateFlow = container.playbackManager.state,
+            showReflection = cover3D,
             modifier = Modifier.fillMaxSize(),
         )
 
