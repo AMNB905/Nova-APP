@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -105,6 +106,8 @@ internal fun PlayerCoverStage(
     coverHidden: () -> Boolean = { false },
     /** 大封面在根布局里的位置，用于取「一镜到底」的起点。 */
     onCoverBounds: (Rect) -> Unit = {},
+    /** 同一颗大封面的实时布局坐标，供跨页面悬浮播放器转场逐帧跟随。 */
+    onCoverCoordinates: (LayoutCoordinates) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val coverShape = RoundedCornerShape(cornerRadius)
@@ -354,6 +357,7 @@ internal fun PlayerCoverStage(
                             .size(coverSize)
                             .onGloballyPositioned { coords ->
                                 onCoverBounds(coords.boundsInRoot())
+                                onCoverCoordinates(coords)
                             }
                             .pressScale(0.97f),
                     ) {

@@ -51,9 +51,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -397,6 +399,8 @@ fun CodaMiniPlayerBar(
     val latestToggle by rememberUpdatedState(onTogglePlayPause)
     val latestNext by rememberUpdatedState(onNext)
     val summaryInteraction = remember { MutableInteractionSource() }
+    val sharedCoverFlight = LocalSharedCoverFlight.current
+    val coverCornerPx = with(LocalDensity.current) { 6.dp.toPx() }
 
     CodaGlassSurface(
         modifier = modifier
@@ -465,13 +469,30 @@ fun CodaMiniPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val artworkShape = RoundedCornerShape(6.dp)
-                AlbumArt(
-                    uri = song?.artworkUri,
-                    songKey = song?.key,
-                    size = 40.dp,
-                    shape = artworkShape,
-                    modifier = Modifier.shadow(3.dp, artworkShape, clip = false),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .onGloballyPositioned { coords ->
+                            sharedCoverFlight?.reportMiniCover(coords, coverCornerPx)
+                        }
+                        .then(
+                            if (sharedCoverFlight != null) {
+                                Modifier.graphicsLayer {
+                                    alpha = if (sharedCoverFlight.hidesMiniCover) 0f else 1f
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    AlbumArt(
+                        uri = song?.artworkUri,
+                        songKey = song?.key,
+                        size = 40.dp,
+                        shape = artworkShape,
+                        modifier = Modifier.shadow(3.dp, artworkShape, clip = false),
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(
                     modifier = Modifier.weight(1f),

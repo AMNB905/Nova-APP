@@ -62,6 +62,7 @@ import com.am.music.data.cover.CoverTransform
 import com.am.music.data.cover.CustomCover
 import com.am.music.playback.PlaybackNotice
 import com.am.music.playback.SoundEffects
+import com.am.music.ui.components.LocalSharedCoverFlight
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.DownloadDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -94,6 +95,7 @@ fun PlayerScreen(
 ) {
     val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
+    val sharedCoverFlight = LocalSharedCoverFlight.current
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val lyricAlign by viewModel.lyricAlign.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
@@ -143,12 +145,17 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         onDispose { viewModel.cancelLyricAlign() }
     }
+    DisposableEffect(sharedCoverFlight) {
+        onDispose { sharedCoverFlight?.detachPlayer() }
+    }
 
-    // ---- 封面入场：和小播放器那颗小封面接上 ----
+    // ---- 封面入场：从悬浮播放器进入时交给根层共享封面，其余入口保留原来的面板内入场 ----
     // 面板从底部升起，封面再额外长一层：从 44% 大小、偏左下、半透明长到原位——
     // 两段叠在一起就是「小封面被拎到画面中央」。
-    val coverEntry = remember { Animatable(0f) }
+    val skipCoverEntry = remember { sharedCoverFlight?.isOpeningFromMini == true }
+    val coverEntry = remember { Animatable(if (skipCoverEntry) 1f else 0f) }
     LaunchedEffect(Unit) {
+        if (skipCoverEntry) return@LaunchedEffect
         coverEntry.snapTo(0f)
         // 稍微等面板先抬起来一点，封面再跟着长，先后有层次但整体仍是一段动作
         coverEntry.animateTo(1f, tween(Motion.SLOW, delayMillis = 50, easing = Motion.EmphasizedDecel))
@@ -160,8 +167,11 @@ fun PlayerScreen(
     val leave: () -> Unit = {
         if (!leaving) {
             leaving = true
-            exitScope.launch {
-                coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
+            // 从悬浮播放器来的：共享封面从大封面当前落点飞回小播放器，不再缩页面内的大封面。
+            if (song == null || sharedCoverFlight?.startClose() != true) {
+                exitScope.launch {
+                    coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
+                }
             }
             onBack()
             Unit
@@ -374,6 +384,10 @@ Box(
             lyricsCornerPx = with(density) { 10.dp.toPx() },
         )
         val hideEndpoints = { coverFlight.hidesEndpoints }
+        val hideCoverArtwork = {
+            hideEndpoints() || sharedCoverFlight?.hidesPlayerCover == true
+        }
+        val coverCornerPx = with(density) { 10.dp.toPx() }
 
         // ---- 大封面页图层：AM++ 竖屏封面版式，保留倒影与一镜到底 ----
         if (coverLayerVisible) {
@@ -423,7 +437,7 @@ Box(
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
                     threeD = cover3D,
-                    coverHidden = hideEndpoints,
+                    coverHidden = hideCoverArtwork,
                     prepareState = prepareStates[activeSong.key],
                     menuExpanded = showMenu,
                     onMenuExpandedChange = { showMenu = it },
@@ -446,6 +460,9 @@ Box(
                     onOpenSpeedPicker = { showSpeedDialog = true },
                     onOpenSleepTimer = { showSleepDialog = true },
                     onCoverBounds = { rect -> coverBounds = rect },
+                    onCoverCoordinates = { coords ->
+                        sharedCoverFlight?.reportPlayer(coords, coverCornerPx)
+                    },
                     modifier = layerModifier,
                 )
             }

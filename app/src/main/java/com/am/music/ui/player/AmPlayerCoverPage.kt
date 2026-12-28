@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,6 +110,7 @@ internal fun AmPlayerCoverPage(
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onCoverBounds: (Rect) -> Unit,
+    onCoverCoordinates: (LayoutCoordinates) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -179,6 +181,7 @@ internal fun AmPlayerCoverPage(
                     cornerRadius = 10.dp,
                     coverHidden = coverHidden,
                     onCoverBounds = onCoverBounds,
+                    onCoverCoordinates = onCoverCoordinates,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

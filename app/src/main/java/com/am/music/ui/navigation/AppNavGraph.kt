@@ -22,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.am.music.AppContainer
 import com.am.music.data.model.OnlinePlatform
+import com.am.music.ui.components.LocalSharedCoverFlight
 import com.am.music.ui.account.AccountScreen
 import com.am.music.ui.account.ProfileSettingsScreen
 import com.am.music.ui.artist.ArtistScreen
@@ -71,6 +72,7 @@ fun AppNavGraph(
             CrashBreadcrumb.visit(entry.destination.route.orEmpty())
         }
     }
+    val sharedCoverFlight = LocalSharedCoverFlight.current
 
     NavHost(
         navController = navController,
@@ -119,7 +121,10 @@ fun AppNavGraph(
             OnlineMusicScreen(
                 container = container,
                 onRecognize = { navController.navigate(Screen.Recognize.route) },
-                onOpenPlayer = { navController.navigate(Screen.Player.route) },
+                onOpenPlayer = {
+                    sharedCoverFlight?.disarmMiniClose()
+                    navController.navigate(Screen.Player.route)
+                },
             )
         }
         composable(Screen.Ranking.route) {
@@ -375,6 +380,7 @@ fun AppNavGraph(
                 onBack = { navController.popBackStack() },
                 // 点队列里正在播的那首：直接回到播放页（已经在队列页，不再叠一层）
                 onOpenPlayer = {
+                    sharedCoverFlight?.disarmMiniClose()
                     navController.navigate(Screen.Player.route) { launchSingleTop = true }
                 },
             )

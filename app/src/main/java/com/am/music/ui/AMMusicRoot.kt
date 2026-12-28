@@ -114,6 +114,9 @@ import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.LocalBottomBarInset
+import com.am.music.ui.components.LocalSharedCoverFlight
+import com.am.music.ui.components.SharedCoverFlightOverlay
+import com.am.music.ui.components.SharedCoverFlightState
 import com.am.music.ui.island.IslandNavigator
 import com.am.music.ui.navigation.AppNavGraph
 import com.am.music.ui.navigation.ExternalNavigation
@@ -170,6 +173,13 @@ fun AMMusicRoot(container: AppContainer) {
     // 全局侧边栏：只留头部按钮唤起（手势关闭），避免和页面内横向滑动手势抢触控。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    // 悬浮播放器小封面 ↔ 播放页大封面的共享飞行状态，由根布局持有，跨路由存活。
+    val sharedCoverFlight = remember { SharedCoverFlightState() }
+    val sharedCoverFlightScope = rememberCoroutineScope()
+    DisposableEffect(sharedCoverFlight, sharedCoverFlightScope) {
+        sharedCoverFlight.attachScope(sharedCoverFlightScope)
+        onDispose { sharedCoverFlight.detachScope(sharedCoverFlightScope) }
+    }
 
     // 歌词 MV 是全屏横屏页面，不属于主界面层级：进入后强制把全局侧边栏收回去，
     // 且切走时不允许任何残留点击/状态恢复把它重新展开。
@@ -184,7 +194,12 @@ fun AMMusicRoot(container: AppContainer) {
 
     // 灵动岛点「封面/歌名」时把用户送回播放页：App 在前台走这里，不闪 Activity
     DisposableEffect(navController) {
-        IslandNavigator.inAppOpenPlayer = { navController.navigate(Screen.Player.route) { launchSingleTop = true } }
+        IslandNavigator.inAppOpenPlayer = {
+            if (navController.currentDestination?.route != Screen.Player.route) {
+                sharedCoverFlight.disarmMiniClose()
+            }
+            navController.navigate(Screen.Player.route) { launchSingleTop = true }
+        }
         // 「看歌手」：任何列表行 / 播放页 / ⋮ 菜单点歌手名都走这里。
         // 只拿得到名字时先去搜索页定位（能唯一定位就自动跳主页），拿到 mid / id 时直接进主页。
         ArtistNavigator.bind { platform, name ->
@@ -200,6 +215,9 @@ fun AMMusicRoot(container: AppContainer) {
     // 岛先拉起 Activity、再要求跳播放页的情况：这里一次性消费
     LaunchedEffect(navController) {
         if (IslandNavigator.consumePendingOpenPlayer()) {
+            if (navController.currentDestination?.route != Screen.Player.route) {
+                sharedCoverFlight.disarmMiniClose()
+            }
             navController.navigate(Screen.Player.route) { launchSingleTop = true }
         }
     }
@@ -209,6 +227,9 @@ fun AMMusicRoot(container: AppContainer) {
     val openPlayerRequest by ExternalNavigation.openPlayer.collectAsStateWithLifecycle()
     LaunchedEffect(openPlayerRequest) {
         if (openPlayerRequest > 0) {
+            if (navController.currentDestination?.route != Screen.Player.route) {
+                sharedCoverFlight.disarmMiniClose()
+            }
             navController.navigate(Screen.Player.route) { launchSingleTop = true }
         }
     }
@@ -434,6 +455,7 @@ fun AMMusicRoot(container: AppContainer) {
         // CompositionLocal 必须罩住 ModalNavigationDrawer 本身：drawerContent 是在外层
         // 组合的，罩在内部的话抽屉里读不到 LocalDrawerClose（关闭按钮点了没反应）
         CompositionLocalProvider(
+            LocalSharedCoverFlight provides sharedCoverFlight,
             LocalBottomBarInset provides if (showBottomBars) bottomInset else collapsedBottomInset,
             LocalDrawerOpen provides {
                 if (currentRoute != Screen.LyricMv.route) {
@@ -532,6 +554,9 @@ fun AMMusicRoot(container: AppContainer) {
                                 onNext = container.playbackManager::next,
                                 onPrevious = container.playbackManager::previous,
                                 onOpenPlayer = {
+                                    // 先冻结小播放器封面的起点，再拉起播放页；
+                                    // 播放页大封面落位后由根层共享封面接力飞过去。
+                                    sharedCoverFlight.startOpen()
                                     navController.navigate(Screen.Player.route) { launchSingleTop = true }
                                 },
                                 // 一起听中：小播放器上直接给房间加歌
@@ -569,6 +594,13 @@ fun AMMusicRoot(container: AppContainer) {
             }
         }
         }
+
+        // 悬浮播放器 ↔ 播放页的共享封面：盖在导航页、底部浮岛和抽屉之上。
+        SharedCoverFlightOverlay(
+            flight = sharedCoverFlight,
+            stateFlow = container.playbackManager.state,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         if (showSplash) {
             NovaSplashOverlay(
