@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -76,7 +75,6 @@ internal fun PlayerMoreMenu(
     onDismiss: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
-    onEnterClearScreen: () -> Unit,
     onOpenLyricMv: () -> Unit,
     onOpenLyricCard: () -> Unit,
     speed: Float,
@@ -120,14 +118,6 @@ internal fun PlayerMoreMenu(
             onClick = {
                 onDismiss()
                 onShareToFriend()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("清屏模式") },
-            leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null) },
-            onClick = {
-                onEnterClearScreen()
-                onDismiss()
             },
         )
         DropdownMenuItem(

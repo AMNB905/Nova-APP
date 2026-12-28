@@ -18,16 +18,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -183,45 +180,6 @@ internal fun AmMoreGlyph(
         for (i in -1..1) {
             drawCircle(tint, radius = r, center = Offset(cx + i * gap, cy))
         }
-    }
-}
-
-/**
- * 底栏「歌词」页签：选中态是白色圆底 + 镂空的对话气泡与引号。
- * 圆底与气泡镂空用离屏图层 + DstOut/Clear 混合，半透明时也能透出后方的模糊封面。
- */
-@Composable
-internal fun AmLyricsBubbleBadge(
-    modifier: Modifier = Modifier,
-    alpha: Float = 0.6f,
-) {
-    Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val w = size.width
-        val h = size.height
-        val circleColor = Color.White.copy(alpha = alpha)
-        drawCircle(circleColor, radius = min(w, h) / 2f, center = center)
-        // 气泡主体与左下小尾巴：从圆底里镂空
-        val body = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(w * 0.14f, h * 0.18f, w * 0.86f, h * 0.68f),
-                    cornerRadius = CornerRadius(w * 0.15f, w * 0.15f),
-                )
-            )
-        }
-        drawPath(body, Color.Black, blendMode = BlendMode.Clear)
-        val tail = Path().apply {
-            moveTo(w * 0.30f, h * 0.64f)
-            lineTo(w * 0.26f, h * 0.86f)
-            lineTo(w * 0.46f, h * 0.66f)
-            close()
-        }
-        drawPath(tail, Color.Black, blendMode = BlendMode.Clear)
-        // 气泡里两枚小引号
-        val quoteColor = Color.White.copy(alpha = alpha)
-        val qr = CornerRadius(w * 0.045f, w * 0.045f)
-        drawRoundRect(quoteColor, Offset(w * 0.31f, h * 0.35f), Size(w * 0.11f, h * 0.13f), qr)
-        drawRoundRect(quoteColor, Offset(w * 0.56f, h * 0.35f), Size(w * 0.11f, h * 0.13f), qr)
     }
 }
 

@@ -4,16 +4,9 @@ import com.am.music.ui.theme.Radius
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,7 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -174,8 +166,7 @@ fun PlayerScreen(
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
     var headerCoverRect by remember { mutableStateOf<Rect?>(null) }
 
-    var clearScreen by rememberSaveable { mutableStateOf(false) }
-    // 大封面页顶栏「更多」：收藏 / 清屏 / 倍速 / 定时关闭都从这里进
+    // 大封面页顶栏「更多」：收藏 / 倍速 / 定时关闭都从这里进
     var showMenu by remember { mutableStateOf(false) }
     // 分享给好友：菜单里点开后弹出好友列表（选人即发歌卡）
     var showShare by remember { mutableStateOf(false) }
@@ -187,7 +178,6 @@ fun PlayerScreen(
     var showSoundDialog by remember { mutableStateOf(false) }
     // 下载 / 保存到手机：正在听的这首就地处理，不用退回列表再进「更多」
     var showDownloadDialog by remember { mutableStateOf(false) }
-    // 清屏模式下系统返回键先退出清屏，不要直接把人踢出播放页
 
     // 对齐面板只在歌词页上：切回封面 / 退出播放页都等于放弃这次调整，
     // 让偏移退回去，别留一个「看起来已经改过、其实没存」的时间轴在后台。
@@ -222,10 +212,9 @@ fun PlayerScreen(
             Unit
         }
     }
-    // 系统返回键：清屏 → 退出清屏；歌词页 → 回大封面页；大封面页 → 退出播放页
-    BackHandler(enabled = clearScreen) { clearScreen = false }
-    BackHandler(enabled = !clearScreen && lyricsMode) { showLyrics = false }
-    BackHandler(enabled = !clearScreen && !lyricsMode) { leave() }
+    // 系统返回键：歌词页 → 回大封面页；大封面页 → 退出播放页
+    BackHandler(enabled = lyricsMode) { showLyrics = false }
+    BackHandler(enabled = !lyricsMode) { leave() }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -491,7 +480,6 @@ Box(
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onCyclePlayMode = viewModel::cyclePlayMode,
                     onOpenQueue = onOpenQueue,
-                    onEnterClearScreen = { clearScreen = true },
                     onShareToFriend = { showShare = true },
                     onOpenLyricMv = onOpenLyricMv,
                     onOpenLyricCard = onOpenLyricCard,
@@ -568,33 +556,6 @@ Box(
                 target = targetRect,
                 progress = { coverProgress.value },
             )
-        }
-
-        // 清屏不再整页硬切：盖一层淡入的「只剩封面/歌词」，
-        // 退出时再淡出去，和播放页其他进出是同一套手感
-        AnimatedVisibility(
-            visible = clearScreen && song != null,
-            enter = fadeIn(tween(Motion.SWAP)) + scaleIn(tween(Motion.SWAP), initialScale = 0.985f),
-            exit = fadeOut(tween(Motion.SWAP)) + scaleOut(tween(Motion.SWAP), targetScale = 0.985f),
-        ) {
-            val clearSong = song
-            if (clearSong != null) {
-                ClearScreenPlayer(
-                    song = clearSong,
-                    showLyrics = showLyrics,
-                    lyricsState = lyricsState,
-                    positionMs = state.positionMs,
-                    isPlaying = state.isPlaying,
-                    onSeek = viewModel::seekTo,
-                    // 清屏里长按一句：先退出清屏，再进逐句对齐——对齐面板在常规播放页底部
-                    onAlignLine = { index ->
-                        clearScreen = false
-                        showLyrics = true
-                        viewModel.startLyricAlign(index)
-                    },
-                    onExit = { clearScreen = false },
-                )
-            }
         }
     }
 }

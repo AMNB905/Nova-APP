@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,9 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,8 +66,6 @@ internal fun AmLyricsView(
     modifier: Modifier = Modifier,
     /** 校准中要盯住的那一行；null 表示正常跟着播放走。 */
     alignTargetIndex: Int? = null,
-    /** 独立歌词页自带整屏背景，不再叠这层暗角；单独使用（如旧清屏页）时保持默认开启。 */
-    drawScrim: Boolean = true,
     /** 逐帧读取的实时播放位置；提供后歌词高亮直接跟音频时钟走，不再依赖 500ms 状态刷新。 */
     livePosition: (() -> Long)? = null,
 ) {
@@ -103,31 +98,7 @@ internal fun AmLyricsView(
     // 校准期间固定在待打点的那一句上，结束后再交还真实播放位置
     var wasAligning by remember { mutableStateOf(false) }
 
-    // 引擎文字固定为白色：浅色主题下也要把底压暗，保证白字始终读得清
-    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val scrim = if (darkTheme) {
-        listOf(
-            0f to Color.Black.copy(alpha = 0.08f),
-            0.5f to Color.Black.copy(alpha = 0.18f),
-            1f to Color.Black.copy(alpha = 0.36f),
-        )
-    } else {
-        listOf(
-            0f to Color.Black.copy(alpha = 0.66f),
-            0.5f to Color.Black.copy(alpha = 0.78f),
-            1f to Color.Black.copy(alpha = 0.88f),
-        )
-    }
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        if (drawScrim) {
-            // 歌词直接浮在播放页已有的封面虚化底上，只压一层暗角保证白字可读
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(colorStops = scrim.toTypedArray())),
-            )
-        }
         val heightPx = constraints.maxHeight
         AndroidView(
             modifier = Modifier.fillMaxSize(),

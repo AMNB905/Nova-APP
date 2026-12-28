@@ -285,7 +285,6 @@ internal fun AmPlayerLyricsPage(
                                     },
                                     pullThresholdPx = thresholdPx,
                                     alignTargetIndex = if (aligning) align.targetIndex else null,
-                                    drawScrim = false,
                                     livePosition = livePosition,
                                     modifier = Modifier.fillMaxSize(),
                                 )
