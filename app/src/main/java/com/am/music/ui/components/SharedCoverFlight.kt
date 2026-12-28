@@ -62,6 +62,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.roundToInt
 
+// 共享封面飞行节奏：比 NeriPlayer 原值更慢，避免整屏跨页飞行一闪而过。
+// 打开约 0.55s 落位，关闭约 0.5s 落位；阻尼保持接近临界，稳住后只留很轻的收尾。
+private const val OPEN_FLIGHT_DAMPING = 0.90f
+private const val OPEN_FLIGHT_STIFFNESS = 110f
+private const val CLOSE_FLIGHT_DAMPING = 0.94f
+private const val CLOSE_FLIGHT_STIFFNESS = 160f
+
 /**
  * 悬浮播放器小封面 ↔ 播放页大封面的跨页面「一镜到底」。
  *
@@ -190,7 +197,10 @@ class SharedCoverFlightState {
             if (ready) {
                 progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
+                    animationSpec = spring(
+                        dampingRatio = OPEN_FLIGHT_DAMPING,
+                        stiffness = OPEN_FLIGHT_STIFFNESS,
+                    ),
                 )
             }
             if (direction == SharedCoverDirection.Open) {
@@ -236,7 +246,10 @@ class SharedCoverFlightState {
                 closeSourceFrozen = true
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+                    animationSpec = spring(
+                        dampingRatio = CLOSE_FLIGHT_DAMPING,
+                        stiffness = CLOSE_FLIGHT_STIFFNESS,
+                    ),
                 )
             }
             if (direction == SharedCoverDirection.Close) {
