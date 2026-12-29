@@ -293,13 +293,6 @@ internal fun CodaSearchResultList(
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = "换个关键词，或切换上面的音源范围试试",
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
         } else if (songs.isNotEmpty()) {

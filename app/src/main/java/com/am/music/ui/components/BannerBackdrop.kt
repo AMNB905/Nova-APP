@@ -58,18 +58,24 @@ fun BannerBackdrop(
     model: String,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    /** 回报封面原始宽高比（宽 / 高），调用方据此按真实比例定高度，不再一律强制 16:9 裁切。 */
+    onNaturalAspect: ((Float) -> Unit)? = null,
 ) {
     if (isVideoBannerUrl(model)) {
         BannerVideo(
             url = model,
             modifier = modifier,
             active = active,
+            onNaturalAspect = onNaturalAspect,
         )
     } else {
         FadingImage(
             model = model,
             modifier = modifier,
             contentScale = ContentScale.Crop,
+            onIntrinsicSize = { width, height ->
+                if (width > 0 && height > 0) onNaturalAspect?.invoke(width.toFloat() / height)
+            },
         )
     }
 }
@@ -79,6 +85,7 @@ private fun BannerVideo(
     url: String,
     modifier: Modifier,
     active: Boolean,
+    onNaturalAspect: ((Float) -> Unit)?,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,8 +106,13 @@ private fun BannerVideo(
 
     // 第一帧占位：从磁盘/网络取同一段视频的首帧，未就绪前用深色底，绝不露浅色页面底。
     var poster by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    val reportAspect by rememberUpdatedState(onNaturalAspect)
     LaunchedEffect(url) {
-        poster = BannerPosterCache.load(context, url)
+        val bitmap = BannerPosterCache.load(context, url)
+        poster = bitmap
+        if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
+            reportAspect?.invoke(bitmap.width.toFloat() / bitmap.height)
+        }
     }
 
     // 每次重新激活（例如抽屉再次拉开）都是一次全新的播放会话：
@@ -157,6 +169,7 @@ private fun BannerVideo(
                 if (w > 0f && h > 0f) {
                     videoSizeRef[0] = w
                     videoSizeRef[1] = h
+                    reportAspect?.invoke(w / h)
                     textureHolder[0]?.let { applyCenterCrop(it, w, h) }
                     revealIfReady()
                 }

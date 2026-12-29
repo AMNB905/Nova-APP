@@ -181,13 +181,7 @@ fun RecognizeScreen(
         }
 
         if (stage == 0) {
-            Text(
-                text = "放一段音乐，或粘贴视频链接，帮你找到这首歌",
-                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = RecognizePageInset),
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
             RecognizeModePicker(
                 mode = mode,
                 onSelect = { next ->
@@ -373,10 +367,9 @@ private fun RecordPanel(
     modifier: Modifier = Modifier,
 ) {
     val statusText = when (phase) {
-        RecognizePhase.IDLE -> "点一下圆盘开始聆听"
-        RecognizePhase.RECORDING -> "已录 $elapsedSeconds 秒 · 点圆盘停止开始识别"
-        RecognizePhase.UPLOADING -> progress ?: "正在识别录音 · 大约几秒"
-        RecognizePhase.DONE -> ""
+        RecognizePhase.RECORDING -> "已录 $elapsedSeconds 秒"
+        RecognizePhase.UPLOADING -> progress?.takeIf { it.isNotBlank() } ?: "识别中…"
+        else -> ""
     }
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -388,70 +381,30 @@ private fun RecordPanel(
             elapsedSeconds = elapsedSeconds,
             onClick = onClick,
         )
-        Spacer(Modifier.height(18.dp))
-        Box(
-            modifier = Modifier
-                .height(24.dp)
-                .padding(horizontal = RecognizePageInset),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = statusText,
-                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        GlassSurface(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = RecognizePageInset)
-                .padding(bottom = 22.dp),
-        ) {
-            Row(
+        if (statusText.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(22.dp)
+                    .padding(horizontal = RecognizePageInset),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.GraphicEq,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "怎么识别更准",
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "把手机靠近音源，录 5–10 秒后点停止",
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = statusText,
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -626,11 +579,7 @@ private fun RecordButton(
                             label = "recordSeconds",
                         ) { sec ->
                             Text(
-                                text = sec?.let { "${it}s" } ?: when (phase) {
-                                    RecognizePhase.IDLE -> "3–10 秒"
-                                    RecognizePhase.UPLOADING -> "请稍候"
-                                    else -> ""
-                                },
+                                text = sec?.let { "${it}s" }.orEmpty(),
                                 style = TextStyle(
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -670,23 +619,6 @@ private fun LinkPanel(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = RecognizePageInset),
     ) {
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "粘贴视频链接",
-            style = TextStyle(
-                fontSize = 21.sp,
-                lineHeight = 27.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.2).sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "支持抖音、B 站等分享链接；长视频可以只扫一段",
-            style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(14.dp))
 
         Column(
@@ -720,7 +652,7 @@ private fun LinkPanel(
                         Box {
                             if (link.isEmpty()) {
                                 Text(
-                                    text = "粘贴分享文案或链接",
+                                    text = "粘贴视频链接或分享文案",
                                     style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                                 )
@@ -757,14 +689,14 @@ private fun LinkPanel(
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "只听这一段",
+                    text = "片段",
                     style = TextStyle(
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(82.dp),
+                    modifier = Modifier.width(42.dp),
                 )
                 BasicTextField(
                     value = range,
@@ -782,8 +714,8 @@ private fun LinkPanel(
                         Box {
                             if (range.isEmpty()) {
                                 Text(
-                                    text = "选填，例如 0:30-2:00",
-                                    style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                                    text = "0:30-2:00",
+                                    style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                                 )
                             }
@@ -853,57 +785,12 @@ private fun LinkPanel(
         if (detail.isNotBlank() && !busy) {
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "上一次：$detail",
+                text = detail,
                 style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Spacer(Modifier.height(16.dp))
-        GlassSurface(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "整段分享文案也能粘贴",
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "会自动从文案里提取链接；长视频可以限定时间段",
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -949,7 +836,7 @@ private fun HitListBlock(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (running) "扫描中 · 已听出 ${hits.size} 首" else "共 ${hits.size} 首",
+                text = if (running) "已听出 ${hits.size} 首" else "${hits.size} 首",
                 style = TextStyle(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -985,7 +872,7 @@ private fun HitListBlock(
         }
         if (!source.isNullOrBlank()) {
             Text(
-                text = "来自 · $source",
+                text = source,
                 style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -1118,15 +1005,7 @@ private fun ResultBlock(
                     letterSpacing = (-0.2).sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
             )
-            if (!source.isNullOrBlank()) {
-                Text(
-                    text = "来自视频",
-                    style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         Spacer(Modifier.height(26.dp))
         AlbumArt(
@@ -1189,7 +1068,7 @@ private fun ResultBlock(
         if (!source.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "来自 · $source",
+                text = source,
                 style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

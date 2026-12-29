@@ -302,11 +302,11 @@ private fun PlaylistHeader(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = buildList {
-                        // 头部写「歌单标注的总数」，让用户一眼能看到后端实际给了多少
-                        if (playlist.trackCount > 0) add("标注 ${playlist.trackCount} 首")
-                        if (songCount > 0) add("已载入 $songCount 首")
-                    }.joinToString(" · "),
+                    text = when {
+                        playlist.trackCount > 0 -> "${playlist.trackCount} 首"
+                        songCount > 0 -> "${songCount} 首"
+                        else -> "载入中…"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -326,12 +326,6 @@ private fun PlaylistHeader(
                 enabled = songCount > 0,
                 icon = Icons.Default.PlayArrow,
                 height = 42.dp,
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = if (songCount > 0) "${songCount} 首歌曲" else "正在载入歌曲…",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         CodaTrackSeparator(

@@ -1,9 +1,12 @@
 package com.am.music.ui.components
 import com.am.music.ui.theme.Radius
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,8 +29,11 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,17 +98,38 @@ fun AppDrawerContent(
             // 顶部：展示主页封面图（和主页头图同一张）；没设封面或未登录时用主题色渐隐兜底。
             val banner = user?.banner.orEmpty()
             val hasBanner = banner.isNotBlank()
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(148.dp),
+            // 按封面真实宽高比定高度，避免 4:3 / 21:9 等视频被硬裁成固定条幅后放大变形。
+            var bannerAspect by remember(banner) { mutableStateOf(16f / 9f) }
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                if (hasBanner) {
-                    BannerBackdrop(
-                        model = banner,
-                        modifier = Modifier.fillMaxSize(),
-                        active = videoActive,
-                    )
+                val targetHeight = if (hasBanner) {
+                    (maxWidth / bannerAspect.coerceIn(1.2f, 2.4f))
+                        .coerceIn(128.dp, 230.dp)
+                } else {
+                    148.dp
+                }
+                val headerHeight by animateDpAsState(
+                    targetValue = targetHeight,
+                    animationSpec = tween(220),
+                    label = "drawerBannerHeight",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(headerHeight),
+                ) {
+                    if (hasBanner) {
+                        BannerBackdrop(
+                            model = banner,
+                            modifier = Modifier.fillMaxSize(),
+                            active = videoActive,
+                            onNaturalAspect = { aspect ->
+                                if (aspect > 0f && kotlin.math.abs(aspect - bannerAspect) > 0.01f) {
+                                    bannerAspect = aspect
+                                }
+                            },
+                        )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -151,6 +178,7 @@ fun AppDrawerContent(
                             modifier = Modifier.size(20.dp),
                         )
                     }
+                }
                 }
             }
 
