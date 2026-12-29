@@ -43,8 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -683,15 +681,10 @@ private fun ProfileHeader(
     val overlap = 36.dp
     val banner = profile?.banner.orEmpty()
     val hasBanner = banner.isNotBlank()
-    // 按封面真实宽高比定高度（4:3、21:9 等视频不再被强行裁成 16:9 后放大变形）。
-    var bannerAspect by remember(banner) { mutableStateOf(16f / 9f) }
+
+    // 封面区域统一按 16:9 展示：图片和视频使用同一比例，页面不会因素材尺寸波动。
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val targetBannerHeight = maxWidth / bannerAspect.coerceIn(1.2f, 2.4f)
-        val bannerHeight by animateDpAsState(
-            targetValue = targetBannerHeight,
-            animationSpec = tween(220),
-            label = "profileBannerHeight",
-        )
+        val bannerHeight = maxWidth * 9f / 16f
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -704,11 +697,6 @@ private fun ProfileHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(bannerHeight),
-                onNaturalAspect = { aspect ->
-                    if (aspect > 0f && kotlin.math.abs(aspect - bannerAspect) > 0.01f) {
-                        bannerAspect = aspect
-                    }
-                },
             )
             Box(
                 Modifier

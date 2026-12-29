@@ -64,8 +64,6 @@ fun FadingImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alpha: Float = 1f,
-    /** 图片解码成功后回报原始像素尺寸，供封面背景按真实比例排版，不强行裁成 16:9。 */
-    onIntrinsicSize: ((Int, Int) -> Unit)? = null,
 ) {
     if (model == null) return
     var loaded by remember(model) { mutableStateOf(false) }
@@ -78,13 +76,7 @@ fun FadingImage(
         model = model,
         contentDescription = null,
         contentScale = contentScale,
-        onSuccess = { state ->
-            loaded = true
-            val drawable = state.result.drawable
-            val w = drawable.intrinsicWidth
-            val h = drawable.intrinsicHeight
-            if (w > 0 && h > 0) onIntrinsicSize?.invoke(w, h)
-        },
+        onSuccess = { loaded = true },
         modifier = modifier.graphicsLayer {
             this.alpha = appear * alpha
             val s = 0.97f + 0.03f * appear

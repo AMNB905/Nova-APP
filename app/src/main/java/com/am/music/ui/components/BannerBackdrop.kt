@@ -3,9 +3,8 @@ package com.am.music.ui.components
 import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -48,7 +46,7 @@ fun isVideoBannerUrl(url: String): Boolean {
  * 视频按 center-crop 铺满，和图片封面一样裁切，不会被拉伸变形。
  *
  * 视频加载顺序：先铺同一段视频的第一帧封面（[BannerPosterCache]，同样 center-crop），
- * 等 TextureView 真正渲染出第一帧且裁切矩阵已经生效后再淡入接管；因此不会出现
+ * 等 TextureView 真正渲染出第一帧且裁切矩阵已经生效后才显示；因此不会出现
  * 浅色底闪白，也不会先看到一帧被拉伸/压扁的画面。
  *
  * [active] 由调用方控制播放时机（例如侧边栏收起时释放播放器，不后台空转）。
@@ -58,24 +56,18 @@ fun BannerBackdrop(
     model: String,
     modifier: Modifier = Modifier,
     active: Boolean = true,
-    /** 回报封面原始宽高比（宽 / 高），调用方据此按真实比例定高度，不再一律强制 16:9 裁切。 */
-    onNaturalAspect: ((Float) -> Unit)? = null,
 ) {
     if (isVideoBannerUrl(model)) {
         BannerVideo(
             url = model,
             modifier = modifier,
             active = active,
-            onNaturalAspect = onNaturalAspect,
         )
     } else {
         FadingImage(
             model = model,
             modifier = modifier,
             contentScale = ContentScale.Crop,
-            onIntrinsicSize = { width, height ->
-                if (width > 0 && height > 0) onNaturalAspect?.invoke(width.toFloat() / height)
-            },
         )
     }
 }
@@ -85,7 +77,6 @@ private fun BannerVideo(
     url: String,
     modifier: Modifier,
     active: Boolean,
-    onNaturalAspect: ((Float) -> Unit)?,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -106,28 +97,16 @@ private fun BannerVideo(
 
     // 第一帧占位：从磁盘/网络取同一段视频的首帧，未就绪前用深色底，绝不露浅色页面底。
     var poster by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-    val reportAspect by rememberUpdatedState(onNaturalAspect)
     LaunchedEffect(url) {
-        val bitmap = BannerPosterCache.load(context, url)
-        poster = bitmap
-        if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
-            reportAspect?.invoke(bitmap.width.toFloat() / bitmap.height)
-        }
+        poster = BannerPosterCache.load(context, url)
     }
 
     // 每次重新激活（例如抽屉再次拉开）都是一次全新的播放会话：
-    // 先回到海报状态，等新会话渲染出第一帧并套好裁切矩阵后再淡入。
+    // TextureView 初始保持透明，等新会话渲染出第一帧并套好裁切矩阵后再直接显示。
     val textureHolder = remember(url, active) { arrayOfNulls<TextureView>(1) }
     val boundTexture = remember(url, active) { arrayOfNulls<TextureView>(1) }
     val videoSizeRef = remember(url, active) { floatArrayOf(0f, 0f) }
     val firstFrameRef = remember(url, active) { booleanArrayOf(false) }
-    val readyState = remember(url, active) { mutableStateOf(false) }
-    val videoReady by readyState
-    val videoAlpha by animateFloatAsState(
-        targetValue = if (videoReady) 1f else 0f,
-        animationSpec = tween(180),
-        label = "bannerVideoAlpha",
-    )
     var player by remember(url) { mutableStateOf<ExoPlayer?>(null) }
     val bannerCache = remember(context) {
         (context.applicationContext as? com.am.music.AMMusicApp)?.container?.bannerMediaCache
@@ -138,9 +117,18 @@ private fun BannerVideo(
         val vw = videoSizeRef[0]
         val vh = videoSizeRef[1]
         if (firstFrameRef[0] && tv != null && tv.isAvailable && vw > 0f && vh > 0f) {
-            // 先确保矩阵已经生效，再允许 TextureView 显形。
+            // 先在隐藏状态下套好裁切矩阵，下一帧绘制时再显示，避免首帧按默认拉伸矩阵露出来。
             applyCenterCrop(tv, vw, vh)
-            readyState.value = true
+            tv.postOnAnimation {
+                if (textureHolder[0] === tv) {
+                    val w = videoSizeRef[0]
+                    val h = videoSizeRef[1]
+                    if (w > 0f && h > 0f) {
+                        applyCenterCrop(tv, w, h)
+                        if (tv.alpha != 1f) tv.alpha = 1f
+                    }
+                }
+            }
         }
     }
 
@@ -151,7 +139,6 @@ private fun BannerVideo(
         videoSizeRef[0] = 0f
         videoSizeRef[1] = 0f
         firstFrameRef[0] = false
-        readyState.value = false
         val exo = ExoPlayer.Builder(context).build().apply {
             val source = bannerCache?.let { runCatching { it.mediaSource(url) }.getOrNull() }
             if (source != null) {
@@ -169,7 +156,6 @@ private fun BannerVideo(
                 if (w > 0f && h > 0f) {
                     videoSizeRef[0] = w
                     videoSizeRef[1] = h
-                    reportAspect?.invoke(w / h)
                     textureHolder[0]?.let { applyCenterCrop(it, w, h) }
                     revealIfReady()
                 }
@@ -219,15 +205,15 @@ private fun BannerVideo(
         }
         if (active) {
             AndroidView(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = videoAlpha },
+                modifier = Modifier.matchParentSize(),
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
+                        // 首帧在隐藏状态下渲染并套好裁切矩阵，之后才直接显形，不做透明度/比例过渡。
+                        alpha = 0f
                         addOnLayoutChangeListener { tv, _, _, _, _, _, _, _, _ ->
                             applyCenterCrop(tv as TextureView, videoSizeRef[0], videoSizeRef[1])
                         }
@@ -237,15 +223,17 @@ private fun BannerVideo(
                     textureHolder[0] = tv
                     val exo = player
                     if (exo != null) {
-                        if (boundTexture[0] !== tv) {
-                            boundTexture[0] = tv
-                            runCatching { exo.setVideoTextureView(tv) }
-                        }
                         val (w, h) = displayVideoSize(exo.videoSize)
                         if (w > 0f && h > 0f) {
                             videoSizeRef[0] = w
                             videoSizeRef[1] = h
+                            // 绑定播放器前先设好矩阵，保证第一帧解码出来就是裁切后的画面。
                             applyCenterCrop(tv, w, h)
+                        }
+                        if (boundTexture[0] !== tv) {
+                            boundTexture[0] = tv
+                            tv.alpha = 0f
+                            runCatching { exo.setVideoTextureView(tv) }
                         }
                         revealIfReady()
                     }
@@ -286,4 +274,5 @@ private fun applyCenterCrop(texture: TextureView, videoWidth: Float = 0f, videoH
         viewH / 2f,
     )
     runCatching { texture.setTransform(matrix) }
+    runCatching { texture.invalidate() }
 }
