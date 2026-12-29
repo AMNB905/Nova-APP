@@ -233,7 +233,9 @@ fun AMMusicRoot(container: AppContainer) {
     val nestedPlayerRoutes = remember {
         setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
     }
-    val playerShowing = playerMounted && currentRoute !in nestedPlayerRoutes
+    val playerShowing = playerMounted &&
+        (playerVisible || sharedCoverFlight.draggingOpen || sharedCoverFlight.isClosingMorph) &&
+        currentRoute !in nestedPlayerRoutes
 
     val openPlayerFromOther: () -> Unit = {
         if (!playerShowing) {
@@ -742,7 +744,9 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 }
             }
-            if (playerFromMini) {
+            if (playerFromMini &&
+                (sharedCoverFlight.flying || sharedCoverFlight.draggingOpen)
+            ) {
                 NeriNowPlayingMorph(
                     flight = sharedCoverFlight,
                     modifier = Modifier.fillMaxSize(),
@@ -899,6 +903,7 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
+
 
 
 

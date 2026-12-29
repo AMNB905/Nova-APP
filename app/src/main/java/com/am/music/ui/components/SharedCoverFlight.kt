@@ -219,6 +219,10 @@ class SharedCoverFlightState {
                         stiffness = OPEN_FLIGHT_STIFFNESS,
                     ),
                 )
+            } else if (direction == SharedCoverDirection.Open) {
+                // 封面或目标位置没在超时内就绪时也必须落到完整播放页，
+                // 否则页面会停在透明态并一直盖住底部浮层，导致整屏点击失效。
+                progress.snapTo(1f)
             }
             if (direction == SharedCoverDirection.Open) {
                 flying = false
@@ -701,4 +705,5 @@ private fun SharedCoverFlightArt(
 }
 
 private fun Rect.isUsable(): Boolean = isFinite && !isEmpty
+
 

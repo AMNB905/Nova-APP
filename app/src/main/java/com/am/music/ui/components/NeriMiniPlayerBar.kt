@@ -88,13 +88,13 @@ internal fun shouldShowMiniPlayerSkipControls(
     availableSurfaceWidth: Dp,
     uiMode: Int
 ): Boolean {
+    val isCar = (uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
+    val compact = smallestScreenWidthDp < PHONE_SMALLEST_SCREEN_WIDTH_DP && !isCar
+    val controlSize = if (compact) 36.dp else NeriMiniPlayerDefaults.ControlButtonSize
     val requiredWidth = NeriMiniPlayerDefaults.ContentHorizontalPadding * 2 +
         NeriMiniPlayerDefaults.CoverSize + NeriMiniPlayerDefaults.ContentSpacing * 2 +
-        NeriMiniPlayerDefaults.MinMetadataWidthWithSkipControls +
-        NeriMiniPlayerDefaults.ControlButtonSize * 3
-    val isCar = (uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
-    return (smallestScreenWidthDp >= PHONE_SMALLEST_SCREEN_WIDTH_DP || isCar) &&
-        availableSurfaceWidth >= requiredWidth
+        controlSize * 3 + 4.dp
+    return availableSurfaceWidth >= requiredWidth
 }
 
 private const val DragOpenProgressThreshold = 0.3f
@@ -285,6 +285,11 @@ fun NeriMiniPlayerBar(
             val showSkipControls = shouldShowMiniPlayerSkipControls(
                 config.smallestScreenWidthDp, maxWidth, config.uiMode
             )
+            val compactControls = config.smallestScreenWidthDp < PHONE_SMALLEST_SCREEN_WIDTH_DP &&
+                (config.uiMode and Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_CAR
+            val controlButtonSize = if (compactControls) 36.dp else NeriMiniPlayerDefaults.ControlButtonSize
+            val roomButtonSize = if (compactControls) 32.dp else 36.dp
+            val controlsSpacing = if (compactControls) 2.dp else 0.dp
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(NeriMiniPlayerDefaults.ContentSpacing),
@@ -361,12 +366,15 @@ fun NeriMiniPlayerBar(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(controlsSpacing)
+                ) {
                     if (onAddToRoom != null) {
                         NeriMiniIconButton(
                             onClick = onAddToRoom,
                             enabled = true,
-                            size = 36.dp
+                            size = roomButtonSize
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Group,
@@ -380,7 +388,7 @@ fun NeriMiniPlayerBar(
                         NeriMiniIconButton(
                             onClick = { latestPrevious() },
                             enabled = enabled,
-                            size = NeriMiniPlayerDefaults.ControlButtonSize
+                            size = controlButtonSize
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
@@ -392,20 +400,20 @@ fun NeriMiniPlayerBar(
                     NeriMiniIconButton(
                         onClick = { latestToggle() },
                         enabled = enabled,
-                        size = if (showSkipControls) NeriMiniPlayerDefaults.ControlButtonSize else 40.dp
+                        size = if (showSkipControls) controlButtonSize else 40.dp
                     ) {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (state.isPlaying) "暂停" else "播放",
                             tint = if (enabled) miniContentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(if (compactControls) 22.dp else 26.dp)
                         )
                     }
                     if (showSkipControls) {
                         NeriMiniIconButton(
                             onClick = { latestNext() },
                             enabled = enabled,
-                            size = NeriMiniPlayerDefaults.ControlButtonSize
+                            size = controlButtonSize
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
