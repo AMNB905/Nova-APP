@@ -122,6 +122,9 @@ fun PlayerScreen(
     // 大封面与歌词页头部小封面的根布局位置，用于取「一镜到底」的两端
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
     var headerCoverRect by remember { mutableStateOf<Rect?>(null) }
+    // 共享控件（歌名、收藏/更多/队列、进度条、传输键）两端的布局位置
+    var coverChrome by remember { mutableStateOf(PlayerChromeBounds()) }
+    var headerChrome by remember { mutableStateOf(PlayerChromeBounds()) }
 
     // 大封面页顶栏「更多」：收藏 / 倍速 / 定时关闭都从这里进
     var showMenu by remember { mutableStateOf(false) }
@@ -388,6 +391,20 @@ Box(
             hideEndpoints() || sharedCoverFlight?.hidesPlayerCover == true
         }
         val coverCornerPx = with(density) { 10.dp.toPx() }
+        val chromeFlight = rememberPlayerChromeFlight(
+            transition = lyricsTransition,
+            coverBounds = coverChrome,
+            headerBounds = headerChrome,
+        )
+        val hideChrome = { element: PlayerChromeElement ->
+            chromeFlight.hidesElement(element)
+        }
+        val onCoverChromeBounds = { element: PlayerChromeElement, rect: Rect ->
+            coverChrome = coverChrome.updated(element, rect)
+        }
+        val onHeaderChromeBounds = { element: PlayerChromeElement, rect: Rect ->
+            headerChrome = headerChrome.updated(element, rect)
+        }
 
         // ---- 大封面页图层：AM++ 竖屏封面版式，保留倒影与一镜到底 ----
         if (coverLayerVisible) {
@@ -463,6 +480,8 @@ Box(
                     onCoverCoordinates = { coords ->
                         sharedCoverFlight?.reportPlayer(coords, coverCornerPx)
                     },
+                    hideChrome = hideChrome,
+                    onChromeBounds = onCoverChromeBounds,
                     modifier = layerModifier,
                 )
             }
@@ -518,6 +537,8 @@ Box(
                 revealProgress = { pageProgress.value },
                 hideHeaderCover = hideEndpoints,
                 onHeaderCoverBounds = { rect -> headerCoverRect = rect },
+                hideChrome = hideChrome,
+                onChromeBounds = onHeaderChromeBounds,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -540,6 +561,20 @@ Box(
                     modifier = contentModifier,
                 )
             }
+        }
+
+        // ---- 页面组件与控件的一镜到底：歌名、收藏/更多/队列、进度条、传输键独立飞行 ----
+        if (transitioning && activeSong != null) {
+            PlayerChromeFlightLayer(
+                flight = chromeFlight,
+                title = activeSong.title,
+                artist = activeSong.artist,
+                isPlaying = state.isPlaying,
+                isFavorite = isFavorite,
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

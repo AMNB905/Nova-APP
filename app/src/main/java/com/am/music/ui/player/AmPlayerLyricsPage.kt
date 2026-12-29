@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -134,6 +136,9 @@ internal fun AmPlayerLyricsPage(
     hideHeaderCover: () -> Boolean = { false },
     /** 顶部小封面的全局位置，用于「一镜到底」的落点。 */
     onHeaderCoverBounds: (Rect) -> Unit = {},
+    /** 封面页 ↔ 歌词页共享控件：飞行期间隐藏原位并上报歌词页这一端的位置。 */
+    hideChrome: (PlayerChromeElement) -> Boolean = { false },
+    onChromeBounds: (PlayerChromeElement, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -197,6 +202,8 @@ internal fun AmPlayerLyricsPage(
                         onOpenLyricCard = onOpenLyricCard,
                         hideCover = hideHeaderCover,
                         onCoverBounds = onHeaderCoverBounds,
+                        hideChrome = hideChrome,
+                        onChromeBounds = onChromeBounds,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 28.5.dp, end = 20.dp, top = 8.dp)
@@ -304,7 +311,13 @@ internal fun AmPlayerLyricsPage(
                             onSeek = onSeek,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(progressHeight),
+                                .height(progressHeight)
+                                .onGloballyPositioned { coords ->
+                                    onChromeBounds(PlayerChromeElement.Progress, coords.boundsInRoot())
+                                }
+                                .graphicsLayer {
+                                    alpha = if (hideChrome(PlayerChromeElement.Progress)) 0f else 1f
+                                },
                         )
                         AmTransportRow(
                             isPlaying = isPlaying,
@@ -313,7 +326,13 @@ internal fun AmPlayerLyricsPage(
                             onNext = onNext,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(transportHeight),
+                                .height(transportHeight)
+                                .onGloballyPositioned { coords ->
+                                    onChromeBounds(PlayerChromeElement.Transport, coords.boundsInRoot())
+                                }
+                                .graphicsLayer {
+                                    alpha = if (hideChrome(PlayerChromeElement.Transport)) 0f else 1f
+                                },
                         )
                     }
                 }

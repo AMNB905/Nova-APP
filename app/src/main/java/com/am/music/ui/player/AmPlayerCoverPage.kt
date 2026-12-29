@@ -46,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +114,9 @@ internal fun AmPlayerCoverPage(
     onOpenSleepTimer: () -> Unit,
     onCoverBounds: (Rect) -> Unit,
     onCoverCoordinates: (LayoutCoordinates) -> Unit = {},
+    /** 封面页 ↔ 歌词页共享控件：飞行期间隐藏原位、上报两端包围盒。 */
+    hideChrome: (PlayerChromeElement) -> Boolean = { false },
+    onChromeBounds: (PlayerChromeElement, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -209,6 +215,8 @@ internal fun AmPlayerCoverPage(
                     onOpenSoundEffect = onOpenSoundEffect,
                     onOpenDownload = onDownload,
                     soundEffectOn = soundEffectOn,
+                    hideChrome = hideChrome,
+                    onChromeBounds = onChromeBounds,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(titleHeight),
@@ -220,7 +228,13 @@ internal fun AmPlayerCoverPage(
                     onSeek = onSeek,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(progressHeight),
+                        .height(progressHeight)
+                        .onGloballyPositioned { coords ->
+                            onChromeBounds(PlayerChromeElement.Progress, coords.boundsInRoot())
+                        }
+                        .graphicsLayer {
+                            alpha = if (hideChrome(PlayerChromeElement.Progress)) 0f else 1f
+                        },
                 )
                 AmTransportRow(
                     isPlaying = isPlaying,
@@ -229,7 +243,13 @@ internal fun AmPlayerCoverPage(
                     onNext = onNext,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(transportHeight),
+                        .height(transportHeight)
+                        .onGloballyPositioned { coords ->
+                            onChromeBounds(PlayerChromeElement.Transport, coords.boundsInRoot())
+                        }
+                        .graphicsLayer {
+                            alpha = if (hideChrome(PlayerChromeElement.Transport)) 0f else 1f
+                        },
                 )
                 AmVolumeRow(
                     modifier = Modifier
@@ -241,6 +261,8 @@ internal fun AmPlayerCoverPage(
                     onCyclePlayMode = onCyclePlayMode,
                     onOpenLyrics = onOpenLyrics,
                     onOpenQueue = onOpenQueue,
+                    hideChrome = hideChrome,
+                    onChromeBounds = onChromeBounds,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(toolbarHeight),
@@ -302,6 +324,8 @@ private fun AmCoverTitleRow(
     onOpenSoundEffect: () -> Unit,
     onOpenDownload: () -> Unit,
     soundEffectOn: Boolean,
+    hideChrome: (PlayerChromeElement) -> Boolean,
+    onChromeBounds: (PlayerChromeElement, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +335,14 @@ private fun AmCoverTitleRow(
                 fadeIn(tween(Motion.SWAP, delayMillis = 30)) togetherWith
                     fadeOut(tween(Motion.LIST_EXIT))
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.Title, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.Title)) 0f else 1f
+                },
             label = "amCoverMeta",
         ) { current ->
             Column(Modifier.fillMaxWidth()) {
@@ -347,7 +378,18 @@ private fun AmCoverTitleRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        AmRoundButton(onClick = onToggleFavorite, size = 34.dp, haptic = true) {
+        AmRoundButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.Favorite, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.Favorite)) 0f else 1f
+                },
+            size = 34.dp,
+            haptic = true,
+        ) {
             AmStarGlyph(
                 filled = isFavorite,
                 modifier = Modifier.size(19.dp),
@@ -355,7 +397,15 @@ private fun AmCoverTitleRow(
             )
         }
         Spacer(Modifier.width(6.dp))
-        Box {
+        Box(
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.More, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.More)) 0f else 1f
+                },
+        ) {
             AmRoundButton(
                 onClick = { onMenuExpandedChange(true) },
                 size = 34.dp,
@@ -464,6 +514,8 @@ private fun AmCoverToolbar(
     onCyclePlayMode: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    hideChrome: (PlayerChromeElement) -> Boolean,
+    onChromeBounds: (PlayerChromeElement, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -506,10 +558,21 @@ private fun AmCoverToolbar(
                 .fillMaxHeight(),
             scale = 0.86f,
         ) {
-            AmQueueGlyph(
-                modifier = Modifier.size(22.dp),
-                tint = Color.White.copy(alpha = 0.68f),
-            )
+            // 只上报图标本身的 22dp 包围盒：飞向歌词页头部时会从无底圆图标长成 36dp 圆钮。
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        onChromeBounds(PlayerChromeElement.Queue, coords.boundsInRoot())
+                    }
+                    .graphicsLayer {
+                        alpha = if (hideChrome(PlayerChromeElement.Queue)) 0f else 1f
+                    },
+            ) {
+                AmQueueGlyph(
+                    modifier = Modifier.size(22.dp),
+                    tint = Color.White.copy(alpha = 0.68f),
+                )
+            }
         }
     }
 }

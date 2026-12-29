@@ -112,6 +112,9 @@ internal fun AmPlayerHeader(
     /** 一镜到底期间隐藏头部小封面；图片仍保持组合与加载，落位时切回无空帧。 */
     hideCover: () -> Boolean = { false },
     onCoverBounds: (Rect) -> Unit = {},
+    /** 封面页 ↔ 歌词页共享的头部文字与按钮：飞行期间隐藏原位并上报包围盒。 */
+    hideChrome: (PlayerChromeElement) -> Boolean = { false },
+    onChromeBounds: (PlayerChromeElement, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -157,7 +160,16 @@ internal fun AmPlayerHeader(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        onChromeBounds(PlayerChromeElement.Title, coords.boundsInRoot())
+                    }
+                    .graphicsLayer {
+                        alpha = if (hideChrome(PlayerChromeElement.Title)) 0f else 1f
+                    },
+            ) {
                 AnimatedContent(
                     targetState = title,
                     transitionSpec = { fadeIn(tween(Motion.FAST)) togetherWith fadeOut(tween(Motion.MICRO)) },
@@ -189,11 +201,30 @@ internal fun AmPlayerHeader(
             }
         }
         Spacer(Modifier.width(6.dp))
-        AmRoundButton(onClick = onOpenQueue) {
+        AmRoundButton(
+            onClick = onOpenQueue,
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.Queue, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.Queue)) 0f else 1f
+                },
+        ) {
             AmQueueGlyph(modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(4.dp))
-        AmRoundButton(onClick = onToggleFavorite, haptic = true) {
+        AmRoundButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.Favorite, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.Favorite)) 0f else 1f
+                },
+            haptic = true,
+        ) {
             AmStarGlyph(
                 filled = isFavorite,
                 modifier = Modifier.size(20.dp),
@@ -201,7 +232,15 @@ internal fun AmPlayerHeader(
             )
         }
         Spacer(Modifier.width(4.dp))
-        Box {
+        Box(
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    onChromeBounds(PlayerChromeElement.More, coords.boundsInRoot())
+                }
+                .graphicsLayer {
+                    alpha = if (hideChrome(PlayerChromeElement.More)) 0f else 1f
+                },
+        ) {
             AmRoundButton(onClick = { menuExpanded = true }) {
                 AmMoreGlyph(modifier = Modifier.size(20.dp))
             }
