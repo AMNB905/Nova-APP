@@ -63,6 +63,9 @@ fun SearchField(
     /** 输入框外轮廓，默认沿用全局直角/微圆角；推荐页等独立设计可传大圆角。 */
     shape: Shape = RoundedCornerShape(Layout.ArtRadius),
     horizontalPadding: Dp = Layout.Gutter,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    verticalPadding: Dp = 11.dp,
+    innerHorizontalPadding: Dp = 14.dp,
 ) {
     val focusManager = LocalFocusManager.current
     val submit: () -> Unit = {
@@ -86,8 +89,8 @@ fun SearchField(
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .background(containerColor)
+            .padding(horizontal = innerHorizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,8 +49,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.am.music.ui.components.CodaAccentButton
+import com.am.music.ui.components.CodaTrackListInset
+import com.am.music.ui.components.CodaTrackListSkeleton
+import com.am.music.ui.components.CodaTrackRow
+import com.am.music.ui.components.CodaTrackSeparator
 import com.am.music.ui.theme.Motion
 import com.am.music.data.model.Song
 import com.am.music.data.online.OnlinePlaylist
@@ -74,6 +84,7 @@ internal fun BoxScope.PlaylistDrawer(
     onPlayAll: () -> Unit,
     onPlayAt: (Int) -> Unit,
     onDismiss: () -> Unit,
+    isPlaying: Boolean = false,
 ) {
     // 退出动画期间 playlist 已被清空，这里留一份「最后的内容」垫着，避免闪白
     var lastPlaylist by remember { mutableStateOf<OnlinePlaylist?>(null) }
@@ -138,7 +149,7 @@ internal fun BoxScope.PlaylistDrawer(
     ) {
         val current = shown ?: return@AnimatedVisibility
         Surface(
-            shape = RoundedCornerShape(topStart = Radius.Control, topEnd = Radius.Control),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
             modifier = Modifier
@@ -168,8 +179,11 @@ internal fun BoxScope.PlaylistDrawer(
                     Box(
                         modifier = Modifier
                             .width(36.dp)
-                            .height(2.dp)
-                            .background(MaterialTheme.colorScheme.outline),
+                            .height(3.dp)
+                            .background(
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                                RoundedCornerShape(50),
+                            ),
                     )
                 }
 
@@ -191,29 +205,36 @@ internal fun BoxScope.PlaylistDrawer(
                             Column {
                                 RotatingLoadingHint(
                                     messages = listOf("正在打开歌单…", "正在取全部歌曲…"),
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
                                 )
-                                SongListSkeleton(rows = 7)
+                                CodaTrackListSkeleton(rows = 7)
                             }
                         }
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                top = 4.dp,
+                                top = 2.dp,
                                 bottom = 20.dp + navigationBarBottomPadding(),
                             ),
                         ) {
                             itemsIndexed(shownSongs, key = { i, song -> "${song.key}@$i" }) { index, song ->
-                                SongItem(
-                                    song = song,
-                                    isCurrent = song.key == currentKey,
-                                    onClick = { onPlayAt(index) },
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(Motion.SWAP),
-                                        placementSpec = Motion.place(),
-                                    ),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = CodaTrackListInset)
+                                        .animateItem(
+                                            fadeInSpec = tween(Motion.SWAP),
+                                            placementSpec = Motion.place(),
+                                        ),
+                                ) {
+                                    CodaTrackRow(
+                                        song = song,
+                                        isCurrent = song.key == currentKey,
+                                        isPlaying = isPlaying && song.key == currentKey,
+                                        onClick = { onPlayAt(index) },
+                                        separator = index < shownSongs.lastIndex,
+                                    )
+                                }
                             }
                         }
                     }
@@ -223,58 +244,100 @@ internal fun BoxScope.PlaylistDrawer(
     }
 }
 
+/** Coda 歌单详情头部：104dp / 22dp 圆角封面带柔影，右侧音源徽标 + 署名 + 22sp 粗体标题 + 说明，下方强调色胶囊「播放全部」。 */
 @Composable
 private fun PlaylistHeader(
     playlist: OnlinePlaylist,
     songCount: Int,
     onPlayAll: () -> Unit,
 ) {
+    val coverShape = RoundedCornerShape(22.dp)
     Column {
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AlbumArt(
                 uri = playlist.coverUrl?.let { Uri.parse(it) },
-                size = 84.dp,
-                shape = RoundedCornerShape(Radius.Control),
+                size = 104.dp,
+                shape = coverShape,
+                modifier = Modifier.shadow(
+                    elevation = 18.dp,
+                    shape = coverShape,
+                    ambientColor = Color.Black.copy(alpha = 0.20f),
+                    spotColor = Color.Black.copy(alpha = 0.22f),
+                ),
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CodaPlatformMark(platform = playlist.platform, size = 15.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = buildList {
+                            if (playlist.creator.isNotBlank()) add(playlist.creator)
+                            add("歌单")
+                        }.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = playlist.name,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 27.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = buildList {
-                        if (playlist.creator.isNotBlank()) add(playlist.creator)
                         // 头部写「歌单标注的总数」，让用户一眼能看到后端实际给了多少
                         if (playlist.trackCount > 0) add("标注 ${playlist.trackCount} 首")
                         if (songCount > 0) add("已载入 $songCount 首")
                     }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onPlayAll, enabled = songCount > 0) {
-                Text("播放全部", style = MaterialTheme.typography.labelLarge)
-            }
+            CodaAccentButton(
+                text = "播放全部",
+                onClick = onPlayAll,
+                enabled = songCount > 0,
+                icon = Icons.Default.PlayArrow,
+                height = 42.dp,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (songCount > 0) "${songCount} 首歌曲" else "正在载入歌曲…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
+        CodaTrackSeparator(
+            leadingInset = 20.dp,
+            trailingInset = 20.dp,
+            modifier = Modifier.padding(bottom = 2.dp),
         )
     }
 }

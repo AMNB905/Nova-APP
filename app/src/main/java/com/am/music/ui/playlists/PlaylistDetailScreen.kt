@@ -66,10 +66,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.am.music.ui.components.CodaTrackListSkeleton
+import com.am.music.ui.components.CodaTrackSeparator
+import com.am.music.util.formatDuration
 import kotlin.math.roundToInt
 import com.am.music.ui.theme.Motion
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -286,7 +291,7 @@ fun PlaylistDetailScreen(
         when (stage) {
             0 -> Column(Modifier.fillMaxSize()) {
                 InlineLoading("正在读取歌单…")
-                SongListSkeleton(rows = 6)
+                CodaTrackListSkeleton(rows = 6)
             }
             1 -> EmptyState(
                 title = "歌单还是空的",
@@ -434,6 +439,7 @@ fun PlaylistDetailScreen(
                                 isCurrent = currentSongKey == draggingSong.key,
                                 isDragging = true,
                                 showHandle = !searching,
+                                drawSeparator = false,
                                 onMore = {},
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -458,8 +464,9 @@ fun PlaylistDetailScreen(
 }
 
 /**
- * 歌单里的一行。列表里和拖动层的卡片共用同一份，拎起来时才不会「长得不一样」。
- * 被拎时的浮起外观（底色 + 1.02 倍）只在这里定义一次。
+ * 歌单里的一行：直接对齐 Coda Features/Shared/TrackList.swift 的 TrackRow 度量——
+ * 64dp 行高、48dp 封面 / 6dp 圆角、15sp medium 歌名、12sp 次要歌手、右侧 12sp 等宽时长；
+ * 分隔线从封面右侧文字起点（80dp）开始。列表和拖动浮层共用这一份，拎起来时长一样。
  */
 @Composable
 private fun PlaylistSongRow(
@@ -469,8 +476,9 @@ private fun PlaylistSongRow(
     showHandle: Boolean,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    drawSeparator: Boolean = true,
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .zIndex(if (isDragging) 3f else 0f)
@@ -480,56 +488,94 @@ private fun PlaylistSongRow(
                     scaleY = 1.02f
                 }
             }
-            .clip(RoundedCornerShape(Radius.Panel))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 if (isDragging) {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f)
                 } else {
                     Color.Transparent
                 },
-            )
-            .padding(start = 24.dp, end = 24.dp, top = 9.dp, bottom = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AlbumArt(uri = song.artworkUri, size = 48.dp, songKey = song.key)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = song.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isCurrent) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = song.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        MotionIconButton(onClick = onMore) {
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = "更多操作",
-                tint = MaterialTheme.colorScheme.secondary,
-            )
-        }
-        if (showHandle) Icon(
-            imageVector = Icons.Default.DragHandle,
-            contentDescription = "拖动排序",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                alpha = if (isDragging) 0.9f else 0.35f,
             ),
+    ) {
+        Row(
             modifier = Modifier
-                .padding(start = 4.dp)
-                .size(24.dp),
-        )
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArt(
+                uri = song.artworkUri,
+                size = 48.dp,
+                songKey = song.key,
+                shape = RoundedCornerShape(6.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = song.artist,
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val duration = formatDuration(song.durationMs)
+            if (duration != "0:00") {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = duration,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+            }
+            MotionIconButton(onClick = onMore, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "更多操作",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            if (showHandle) {
+                Icon(
+                    imageVector = Icons.Default.DragHandle,
+                    contentDescription = "拖动排序",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (isDragging) 0.9f else 0.35f,
+                    ),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(20.dp),
+                )
+            } else {
+                Spacer(Modifier.width(8.dp))
+            }
+        }
+        if (drawSeparator && !isDragging) {
+            CodaTrackSeparator(leadingInset = 80.dp, trailingInset = 20.dp)
+        }
     }
 }
 

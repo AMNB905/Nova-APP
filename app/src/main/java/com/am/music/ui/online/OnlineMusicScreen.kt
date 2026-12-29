@@ -2,9 +2,7 @@ package com.am.music.ui.online
 import com.am.music.ui.theme.Radius
 
 import com.am.music.ui.artist.ArtistNavigator
-import com.am.music.ui.artist.ArtistSearchShortcut
 import com.am.music.ui.artist.hasSingerApi
-import com.am.music.ui.components.SearchField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -13,11 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,10 +34,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,10 +57,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.am.music.ui.theme.Motion
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.am.music.AppContainer
@@ -70,17 +71,20 @@ import com.am.music.data.model.Song
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.CoverWallSkeleton
 import com.am.music.ui.components.MotionIconButton
+import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SkeletonBlock
 import com.am.music.ui.components.SongActionsDialog
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.statusBarTopPadding
+import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
+import com.am.music.ui.theme.pressScale
 import kotlinx.coroutines.delay
 
 /**
- * 推荐页（原在线页）：Coda 风格发现页 + 多源并排搜索结果。
+ * 推荐页（原在线页）：Coda 风格发现页 + Coda 搜索单曲列表。
  *
  * 发现态布局对齐 Coda iPhone 推荐页：
  * - 大标题「推荐」+ 搜索 / 识曲 / 侧栏入口；
@@ -88,8 +92,9 @@ import kotlinx.coroutines.delay
  * - 每日推荐三行横向歌曲栏、推荐歌单两行横向封面墙；
  * - 搜索框折叠在标题右侧，展开后显示最近搜索 / 热门搜索。
  *
- * 搜索态仍然是整页换成多源横向并排（QQ / 网易 / 汽水 / 波点 / 酷狗），
- * 各列固定宽度、横向滑动、各自加载；歌单抽屉与分块部件在同包其他文件里。
+ * 搜索态整页换成 Coda SearchView 版式：大标题「搜索」、12dp 圆角搜索框、
+ * 「综合 + 各音源」范围胶囊、「单曲」区块标题与 Coda TrackRow 单列列表；
+ * 各音源仍独立回源，谁先回来谁先出现，失败音源单独重试。
  */
 @Composable
 fun OnlineMusicScreen(
@@ -101,6 +106,7 @@ fun OnlineMusicScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentSongKey by container.playbackManager.currentSongKey.collectAsStateWithLifecycle()
+    val playback by container.playbackManager.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     var actionSong by remember { mutableStateOf<Song?>(null) }
     val play = rememberPlayAction(container)
@@ -118,19 +124,82 @@ fun OnlineMusicScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (searching) {
-            // 搜索态：顶栏固定，下面各音源固定列宽、横向滑动查看，列内各自滚动
+            // 搜索态：Coda SearchView 版式——大标题 + 圆角搜索框 + 综合/音源范围胶囊
+            // + 单曲区块标题 + Coda TrackRow 列表。各音源仍然独立回源，结果按范围合并展示。
+            var scope by remember { mutableStateOf<OnlinePlatform?>(null) }
+            LaunchedEffect(uiState.query) { scope = null }
             Column(Modifier.fillMaxSize().imePadding()) {
                 Spacer(Modifier.height(statusBarTopPadding()))
-                OnlineTopBar(
-                    container = container,
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    keyboard = keyboard,
-                    onRecognize = onRecognize,
-                    searchFocus = searchFocus,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MotionIconButton(
+                        onClick = {
+                            keyboard?.hide()
+                            viewModel.resetSearch()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回推荐",
+                            modifier = Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = "搜索",
+                        style = TextStyle(
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SearchField(
+                    query = uiState.query,
+                    onQueryChange = viewModel::onQueryChange,
+                    onSearch = {
+                        keyboard?.hide()
+                        viewModel.search()
+                    },
+                    onClear = {
+                        keyboard?.hide()
+                        viewModel.resetSearch()
+                    },
+                    placeholder = "搜索歌曲、歌手",
+                    focusRequester = searchFocus,
+                    shape = RoundedCornerShape(12.dp),
+                    horizontalPadding = CodaSearchPageInset,
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    verticalPadding = 13.dp,
+                    innerHorizontalPadding = 16.dp,
                 )
+                Spacer(Modifier.height(8.dp))
+                CodaSearchScopeChips(
+                    columns = uiState.searchColumns,
+                    selected = scope,
+                    onSelect = { scope = it },
+                )
+                if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .height(1.5.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        trackColor = MaterialTheme.colorScheme.surface,
+                    )
+                }
                 if (uiState.platform.hasSingerApi) {
-                    ArtistSearchShortcut(
+                    CodaArtistShortcut(
+                        platform = uiState.platform,
                         query = uiState.query,
                         onClick = {
                             keyboard?.hide()
@@ -138,21 +207,20 @@ fun OnlineMusicScreen(
                         },
                     )
                 }
-                SearchBoard(
+                CodaSearchResultList(
                     columns = uiState.searchColumns,
-                    currentPlatform = uiState.platform,
+                    selectedScope = scope,
+                    isSearching = uiState.isSearching,
                     currentKey = currentSongKey,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    isPlaying = playback.isPlaying,
                     onPlayAt = { index ->
                         keyboard?.hide()
                         viewModel.playAt(index)
                     },
-                    onRetryColumn = viewModel::retryColumn,
+                    onRetry = viewModel::retryColumn,
                     onMore = { actionSong = it },
+                    modifier = Modifier.weight(1f),
                 )
-                if (uiState.message != null) {
-                    MessageBlock(message = uiState.message.orEmpty(), onRetry = viewModel::retry)
-                }
             }
         } else {
             val platform = uiState.platform.unified()
@@ -384,6 +452,7 @@ fun OnlineMusicScreen(
                 viewModel.playAt(index)
             },
             onDismiss = viewModel::closePlaylist,
+            isPlaying = playback.isPlaying,
         )
     }
 
@@ -534,230 +603,46 @@ private fun OnlineTopBar(
     }
 }
 
-/**
- * 搜索多源板：每个音源一列，固定列宽横向滑动。
- *
- * 每列都是自己的 LazyColumn（各自滚动、各自 loading），
- * 某一列回源了就只更新那一列，其它列不动。
- */
+/** Coda 风格的「找歌手」入口：搜索范围行，12dp 圆角浅底，左侧音源徽标、右侧细箭头。 */
 @Composable
-private fun SearchBoard(
-    columns: List<SearchColumn>,
-    currentPlatform: OnlinePlatform,
-    currentKey: String?,
-    modifier: Modifier = Modifier,
-    onPlayAt: (Int) -> Unit,
-    onRetryColumn: (OnlinePlatform) -> Unit,
-    onMore: (Song) -> Unit,
-) {
-    // 已回源列的起始下标：与 ViewModel 里 songs 的展开顺序严格一致（列序 + Done 过滤）
-    val bases = remember(columns) {
-        var cursor = 0
-        buildMap {
-            columns.forEach { column ->
-                if (column.status == SearchColumnStatus.Done) {
-                    put(column.platform, cursor)
-                    cursor += column.songs.size
-                }
-            }
-        }
-    }
-    val gap = 8.dp
-    val columnWidth = 88.dp
-    BoxWithConstraints(modifier) {
-        val boardHeight = maxHeight
-        LazyRow(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            items(columns, key = { it.platform.key }) { column ->
-                SearchColumnPane(
-                    column = column,
-                    highlighted = column.platform == currentPlatform,
-                    cardWidth = columnWidth,
-                    currentKey = currentKey,
-                    baseIndex = bases[column.platform] ?: 0,
-                    onPlayAt = onPlayAt,
-                    onRetry = { onRetryColumn(column.platform) },
-                    onMore = onMore,
-                    modifier = Modifier.width(columnWidth).height(boardHeight),
-                )
-            }
-        }
-    }
-}
-
-/** 一列：列头（音源 + 条数）+ 结果 / 骨架 / 重试。 */
-@Composable
-private fun SearchColumnPane(
-    column: SearchColumn,
-    highlighted: Boolean,
-    cardWidth: Dp,
-    currentKey: String?,
-    baseIndex: Int,
-    onPlayAt: (Int) -> Unit,
-    onRetry: () -> Unit,
-    onMore: (Song) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 3.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = column.platform.label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (highlighted) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            when (column.status) {
-                SearchColumnStatus.Done -> Text(
-                    text = column.songs.size.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SearchColumnStatus.Loading -> Text(
-                    text = "…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SearchColumnStatus.Failed -> Text(
-                    text = "!",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                SearchColumnStatus.Idle -> Unit
-            }
-        }
-        when (column.status) {
-            SearchColumnStatus.Idle -> Unit
-            SearchColumnStatus.Loading -> BoardColumnSkeleton(cardWidth = cardWidth)
-            SearchColumnStatus.Failed -> Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = "没连上",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) {
-                    Text("重试", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            SearchColumnStatus.Done -> if (column.songs.isEmpty()) {
-                Text(
-                    text = "没找到",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 8.dp),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    // 搜索板会画到屏幕底边，底部要留出浮岛 tab 和迷你播放器的高度，不然最后几行点不到
-                    contentPadding = PaddingValues(bottom = 24.dp + bottomBarInset()),
-                ) {
-                    itemsIndexed(
-                        column.songs,
-                        key = { index, song -> "${column.platform.key}-${song.key}@$index" },
-                    ) { index, song ->
-                        BoardSongCard(
-                            song = song,
-                            isCurrent = currentKey != null && currentKey == song.key,
-                            cardWidth = cardWidth,
-                            onClick = { onPlayAt(baseIndex + index) },
-                            onLongClick = { onMore(song) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 搜索板里的一格：窄封面 + 两行标题；长按出歌曲操作。 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BoardSongCard(
-    song: Song,
-    isCurrent: Boolean,
-    cardWidth: Dp,
+private fun CodaArtistShortcut(
+    platform: OnlinePlatform,
+    query: String,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
 ) {
-    val titleColor by animateColorAsState(
-        targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(Motion.SWAP),
-        label = "boardTitleColor",
-    )
-    Column(
+    val keyword = query.trim()
+    if (keyword.isEmpty()) return
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressFeedback(scale = 0.96f, haptic = false)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 5.dp),
+            .padding(horizontal = CodaSearchPageInset)
+            .padding(top = 6.dp, bottom = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+            .pressScale(0.98f)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(cardWidth)) {
-            AlbumArt(
-                uri = song.artworkUri,
-                songKey = song.key,
-                size = cardWidth,
-                shape = RoundedCornerShape(Radius.Card),
-            )
-            if (isCurrent) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(Radius.Card))
-                        .border(
-                            width = 1.5.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(Radius.Card),
-                        ),
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
+        CodaPlatformMark(platform = platform, size = 18.dp)
+        Spacer(Modifier.width(9.dp))
         Text(
-            text = song.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = titleColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = song.artist,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "找歌手「$keyword」",
+            style = TextStyle(
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
-
-/** 单列等待动画：三格「封面 + 两行字」的呼吸骨架，尺寸对齐真实卡片。 */
-@Composable
-private fun BoardColumnSkeleton(cardWidth: Dp, rows: Int = 3) {
-    Column(Modifier.fillMaxWidth()) {
-        repeat(rows) {
-            SkeletonBlock(Modifier.size(cardWidth), corner = Radius.Card)
-            Spacer(Modifier.height(5.dp))
-            SkeletonBlock(Modifier.fillMaxWidth(0.92f).height(11.dp))
-            Spacer(Modifier.height(4.dp))
-            SkeletonBlock(Modifier.fillMaxWidth(0.55f).height(9.dp))
-            Spacer(Modifier.height(14.dp))
-        }
-    }
-}
-
