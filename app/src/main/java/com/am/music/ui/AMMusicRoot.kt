@@ -234,7 +234,7 @@ fun AMMusicRoot(container: AppContainer) {
         setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
     }
     val playerShowing = playerMounted &&
-        (playerVisible || sharedCoverFlight.draggingOpen || sharedCoverFlight.isClosingMorph) &&
+        (playerVisible || sharedCoverFlight.flying || playerDragSession) &&
         currentRoute !in nestedPlayerRoutes
 
     val openPlayerFromOther: () -> Unit = {
@@ -903,6 +903,7 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
+
 
 
 
