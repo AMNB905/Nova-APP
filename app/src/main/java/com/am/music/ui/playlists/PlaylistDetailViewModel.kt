@@ -20,6 +20,7 @@ data class PlaylistDetailUiState(
     val isPublic: Boolean = false,
     /** 公开开关的一次性回执（失败提示），展示后由 UI 清掉。 */
     val message: String? = null,
+    val coverPath: String? = null,
 )
 
 class PlaylistDetailViewModel(
@@ -34,7 +35,7 @@ class PlaylistDetailViewModel(
         viewModelScope.launch {
             launch {
                 container.playlistRepository.observePlaylist(playlistId).collect { entity ->
-                    _uiState.update { it.copy(name = entity?.name ?: "", isPublic = entity?.isPublic ?: false) }
+                    _uiState.update { it.copy(name = entity?.name ?: "", isPublic = entity?.isPublic ?: false, coverPath = entity?.coverPath) }
                 }
             }
             // 曲库给流：媒体库没扫完也先出歌单内容，扫完自动补齐本地歌的封面
@@ -109,3 +110,4 @@ class PlaylistDetailViewModel(
         viewModelScope.launch { container.playlistRepository.reorder(playlistId, songIds) }
     }
 }
+

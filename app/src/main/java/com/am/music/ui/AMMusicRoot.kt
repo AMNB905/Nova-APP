@@ -48,9 +48,19 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.outlined.Leaderboard
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Radio
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -68,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,14 +115,20 @@ import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.isVideoBannerUrl
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
-import com.am.music.ui.components.CodaGlassTabBar
-import com.am.music.ui.components.CodaMiniPlayerBar
-import com.am.music.ui.components.CodaTabItem
-import com.am.music.ui.components.CodaTabBarHeight
-import com.am.music.ui.components.CodaMiniPlayerHeight
-import com.am.music.ui.components.CodaChromeSpacing
-import com.am.music.ui.components.CodaChromeBottomMargin
-import com.am.music.ui.components.CodaChromeHorizontalMargin
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import com.am.music.ui.components.NeriGlassTabBar
+import com.am.music.ui.components.NeriMiniPlayerBar
+import com.am.music.ui.components.NeriMiniPlayerDefaults
+import com.am.music.ui.components.NeriTabItem
+import com.am.music.ui.components.NeriNowPlayingMorph
+import com.am.music.ui.glass.AdvancedBlurQuality
+import com.am.music.ui.glass.AdvancedGlassController
+import com.am.music.ui.glass.AdvancedGlassHost
+import com.am.music.ui.glass.captureAdvancedGlassBackdrop
+import com.am.music.ui.glass.isAdvancedGlassBackendSupported
+import com.am.music.ui.glass.rememberAdvancedGlassBackdrop
+import com.am.music.ui.player.PlayerScreen
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.AnnouncementDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -193,6 +210,69 @@ fun AMMusicRoot(container: AppContainer) {
         onDispose { sharedCoverFlight.detachScope(sharedCoverFlightScope) }
     }
 
+    // NeriPlayer 液态玻璃管线：页面内容作为采样源，悬浮播放器与 Tab 栏直接复用原版玻璃表面。
+    val glassBackgroundBackdrop = rememberAdvancedGlassBackdrop()
+    val glassContentBackdrop = rememberAdvancedGlassBackdrop()
+    val glassController = remember(Build.VERSION.SDK_INT) {
+        AdvancedGlassController(
+            sdkInt = Build.VERSION.SDK_INT,
+            advancedBlurEnabled = true,
+            enhancedAdvancedBlurEnabled = true,
+            backendReady = isAdvancedGlassBackendSupported(Build.VERSION.SDK_INT),
+            advancedBlurQuality = AdvancedBlurQuality.Default,
+            liquidGlassRequested = true,
+        )
+    }
+
+    // 播放页与 NeriPlayer 一致改为根层覆盖层：便于上滑悬浮播放器时实时预览容器形变。
+    var playerMounted by remember { mutableStateOf(false) }
+    var playerVisible by remember { mutableStateOf(false) }
+    var playerFromMini by remember { mutableStateOf(false) }
+    var playerDragSession by remember { mutableStateOf(false) }
+    var playerShowLyrics by rememberSaveable { mutableStateOf(false) }
+    val nestedPlayerRoutes = remember {
+        setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
+    }
+    val playerShowing = playerMounted && currentRoute !in nestedPlayerRoutes
+
+    val openPlayerFromOther: () -> Unit = {
+        if (!playerShowing) {
+            if (navController.currentDestination?.route in nestedPlayerRoutes) {
+                navController.popBackStack()
+            }
+            sharedCoverFlight.disarmMiniClose()
+            playerFromMini = false
+            playerShowLyrics = false
+            playerMounted = true
+            playerVisible = true
+        }
+    }
+
+    val closePlayer: () -> Unit = {
+        playerVisible = false
+        if (!playerFromMini || !sharedCoverFlight.flying) {
+            playerMounted = false
+            playerFromMini = false
+            playerShowLyrics = false
+        }
+    }
+
+    LaunchedEffect(
+        playerMounted,
+        playerVisible,
+        sharedCoverFlight.flying,
+        sharedCoverFlight.draggingOpen,
+    ) {
+        if (playerMounted && !playerVisible &&
+            !sharedCoverFlight.flying && !sharedCoverFlight.draggingOpen
+        ) {
+            playerMounted = false
+            playerFromMini = false
+            playerShowLyrics = false
+            playerDragSession = false
+        }
+    }
+
     // 歌词 MV 是全屏横屏页面，不属于主界面层级：进入后强制把全局侧边栏收回去，
     // 且切走时不允许任何残留点击/状态恢复把它重新展开。
     val inLyricMv = currentRoute == Screen.LyricMv.route
@@ -206,12 +286,7 @@ fun AMMusicRoot(container: AppContainer) {
 
     // 灵动岛点「封面/歌名」时把用户送回播放页：App 在前台走这里，不闪 Activity
     DisposableEffect(navController) {
-        IslandNavigator.inAppOpenPlayer = {
-            if (navController.currentDestination?.route != Screen.Player.route) {
-                sharedCoverFlight.disarmMiniClose()
-            }
-            navController.navigate(Screen.Player.route) { launchSingleTop = true }
-        }
+        IslandNavigator.inAppOpenPlayer = { openPlayerFromOther() }
         // 「看歌手」：任何列表行 / 播放页 / ⋮ 菜单点歌手名都走这里。
         // 只拿得到名字时先去搜索页定位（能唯一定位就自动跳主页），拿到 mid / id 时直接进主页。
         ArtistNavigator.bind { platform, name ->
@@ -227,10 +302,7 @@ fun AMMusicRoot(container: AppContainer) {
     // 岛先拉起 Activity、再要求跳播放页的情况：这里一次性消费
     LaunchedEffect(navController) {
         if (IslandNavigator.consumePendingOpenPlayer()) {
-            if (navController.currentDestination?.route != Screen.Player.route) {
-                sharedCoverFlight.disarmMiniClose()
-            }
-            navController.navigate(Screen.Player.route) { launchSingleTop = true }
+            openPlayerFromOther()
         }
     }
 
@@ -239,10 +311,7 @@ fun AMMusicRoot(container: AppContainer) {
     val openPlayerRequest by ExternalNavigation.openPlayer.collectAsStateWithLifecycle()
     LaunchedEffect(openPlayerRequest) {
         if (openPlayerRequest > 0) {
-            if (navController.currentDestination?.route != Screen.Player.route) {
-                sharedCoverFlight.disarmMiniClose()
-            }
-            navController.navigate(Screen.Player.route) { launchSingleTop = true }
+            openPlayerFromOther()
         }
     }
 
@@ -398,26 +467,30 @@ fun AMMusicRoot(container: AppContainer) {
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
     // 浮层只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
     val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
-    // Coda：浮层常驻「悬浮播放器 + 底部导航」两颗胶囊，不再随滚动收拢。
-    val bottomInset = CodaTabBarHeight + CodaChromeBottomMargin + navigationBarBottomPadding() +
-        CodaMiniPlayerHeight + CodaChromeSpacing
+    // NeriPlayer：悬浮播放器 + 悬浮液态玻璃 Tab 栏，底部安全边由 Tab 栏自己处理。
+    val bottomInset = NeriMiniPlayerDefaults.Height + 64.dp + 16.dp +
+        navigationBarBottomPadding() + 4.dp
     // 不挂浮层的页面也要给手势条留一条安全边，避免内容压到系统边缘。
     val collapsedBottomInset = navigationBarBottomPadding() + 12.dp
 
-    val selectedTabIndex = when (currentRoute) {
-        Screen.Ranking.route -> 1
-        Screen.Local.route -> 2
-        Screen.Playlists.route -> 3
-        Screen.Settings.route -> 4
-        else -> 0
+    val selectedTabKey = when (currentRoute) {
+        Screen.Ranking.route -> "ranking"
+        Screen.Local.route -> "local"
+        Screen.Playlists.route -> "playlists"
+        Screen.Settings.route -> "settings"
+        else -> "online"
     }
     val tabItems = remember {
         listOf(
-            CodaTabItem(Icons.Default.Radio, "推荐"),
-            CodaTabItem(Icons.Default.Leaderboard, "榜单"),
-            CodaTabItem(Icons.Default.LibraryMusic, "本地"),
-            CodaTabItem(Icons.AutoMirrored.Filled.QueueMusic, "歌单"),
-            CodaTabItem(Icons.Default.Tune, "设置"),
+            NeriTabItem("online", "推荐", Icons.Outlined.Radio, Icons.Rounded.Radio),
+            NeriTabItem("ranking", "榜单", Icons.Outlined.Leaderboard, Icons.Rounded.Leaderboard),
+            NeriTabItem("local", "本地", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
+            NeriTabItem(
+                "playlists", "歌单",
+                Icons.AutoMirrored.Outlined.QueueMusic,
+                Icons.AutoMirrored.Rounded.QueueMusic,
+            ),
+            NeriTabItem("settings", "设置", Icons.Outlined.Tune, Icons.Rounded.Tune),
         )
     }
     // 一起听：房间在的时候，小播放器上会多一颗「加歌」，任何页面都能给房间挑歌
@@ -459,11 +532,23 @@ fun AMMusicRoot(container: AppContainer) {
         drawerScope.launch { drawerState.close() }
     }
 
+    AdvancedGlassHost(
+        controller = glassController,
+        backgroundBackdrop = glassBackgroundBackdrop,
+        contentBackdrop = glassContentBackdrop,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
+        // 背景采样层，保证 Neri 玻璃渲染区域的两路 backdrop 都有合法坐标。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .captureAdvancedGlassBackdrop(glassBackgroundBackdrop)
+        )
         // CompositionLocal 必须罩住 ModalNavigationDrawer 本身：drawerContent 是在外层
         // 组合的，罩在内部的话抽屉里读不到 LocalDrawerClose（关闭按钮点了没反应）
         CompositionLocalProvider(
@@ -498,116 +583,178 @@ fun AMMusicRoot(container: AppContainer) {
                 // 导航页与底部浮层同处抽屉内容层：抽屉展开时，遮罩和面板画在
                 // tab 栏与悬浮播放器之上，不会被浮层压住。
                 Box(modifier = Modifier.fillMaxSize()) {
-                    AppNavGraph(
-                        navController = navController,
-                        container = container,
-                        hasAudioPermission = hasAudioPermission,
-                        onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
-                    )
+                    // 页面内容作为 Neri 液态玻璃采样源；底部浮层在采样层之外绘制，避免自己模糊自己。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .captureAdvancedGlassBackdrop(glassContentBackdrop)
+                    ) {
+                        AppNavGraph(
+                            navController = navController,
+                            container = container,
+                            hasAudioPermission = hasAudioPermission,
+                            onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
+                            onOpenPlayer = { openPlayerFromOther() },
+                        )
+                    }
 
                     AnimatedVisibility(
-            visible = showBottomBars,
-            // 底部浮岛跟随页面进出：滑上来/滑下去，而不是突然出现
-            enter = slideInVertically(
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-            ) { it } + fadeIn(tween(Motion.SWAP)),
-            // 从上滑手势进播放页时，浮岛不能慢慢淡出去——它会飘在已经出现的播放页上面，
-            // 一眼就看出「两页在打架」。这一种情况让它直接消失（封面飞行层已经盖在上面了）。
-            exit = slideOutVertically(
-                animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
-            ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
-        ) {
-            // Coda 底部浮层：小播放器与导航栏是上下两颗独立胶囊，
-                    // 左右各留 12dp，小节间距 8dp，贴底 6dp；不再随滚动收拢。
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = CodaChromeHorizontalMargin)
-                                .padding(bottom = navigationBarBottomPadding() + CodaChromeBottomMargin),
-                        ) {
-                            // 播放出了状况：一句话说清楚，别让进度条停在那里没人解释。
-                            // 进出都给一段收缩动画——它是临时状态，不该在浮岛上硬生生顶出一块空隙
-                            AnimatedVisibility(
-                                visible = notice != null,
-                                enter = expandVertically(
-                                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                                    expandFrom = Alignment.Bottom,
-                                ) + fadeIn(tween(Motion.EXIT)),
-                                exit = shrinkVertically(
-                                    animationSpec = tween(Motion.EXIT),
-                                    shrinkTowards = Alignment.Bottom,
-                                ) + fadeOut(tween(Motion.FAST)),
-                            ) {
-                                Box(Modifier.padding(bottom = CodaChromeSpacing)) {
-                                    NoticeBar(text = lastNotice)
-                                }
-                            }
-                            // 点歌到出声之间的空档：显式告诉用户在准备哪首，别让人以为点了没反应
-                            AnimatedVisibility(
-                                visible = preparing != null,
-                                enter = expandVertically(
-                                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                                    expandFrom = Alignment.Bottom,
-                                ) + fadeIn(tween(Motion.EXIT)),
-                                exit = shrinkVertically(
-                                    animationSpec = tween(Motion.EXIT),
-                                    shrinkTowards = Alignment.Bottom,
-                                ) + fadeOut(tween(Motion.FAST)),
-                            ) {
-                                Box(Modifier.padding(bottom = CodaChromeSpacing)) {
-                                    PreparingBar(title = lastPreparing)
-                                }
-                            }
-                            // Coda IOSMiniPlayerBar：始终常驻（无歌时显示占位「未在播放」并禁用控件）
-                            CodaMiniPlayerBar(
-                                stateFlow = container.playbackManager.state,
-                                onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                onNext = container.playbackManager::next,
-                                onPrevious = container.playbackManager::previous,
-                                onOpenPlayer = {
-                                    // 先冻结小播放器封面的起点，再拉起播放页；
-                                    // 播放页大封面落位后由根层共享封面接力飞过去。
-                                    sharedCoverFlight.startOpen()
-                                    navController.navigate(Screen.Player.route) { launchSingleTop = true }
-                                },
-                                // 一起听中：小播放器上直接给房间加歌
-                                onAddToRoom = if (listenRoom != null) {
-                                    { showRoomQuickAdd = true }
-                                } else {
-                                    null
-                                },
-                            )
-                            Spacer(Modifier.height(CodaChromeSpacing))
-                            // Coda GlassTabBar：滑块跟手拖动，松手弹簧落位
-                            CodaGlassTabBar(
-                                items = tabItems,
-                                selectedIndex = selectedTabIndex,
-                                onTabSelected = { index ->
-                                    val target = when (index) {
-                                        1 -> Screen.Ranking
-                                        2 -> Screen.Local
-                                        3 -> Screen.Playlists
-                                        4 -> Screen.Settings
-                                        else -> Screen.Online
+                        visible = showBottomBars,
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                        ) { it } + fadeIn(tween(Motion.SWAP)),
+                        exit = slideOutVertically(
+                            animationSpec = tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
+                        ) { it } + fadeOut(tween(Motion.LIST_EXIT)),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                AnimatedVisibility(
+                                    visible = notice != null,
+                                    enter = expandVertically(
+                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                        expandFrom = Alignment.Bottom,
+                                    ) + fadeIn(tween(Motion.EXIT)),
+                                    exit = shrinkVertically(
+                                        animationSpec = tween(Motion.EXIT),
+                                        shrinkTowards = Alignment.Bottom,
+                                    ) + fadeOut(tween(Motion.FAST)),
+                                ) {
+                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                                        NoticeBar(text = lastNotice)
                                     }
-                                    navController.navigate(target.route) {
-                                        launchSingleTop = true
-                                        // save/restore：切走的 tab 连同滚动位置、已加载数据一起存着，
-                                        // 切回来原地恢复，而不是每次都回顶 + 重新请求
-                                        popUpTo(Screen.Online.route) { saveState = true }
-                                        restoreState = true
+                                }
+                                AnimatedVisibility(
+                                    visible = preparing != null,
+                                    enter = expandVertically(
+                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                        expandFrom = Alignment.Bottom,
+                                    ) + fadeIn(tween(Motion.EXIT)),
+                                    exit = shrinkVertically(
+                                        animationSpec = tween(Motion.EXIT),
+                                        shrinkTowards = Alignment.Bottom,
+                                    ) + fadeOut(tween(Motion.FAST)),
+                                ) {
+                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                                        PreparingBar(title = lastPreparing)
                                     }
-                                },
-                            )
+                                }
+                                NeriMiniPlayerBar(
+                                    stateFlow = container.playbackManager.state,
+                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                    onNext = container.playbackManager::next,
+                                    onPrevious = container.playbackManager::previous,
+                                    onOpenPlayer = {
+                                        if (!playerShowing) {
+                                            playerFromMini = true
+                                            playerDragSession = false
+                                            playerShowLyrics = false
+                                            playerMounted = true
+                                            playerVisible = true
+                                            sharedCoverFlight.startOpen()
+                                        }
+                                    },
+                                    onDragOpen = { progress ->
+                                        if (!playerShowing && !playerDragSession) {
+                                            if (sharedCoverFlight.beginDragOpen()) {
+                                                playerDragSession = true
+                                                playerFromMini = true
+                                                playerShowLyrics = false
+                                                playerMounted = true
+                                            }
+                                        }
+                                        if (playerDragSession) {
+                                            sharedCoverFlight.setDragProgress(progress)
+                                        }
+                                    },
+                                    onDragRelease = { open ->
+                                        if (playerDragSession) {
+                                            playerDragSession = false
+                                            if (open) playerVisible = true
+                                            sharedCoverFlight.finishDragOpen(open)
+                                        }
+                                    },
+                                    onAddToRoom = if (listenRoom != null) {
+                                        { showRoomQuickAdd = true }
+                                    } else {
+                                        null
+                                    },
+                                )
+                                // 完整移植 NeriPlayer 的 CleanFloatingTabBar（含液态玻璃透镜）
+                                NeriGlassTabBar(
+                                    items = tabItems,
+                                    selectedKey = selectedTabKey,
+                                    onItemSelected = { key ->
+                                        val target = when (key) {
+                                            "ranking" -> Screen.Ranking
+                                            "local" -> Screen.Local
+                                            "playlists" -> Screen.Playlists
+                                            "settings" -> Screen.Settings
+                                            else -> Screen.Online
+                                        }
+                                        navController.navigate(target.route) {
+                                            launchSingleTop = true
+                                            popUpTo(Screen.Online.route) { saveState = true }
+                                            restoreState = true
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        // 播放页覆盖层：NeriPlayer 的容器形变（从悬浮播放器胶囊长成整页，再缩回胶囊）。
+        if (playerShowing) {
+            val playerContent: @Composable () -> Unit = {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // 吃掉页面空白区域的触摸，避免透到底下的悬浮播放器 / Tab 栏。
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                        if (event.changes.none { it.pressed }) break
+                                    }
+                                }
+                            }
+                    )
+                    PlayerScreen(
+                        container = container,
+                        onBack = closePlayer,
+                        onOpenQueue = { navController.navigate(Screen.Queue.route) },
+                        onOpenLyricMv = {
+                            navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
+                        },
+                        onOpenLyricCard = {
+                            navController.navigate(Screen.LyricCard.route) { launchSingleTop = true }
+                        },
+                        showLyrics = playerShowLyrics,
+                        onShowLyricsChange = { playerShowLyrics = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            if (playerFromMini) {
+                NeriNowPlayingMorph(
+                    flight = sharedCoverFlight,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    playerContent()
+                }
+            } else {
+                playerContent()
+            }
         }
 
-        // 悬浮播放器 ↔ 播放页的共享封面：盖在导航页、底部浮岛和抽屉之上。
+        // 悬浮播放器 ↔ 播放页的共享封面：盖在导航页、底部浮岛、抽屉与播放页之上。
         SharedCoverFlightOverlay(
             flight = sharedCoverFlight,
             stateFlow = container.playbackManager.state,
@@ -622,7 +769,7 @@ fun AMMusicRoot(container: AppContainer) {
             )
         }
     }
-
+    }
     // 一起听「加歌」弹窗：从小播放器那颗按钮打开，房间没了就自动收起
     val quickAddRoom = listenRoom
     // 房间没了（解散/退出）就别让弹窗挂在那里：状态重置放到副作用里，别在组合期写状态
@@ -752,3 +899,10 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
+
+
+
+
+
+
+

@@ -90,6 +90,8 @@ fun PlayerScreen(
     onOpenQueue: () -> Unit,
     onOpenLyricMv: () -> Unit = {},
     onOpenLyricCard: () -> Unit = {},
+    showLyrics: Boolean,
+    onShowLyricsChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
@@ -106,7 +108,6 @@ fun PlayerScreen(
     // 汽水「整首解密再播」的进度：当前歌正在解密时播放页给出等待卡
     val prepareStates by container.qishuiPrepare.states.collectAsStateWithLifecycle()
     val song = state.currentSong
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
     val lyricsMode = showLyrics && song != null
     // 大封面页 ↔ 歌词页由同一个 Transition 驱动：
     // - 页面内容线性淡入淡出（300ms，与 NeriPlayer 歌词页切换一致）；
@@ -181,7 +182,7 @@ fun PlayerScreen(
         }
     }
     // 系统返回键：歌词页 → 回大封面页；大封面页 → 退出播放页
-    BackHandler(enabled = lyricsMode) { showLyrics = false }
+    BackHandler(enabled = lyricsMode) { onShowLyricsChange(false) }
     BackHandler(enabled = !lyricsMode) { leave() }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -459,7 +460,7 @@ Box(
                     menuExpanded = showMenu,
                     onMenuExpandedChange = { showMenu = it },
                     onBack = leave,
-                    onOpenLyrics = { showLyrics = true },
+                    onOpenLyrics = { onShowLyricsChange(true) },
                     onToggleFavorite = viewModel::toggleFavorite,
                     onLongPressCover = { showCoverMenu = true },
                     onPrevious = viewModel::previous,
@@ -520,7 +521,7 @@ Box(
                 onAlignDone = viewModel::finishLyricAlign,
                 onAlignCancel = viewModel::cancelLyricAlign,
                 onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
-                onBackToCover = { showLyrics = false },
+                onBackToCover = { onShowLyricsChange(false) },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onPrevious = viewModel::previous,
@@ -578,3 +579,4 @@ Box(
         }
     }
 }
+

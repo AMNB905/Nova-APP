@@ -66,6 +66,8 @@ class DragReorderState internal constructor(
     private val itemCount: () -> Int,
     private val onMove: (from: Int, to: Int) -> Unit,
     private val onFinished: () -> Unit,
+    private val itemIndexOffset: () -> Int = { 0 },
+    private val isRowKey: (String) -> Boolean = { true },
 ) {
     /**
      * 一行的实际高度。默认值只是个起点，真值由行自己量出来
@@ -159,7 +161,10 @@ class DragReorderState internal constructor(
             .firstOrNull { yPx >= it.offset && yPx < it.offset + it.size }
             ?: return false
         val key = item.key as? String ?: return false
-        start(key, item.index)
+        if (!isRowKey(key)) return false
+        val rowIndex = item.index - itemIndexOffset()
+        if (rowIndex !in 0 until itemCount()) return false
+        start(key, rowIndex)
         return true
     }
 
@@ -257,6 +262,8 @@ fun rememberDragReorderState(
     onMove: (from: Int, to: Int) -> Unit,
     onFinished: () -> Unit,
     rowHeight: Dp = DRAG_ROW_HEIGHT,
+    itemIndexOffset: () -> Int = { 0 },
+    isRowKey: (String) -> Boolean = { true },
 ): DragReorderState {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -264,6 +271,8 @@ fun rememberDragReorderState(
     val countState = rememberUpdatedState(itemCount)
     val moveState = rememberUpdatedState(onMove)
     val finishState = rememberUpdatedState(onFinished)
+    val indexOffsetState = rememberUpdatedState(itemIndexOffset)
+    val rowKeyState = rememberUpdatedState(isRowKey)
 
     val state = remember(listState, rowHeight, density, haptics) {
         DragReorderState(
@@ -275,6 +284,8 @@ fun rememberDragReorderState(
             itemCount = { countState.value() },
             onMove = { from, to -> moveState.value(from, to) },
             onFinished = { finishState.value() },
+            itemIndexOffset = { indexOffsetState.value() },
+            isRowKey = { key -> rowKeyState.value(key) },
         )
     }
 
@@ -384,3 +395,4 @@ fun Modifier.dragReorderContainer(
         }
     }
 }
+

@@ -64,6 +64,7 @@ fun AppNavGraph(
     container: AppContainer,
     hasAudioPermission: Boolean,
     onRequestAudioPermission: () -> Unit,
+    onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 崩溃面包屑：记下当前路由，崩溃文件头部就能看到「在哪个页面崩的」
@@ -121,10 +122,7 @@ fun AppNavGraph(
             OnlineMusicScreen(
                 container = container,
                 onRecognize = { navController.navigate(Screen.Recognize.route) },
-                onOpenPlayer = {
-                    sharedCoverFlight?.disarmMiniClose()
-                    navController.navigate(Screen.Player.route)
-                },
+                onOpenPlayer = onOpenPlayer,
             )
         }
         composable(Screen.Ranking.route) {
@@ -323,31 +321,7 @@ fun AppNavGraph(
                 },
             )
         }
-        composable(
-            route = Screen.Player.route,
-            // 播放页从底部升起，退出时落回去。位移给到整屏，配强调减速曲线，
-            // 像一块面板被抬起来，而不是淡出来一张图。
-            enterTransition = {
-                slideInVertically(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it } +
-                    fadeIn(tween(Motion.SWAP, delayMillis = 40))
-            },
-            popExitTransition = {
-                slideOutVertically(tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel)) { it } +
-                    fadeOut(tween(Motion.EXIT))
-            },
-        ) {
-            PlayerScreen(
-                container = container,
-                onBack = { navController.popBackStack() },
-                onOpenQueue = { navController.navigate(Screen.Queue.route) },
-                onOpenLyricMv = {
-                    navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
-                },
-                onOpenLyricCard = {
-                    navController.navigate(Screen.LyricCard.route) { launchSingleTop = true }
-                },
-            )
-        }
+
         // 歌词 MV 是顶层独立页面（对齐参考项目 AppPage.LYRIC_MV 的切换方式）：
         // 切入后播放页整页离开组合，只剩自己的全屏 WebView，横屏重排不再叠着旧硬件层。
         composable(
@@ -378,13 +352,10 @@ fun AppNavGraph(
             QueueScreen(
                 container = container,
                 onBack = { navController.popBackStack() },
-                // 点队列里正在播的那首：直接回到播放页（已经在队列页，不再叠一层）
-                onOpenPlayer = {
-                    sharedCoverFlight?.disarmMiniClose()
-                    navController.navigate(Screen.Player.route) { launchSingleTop = true }
-                },
+                onOpenPlayer = onOpenPlayer,
             )
         }
     }
 }
+
 

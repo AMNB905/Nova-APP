@@ -99,6 +99,18 @@ class SharedCoverFlightState {
 
     private var direction: SharedCoverDirection? = null
     private val progress = Animatable(0f)
+    private var dragOverride by mutableStateOf<Float?>(null)
+    /** 悬浮播放器整颗胶囊的窗口位置，供 NeriPlayer 容器形变使用。 */
+    var miniContainerBounds by mutableStateOf<Rect?>(null)
+        private set
+    /** 形变起始时的小播放器底色，来自 NeriMiniPlayerBar 的玻璃容器色。 */
+    var miniPlayerContainerColor by mutableStateOf(Color.Unspecified)
+    val morphProgress: Float
+        get() = (dragOverride ?: progress.value).coerceIn(0f, 1f)
+    val draggingOpen: Boolean
+        get() = dragOverride != null
+    val isClosingMorph: Boolean
+        get() = direction == SharedCoverDirection.Close
 
     private var hostScope: CoroutineScope? = null
     private var job: Job? = null
@@ -133,6 +145,10 @@ class SharedCoverFlightState {
 
     internal fun detachScope(scope: CoroutineScope) {
         if (hostScope === scope) hostScope = null
+    }
+
+    internal fun reportMiniContainer(bounds: Rect) {
+        if (bounds.isUsable()) miniContainerBounds = bounds
     }
 
     internal fun reportMiniCover(coordinates: LayoutCoordinates, cornerPx: Float) {
@@ -187,6 +203,7 @@ class SharedCoverFlightState {
         artSession += 1
         artworkKey = null
         artworkReady = false
+        dragOverride = null
         flying = true
         job = scope.launch {
             progress.snapTo(0f)
@@ -206,6 +223,68 @@ class SharedCoverFlightState {
             if (direction == SharedCoverDirection.Open) {
                 flying = false
                 direction = null
+            }
+        }
+    }
+
+    /** 上滑悬浮播放器时先从手指按下开始接管：冻结小播放器起点并等待播放页布局，不自行播放动画。 */
+    internal fun beginDragOpen(): Boolean {
+        val scope = hostScope ?: return false
+        val mini = miniBoundsReported?.takeIf { it.isUsable() } ?: return false
+        miniCloseAllowed = true
+        job?.cancel()
+        direction = SharedCoverDirection.Open
+        frozenMiniBounds = mini
+        frozenMiniCornerPx = miniCornerPx
+        closeSourceBounds = null
+        closeSourceFrozen = false
+        artSession += 1
+        artworkKey = null
+        artworkReady = false
+        flying = true
+        dragOverride = 0f
+        scope.launch { progress.snapTo(0f) }
+        return true
+    }
+
+    internal fun setDragProgress(value: Float) {
+        if (direction == SharedCoverDirection.Open && flying) {
+            dragOverride = value.coerceIn(0f, 1f)
+        }
+    }
+
+    /** 松手：open=true 时从手指位置继续弹到整页，否则弹回小播放器并结束飞行。 */
+    internal fun finishDragOpen(open: Boolean) {
+        val scope = hostScope ?: return
+        val from = (dragOverride ?: progress.value).coerceIn(0f, 1f)
+        job?.cancel()
+        job = scope.launch {
+            progress.snapTo(from)
+            dragOverride = null
+            if (open) {
+                val ready = withTimeoutOrNull(650L) {
+                    while (!(playerTargetReady && artworkReady)) withFrameNanos { }
+                    true
+                } == true
+                if (ready) {
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 260f),
+                    )
+                } else {
+                    progress.animateTo(1f, androidx.compose.animation.core.tween(180))
+                }
+            } else {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 260f),
+                )
+            }
+            if (direction == SharedCoverDirection.Open) {
+                flying = false
+                direction = null
+                dragOverride = null
+                if (open) runCatching { progress.snapTo(1f) }
             }
         }
     }
@@ -232,6 +311,7 @@ class SharedCoverFlightState {
         artSession += 1
         artworkKey = null
         artworkReady = false
+        dragOverride = null
         flying = true
         job = scope.launch {
             progress.snapTo(1f)
@@ -331,7 +411,7 @@ class SharedCoverFlightState {
         } else {
             currentPlayerBounds() ?: playerBoundsReported
         }?.takeIf { it.isUsable() } ?: return null
-        val p = progress.value.coerceIn(0f, 1f)
+        val p = morphProgress
         val playerCorner = if (isClose) closeSourceCornerPx else playerCornerPx
         return SharedCoverFrame(
             bounds = lerp(mini, player, p),
@@ -348,7 +428,7 @@ class SharedCoverFlightState {
      * 在 graphicsLayer 里读取，只重绘不重组。
      */
     internal val reflectionAlpha: Float
-        get() = coverReflectionAlpha(progress.value)
+        get() = coverReflectionAlpha(morphProgress)
 }
 
 private class OriginHolder {
@@ -621,3 +701,4 @@ private fun SharedCoverFlightArt(
 }
 
 private fun Rect.isUsable(): Boolean = isFinite && !isEmpty
+
