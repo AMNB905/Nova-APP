@@ -173,6 +173,7 @@ fun PlayerScreen(
             leaving = true
             // 从悬浮播放器来的：共享封面从大封面当前落点飞回小播放器，不再缩页面内的大封面。
             if (song == null || sharedCoverFlight?.startClose() != true) {
+                sharedCoverFlight?.cancelFlight()
                 exitScope.launch {
                     coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
                 }
@@ -579,4 +580,5 @@ Box(
         }
     }
 }
+
 

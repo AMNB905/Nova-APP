@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -141,6 +142,7 @@ import com.am.music.ui.navigation.AppNavGraph
 import com.am.music.ui.navigation.ExternalNavigation
 import com.am.music.util.CrashLog
 import com.am.music.playback.PlaybackNotice
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.am.music.ui.components.PlaybackPending
 import com.am.music.ui.components.NoticeBar
@@ -224,38 +226,86 @@ fun AMMusicRoot(container: AppContainer) {
         )
     }
 
-    // 播放页与 NeriPlayer 一致改为根层覆盖层：便于上滑悬浮播放器时实时预览容器形变。
+    // 播放页仍由根层承载：上滑悬浮播放器时保留 Neri 容器形变预览，
+    // 点击小播放器/返回则沿用之前「面板上滑 + 封面一镜到底」的过渡。
     var playerMounted by remember { mutableStateOf(false) }
     var playerVisible by remember { mutableStateOf(false) }
     var playerFromMini by remember { mutableStateOf(false) }
     var playerDragSession by remember { mutableStateOf(false) }
+    var playerMorphSession by remember { mutableStateOf(false) }
     var playerShowLyrics by rememberSaveable { mutableStateOf(false) }
+    val playerPanelProgress = remember { Animatable(1f) }
+    var playerCloseJob by remember { mutableStateOf<Job?>(null) }
+    val playerTransitionScope = rememberCoroutineScope()
     val nestedPlayerRoutes = remember {
         setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
     }
-    val playerShowing = playerMounted &&
-        (playerVisible || sharedCoverFlight.flying || playerDragSession) &&
-        currentRoute !in nestedPlayerRoutes
+    val playerShowing = playerMounted && currentRoute !in nestedPlayerRoutes
+
+    val resetPlayer: () -> Unit = {
+        playerMounted = false
+        playerVisible = false
+        playerFromMini = false
+        playerDragSession = false
+        playerMorphSession = false
+        playerShowLyrics = false
+        playerCloseJob = null
+    }
+
+    val animatePlayerPanelIn: () -> Unit = {
+        playerTransitionScope.launch {
+            playerPanelProgress.snapTo(0f)
+            playerPanelProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
+            )
+        }
+    }
 
     val openPlayerFromOther: () -> Unit = {
         if (!playerShowing) {
-            if (navController.currentDestination?.route in nestedPlayerRoutes) {
+            val returningFromNested = navController.currentDestination?.route in nestedPlayerRoutes
+            if (returningFromNested) {
                 navController.popBackStack()
             }
+            playerCloseJob?.cancel()
             sharedCoverFlight.disarmMiniClose()
+            sharedCoverFlight.cancelFlight()
             playerFromMini = false
+            playerDragSession = false
+            playerMorphSession = false
             playerShowLyrics = false
             playerMounted = true
             playerVisible = true
+            if (returningFromNested) {
+                playerTransitionScope.launch { playerPanelProgress.snapTo(1f) }
+            } else {
+                animatePlayerPanelIn()
+            }
         }
     }
 
     val closePlayer: () -> Unit = {
+        val wasVisible = playerVisible
         playerVisible = false
-        if (!playerFromMini || !sharedCoverFlight.flying) {
-            playerMounted = false
-            playerFromMini = false
-            playerShowLyrics = false
+        if (wasVisible) {
+            if (playerMorphSession) {
+                if (!sharedCoverFlight.flying && !playerDragSession) {
+                    resetPlayer()
+                }
+            } else {
+                playerCloseJob?.cancel()
+                playerCloseJob = playerTransitionScope.launch {
+                    try {
+                        playerPanelProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel),
+                        )
+                    } finally {
+                        if (!playerVisible) resetPlayer()
+                    }
+                }
+            }
         }
     }
 
@@ -263,18 +313,20 @@ fun AMMusicRoot(container: AppContainer) {
         playerMounted,
         playerVisible,
         sharedCoverFlight.flying,
-        sharedCoverFlight.draggingOpen,
+        playerDragSession,
+        playerMorphSession,
     ) {
-        if (playerMounted && !playerVisible &&
-            !sharedCoverFlight.flying && !sharedCoverFlight.draggingOpen
-        ) {
-            playerMounted = false
-            playerFromMini = false
-            playerShowLyrics = false
-            playerDragSession = false
+        if (!playerMounted || !playerMorphSession) return@LaunchedEffect
+        if (!sharedCoverFlight.flying && !playerDragSession) {
+            if (playerVisible) {
+                // 上滑落位后切回普通全屏层，此后返回走面板下滑 + 封面飞回。
+                playerPanelProgress.snapTo(1f)
+                playerMorphSession = false
+            } else {
+                resetPlayer()
+            }
         }
     }
-
     // 歌词 MV 是全屏横屏页面，不属于主界面层级：进入后强制把全局侧边栏收回去，
     // 且切走时不允许任何残留点击/状态恢复把它重新展开。
     val inLyricMv = currentRoute == Screen.LyricMv.route
@@ -648,11 +700,14 @@ fun AMMusicRoot(container: AppContainer) {
                                     onPrevious = container.playbackManager::previous,
                                     onOpenPlayer = {
                                         if (!playerShowing) {
+                                            playerCloseJob?.cancel()
                                             playerFromMini = true
                                             playerDragSession = false
+                                            playerMorphSession = false
                                             playerShowLyrics = false
                                             playerMounted = true
                                             playerVisible = true
+                                            animatePlayerPanelIn()
                                             sharedCoverFlight.startOpen()
                                         }
                                     },
@@ -660,9 +715,11 @@ fun AMMusicRoot(container: AppContainer) {
                                         if (!playerShowing && !playerDragSession) {
                                             if (sharedCoverFlight.beginDragOpen()) {
                                                 playerDragSession = true
+                                                playerMorphSession = true
                                                 playerFromMini = true
                                                 playerShowLyrics = false
                                                 playerMounted = true
+                                                playerTransitionScope.launch { playerPanelProgress.snapTo(1f) }
                                             }
                                         }
                                         if (playerDragSession) {
@@ -708,7 +765,7 @@ fun AMMusicRoot(container: AppContainer) {
             }
         }
 
-        // 播放页覆盖层：NeriPlayer 的容器形变（从悬浮播放器胶囊长成整页，再缩回胶囊）。
+        // 播放页覆盖层：上滑预览用 Neri 容器形变；普通点击/返回沿用面板上滑 + 封面一镜到底。
         if (playerShowing) {
             val playerContent: @Composable () -> Unit = {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -744,9 +801,7 @@ fun AMMusicRoot(container: AppContainer) {
                     )
                 }
             }
-            if (playerFromMini &&
-                (sharedCoverFlight.flying || sharedCoverFlight.draggingOpen)
-            ) {
+            if (playerMorphSession) {
                 NeriNowPlayingMorph(
                     flight = sharedCoverFlight,
                     modifier = Modifier.fillMaxSize(),
@@ -754,10 +809,19 @@ fun AMMusicRoot(container: AppContainer) {
                     playerContent()
                 }
             } else {
-                playerContent()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = playerPanelProgress.value.coerceIn(0f, 1f)
+                            translationY = (1f - p) * size.height
+                            alpha = if (p <= 0.1f) 0f else ((p - 0.1f) / 0.9f).coerceIn(0f, 1f)
+                        }
+                ) {
+                    playerContent()
+                }
             }
         }
-
         // 悬浮播放器 ↔ 播放页的共享封面：盖在导航页、底部浮岛、抽屉与播放页之上。
         SharedCoverFlightOverlay(
             flight = sharedCoverFlight,
@@ -903,6 +967,10 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
+
+
+
+
 
 
 

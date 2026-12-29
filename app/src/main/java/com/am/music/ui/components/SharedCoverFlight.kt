@@ -298,6 +298,18 @@ class SharedCoverFlightState {
         miniCloseAllowed = false
     }
 
+    /** 播放页直接收起时终止未完成的飞行，避免封面停在半空挡住后续点击/绘制。 */
+    internal fun cancelFlight() {
+        job?.cancel()
+        job = null
+        flying = false
+        direction = null
+        dragOverride = null
+        closeSourceFrozen = false
+        miniCloseAllowed = false
+        artworkReady = false
+    }
+
     /** 从播放页返回：只有从悬浮播放器打开过、且拿得到两端位置时才接管。 */
     internal fun startClose(): Boolean {
         if (!miniCloseAllowed) return false
@@ -705,5 +717,6 @@ private fun SharedCoverFlightArt(
 }
 
 private fun Rect.isUsable(): Boolean = isFinite && !isEmpty
+
 
 
