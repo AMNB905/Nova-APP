@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -113,7 +112,6 @@ internal fun AmPlayerCoverPage(
     onOpenSpeedPicker: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onCoverBounds: (Rect) -> Unit,
-    onCoverCoordinates: (LayoutCoordinates) -> Unit = {},
     /** 封面页 ↔ 歌词页共享控件：飞行期间隐藏原位、上报两端包围盒。 */
     hideChrome: (PlayerChromeElement) -> Boolean = { false },
     onChromeBounds: (PlayerChromeElement, Rect) -> Unit = { _, _ -> },
@@ -187,7 +185,6 @@ internal fun AmPlayerCoverPage(
                     cornerRadius = 10.dp,
                     coverHidden = coverHidden,
                     onCoverBounds = onCoverBounds,
-                    onCoverCoordinates = onCoverCoordinates,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

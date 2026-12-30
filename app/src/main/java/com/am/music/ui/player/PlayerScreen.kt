@@ -151,9 +151,6 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         onDispose { viewModel.cancelLyricAlign() }
     }
-    DisposableEffect(sharedCoverFlight) {
-        onDispose { sharedCoverFlight?.detachPlayer() }
-    }
 
     // ---- 封面入场：从悬浮播放器进入时交给根层共享封面，其余入口保留原来的面板内入场 ----
     // 面板从底部升起，封面再额外长一层：从 44% 大小、偏左下、半透明长到原位——
@@ -383,9 +380,9 @@ Box(
         )
         val hideEndpoints = { coverFlight.hidesEndpoints }
         val hideCoverArtwork = {
-            hideEndpoints() || sharedCoverFlight?.hidesPlayerCover == true
+            hideEndpoints() || sharedCoverFlight?.hidesCovers == true
         }
-        val coverCornerPx = with(density) { 10.dp.toPx() }
+
         val chromeFlight = rememberPlayerChromeFlight(
             transition = lyricsTransition,
             coverBounds = coverChrome,
@@ -472,9 +469,6 @@ Box(
                     onOpenSpeedPicker = { showSpeedDialog = true },
                     onOpenSleepTimer = { showSleepDialog = true },
                     onCoverBounds = { rect -> coverBounds = rect },
-                    onCoverCoordinates = { coords ->
-                        sharedCoverFlight?.reportPlayer(coords, coverCornerPx)
-                    },
                     hideChrome = hideChrome,
                     onChromeBounds = onCoverChromeBounds,
                     modifier = layerModifier,
@@ -573,6 +567,3 @@ Box(
         }
     }
 }
-
-
-

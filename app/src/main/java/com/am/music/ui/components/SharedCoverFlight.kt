@@ -1,83 +1,97 @@
 package com.am.music.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.am.music.data.model.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private const val TARGET_LAYOUT_WAIT_MS = 420L
+private const val OPEN_DAMPING = 0.86f
+private const val OPEN_STIFFNESS = 300f
+private const val CLOSE_DAMPING = 0.92f
+private const val CLOSE_STIFFNESS = 420f
+// 与 NeriMotion.spring 的 Float 静止阈值一致，避免最后一帧跳几个像素
+private const val FlightFloatRestThreshold = 0.0005f
+
+private fun flightSpring(dampingRatio: Float, stiffness: Float) =
+    spring<Float>(dampingRatio = dampingRatio, stiffness = stiffness, visibilityThreshold = FlightFloatRestThreshold)
 
 /**
- * 悬浮播放器与播放页之间的一镜到底转场状态。
+ * 直接移植自 NeriPlayer 的 SharedCoverFlightState。
  *
- * 结构与 NeriPlayer 的 `SharedCoverFlightState` 对齐：
- * - 小播放器上报整颗胶囊与封面的窗口坐标，并保留一份解码好的封面位图；
- * - 播放页上报大封面的布局坐标，形变过程中由 `NeriNowPlayingMorph` 自己绘制同一张位图，
- *   从胶囊封面位置连续飞到页面内容缩放后的封面落点；
- * - 位图与两端坐标都齐备后才把两端真实封面隐藏，避免转场中闪图或出现两张封面；
- * - 容器形变进度由 `NeriNowPlayingMorph` 持有并写回，转场中的几何计算都读取同一帧进度。
+ * Continuous cover hand-off between the mini player and Now Playing.
+ *
+ * Both endpoints report window bounds without recomposing; while a flight is active the
+ * real covers are hidden and the morph draws a single bitmap, lerping from the source to
+ * wherever the target currently is (it may still be sliding in).
  */
-val LocalSharedCoverFlight = compositionLocalOf<SharedCoverFlightState?> { null }
-
-internal data class SharedCoverFrame(
-    val bounds: Rect,
-    val cornerPx: Float,
-)
-
 @Stable
 class SharedCoverFlightState {
+    private data class VisualTarget(
+        val token: Any,
+        val coordinates: LayoutCoordinates,
+        val frame: () -> CoverFlightFrame?
+    )
+
     private var sourceBounds: Rect? by mutableStateOf(null)
     private var sourceCornerPx = 0f
+    private var sourceCornerSmoothing = 1f
     private var sourceBitmap: ImageBitmap? by mutableStateOf(null)
+    private var targetBounds: Rect? = null
     private var targetCornerPx = 0f
     private var targetAttached = false
-    private var containerBounds: Rect? by mutableStateOf(null)
+    private var visualTarget by mutableStateOf<VisualTarget?>(null)
+    private var job: Job? = null
+    private var followsMiniPlayerGeometry = false
     private var latestSourceBounds: Rect? = null
     private var latestContainerBounds: Rect? = null
     private var sourceBoundsCorrection: Rect? = null
     private var containerBoundsCorrection: Rect? = null
     private var correctionStartProgress = 0f
+    private var containerBounds: Rect? by mutableStateOf(null)
 
-    /** 播放页大封面的布局坐标；容器形变每帧把它的位置换算到卡片内容坐标系。 */
-    var targetCoordinates: LayoutCoordinates? by mutableStateOf(null)
-        internal set
+    internal val progress = Animatable(0f)
 
-    /** 由容器形变持有的进度 State，保证卡片、封面和隐藏判断读取同一帧进度。 */
-    var nowPlayingMorphProgressState: State<Float>? by mutableStateOf(null)
-
-    val nowPlayingMorphProgress: Float
-        get() = nowPlayingMorphProgressState?.value ?: 0f
-
-    /** 上滑悬浮播放器时跟随手指的形变进度；非 null 表示手指正在拖动。 */
-    var dragOpenProgress: Float? by mutableStateOf(null)
-
-    /** 胶囊底色，容器形变起点使用同一颜色，避免起飞时闪色。 */
-    var miniPlayerContainerColor: Color by mutableStateOf(Color.Unspecified)
-
-    /** 是否由容器形变接管共享封面位图的绘制。 */
-    var linked: Boolean by mutableStateOf(false)
-        private set
-
-    internal var linkedBitmap: ImageBitmap? by mutableStateOf(null)
-        private set
-
-    private var followsMiniPlayerGeometry = false
-
+    /** Window bounds of the whole mini player capsule; the clean style morphs Now Playing from it. */
     val miniPlayerContainerBounds: Rect?
         get() = correctedMiniBounds(containerBounds, containerBoundsCorrection)
 
@@ -87,79 +101,155 @@ class SharedCoverFlightState {
     internal val miniCoverCornerPx: Float
         get() = sourceCornerPx
 
-    val miniCoverBitmap: ImageBitmap?
-        get() = sourceBitmap
-
-    /** 替代封面的位图与两端坐标齐备后才隐藏真实封面。 */
-    val hidesCovers: Boolean
-        get() = linked && linkedBitmap != null && sourceBounds != null &&
-            (targetAttached || targetCoordinates?.isAttached == true)
-
-    val hidesMiniCover: Boolean
-        get() = hidesCovers
-
-    val hidesPlayerCover: Boolean
-        get() = hidesCovers
-
-    fun setMiniCoverBitmap(bitmap: ImageBitmap?) {
-        if (sourceBitmap !== bitmap) sourceBitmap = bitmap
-    }
+    internal val miniCoverCornerSmoothing: Float
+        get() = sourceCornerSmoothing
 
     fun reportMiniPlayerContainer(bounds: Rect) {
         if (bounds.isEmpty) return
         latestContainerBounds = bounds
-        if ((!linked && dragOpenProgress == null) ||
-            (linked && followsMiniPlayerGeometry) ||
-            containerBounds == null
-        ) {
+        if ((!linked && !flying) || (linked && followsMiniPlayerGeometry) || containerBounds == null) {
             containerBounds = bounds
         }
     }
 
-    internal fun reportMiniCover(coordinates: LayoutCoordinates, cornerPx: Float) {
-        if (!coordinates.isAttached) return
-        val bounds = coordinates.boundsInWindow()
+    internal var flightBitmap: ImageBitmap? by mutableStateOf(null)
+        private set
+    var flying: Boolean by mutableStateOf(false)
+        private set
+
+    internal fun reportSource(
+        bounds: Rect,
+        cornerPx: Float,
+        bitmap: ImageBitmap?,
+        continuousCorners: Boolean = true
+    ) {
+        sourceBitmap = bitmap
+        // Nova：封面位图可能比转场晚一帧解码完成，补齐本轮接管的替代封面，避免整段转场没有封面飞行
+        if (linked && linkedBitmap == null && bitmap != null) {
+            linkedBitmap = bitmap
+        }
         if (bounds.isEmpty) return
         latestSourceBounds = bounds
-        if ((!linked && dragOpenProgress == null) ||
-            (linked && followsMiniPlayerGeometry) ||
-            sourceBounds == null
-        ) {
+        // 展开保留静止起点，关闭时跟随重新入场的 Mini，避免交还时跳到另一个位置
+        if ((!linked && !flying) || (linked && followsMiniPlayerGeometry) || sourceBounds == null) {
             sourceBounds = bounds
             sourceCornerPx = cornerPx
+            sourceCornerSmoothing = if (continuousCorners) 1f else 0f
         }
     }
 
-    internal fun reportPlayer(coordinates: LayoutCoordinates, cornerPx: Float) {
-        if (!coordinates.isAttached) return
-        targetCoordinates = coordinates
+    internal fun clearArtwork() {
+        sourceBitmap = null
+        linkedBitmap = null
+        flightBitmap = null
+    }
+
+    internal fun reportTarget(bounds: Rect, cornerPx: Float) {
+        if (bounds.isEmpty) return
+        targetBounds = bounds
         targetCornerPx = cornerPx
         targetAttached = true
     }
 
-    internal fun detachPlayer() {
+    internal fun detachTarget() {
         targetAttached = false
         targetCoordinates = null
     }
 
-    internal fun targetFrameIn(coordinates: LayoutCoordinates): SharedCoverFrame? {
+    internal fun reportVisualTarget(
+        token: Any,
+        coordinates: LayoutCoordinates,
+        frame: () -> CoverFlightFrame?
+    ) {
+        if (coordinates.isAttached) visualTarget = VisualTarget(token, coordinates, frame)
+    }
+
+    internal fun detachVisualTarget(token: Any) {
+        if (visualTarget?.token === token) visualTarget = null
+    }
+
+    private fun hasVisualTarget(): Boolean = visualTarget?.let {
+        it.coordinates.isAttached && it.frame()?.bounds?.isFiniteBounds() == true
+    } == true
+
+    internal fun targetFrameIn(coordinates: LayoutCoordinates): CoverFlightFrame? {
+        visualTargetFrame(coordinates)?.let { return it }
         val target = targetCoordinates ?: return null
         if (!coordinates.isAttached || !target.isAttached ||
             coordinates.findRootCoordinates() !== target.findRootCoordinates()
-        ) {
-            return null
-        }
+        ) return null
         val bounds = coordinates.localBoundingBoxOf(target, clipBounds = false)
-        if (!bounds.isFinite || bounds.isEmpty) return null
-        return SharedCoverFrame(bounds, targetCornerPx)
+        return bounds.takeIf(Rect::isFiniteBounds)?.let { CoverFlightFrame(it, targetCornerPx) }
     }
+
+    private fun visualTargetFrame(destination: LayoutCoordinates? = null): CoverFlightFrame? {
+        val target = visualTarget ?: return null
+        val owner = target.coordinates
+        if (!owner.isAttached) return null
+        if (destination != null && (!destination.isAttached ||
+                destination.findRootCoordinates() !== owner.findRootCoordinates())
+        ) return null
+        val frame = target.frame() ?: return null
+        if (!frame.bounds.isFiniteBounds()) return null
+        fun map(point: Offset): Offset = if (destination == null) owner.localToWindow(point)
+            else destination.localPositionOf(owner, point)
+        val a = map(frame.bounds.topLeft)
+        val b = map(frame.bounds.topRight)
+        val c = map(frame.bounds.bottomLeft)
+        val d = map(frame.bounds.bottomRight)
+        val bounds = Rect(
+            minOf(a.x, b.x, c.x, d.x), minOf(a.y, b.y, c.y, d.y),
+            maxOf(a.x, b.x, c.x, d.x), maxOf(a.y, b.y, c.y, d.y)
+        )
+        if (!bounds.isFiniteBounds()) return null
+        val scale = min(bounds.width / frame.bounds.width, bounds.height / frame.bounds.height)
+        return frame.copy(bounds = bounds, cornerPx = frame.cornerPx * scale)
+    }
+
+    /** Live layout coordinates of the Now Playing artwork, for transforms that move it. */
+    var targetCoordinates: LayoutCoordinates? by mutableStateOf(null)
+        internal set
+
+    val miniCoverBitmap: ImageBitmap?
+        get() = sourceBitmap
+
+    /**
+     * Hands progress to an external driver (the clean container morph): covers stay hidden
+     * and the driver draws the artwork itself until [endLinked].
+     */
+    /** Upward drag on the mini player, 0..1; non-null while the finger is down. */
+    var dragOpenProgress: Float? by mutableStateOf(null)
+
+    /** Resting fill of the mini player capsule, so the morph card can start from the same color. */
+    var miniPlayerContainerColor: Color by mutableStateOf(Color.Unspecified)
+
+    // 底层缩放、遮挡判断和封面都读同一帧，异步复制进度会让底层慢一拍
+    internal var nowPlayingMorphProgressState: State<Float>? by mutableStateOf(null)
+    val nowPlayingMorphProgress: Float
+        get() = nowPlayingMorphProgressState?.value ?: 0f
+
+    /** Set while the clean container morph draws the artwork itself. */
+    var linked: Boolean by mutableStateOf(false)
+        private set
+
+    internal var linkedBitmap: ImageBitmap? by mutableStateOf(null)
+        private set
+
+    /** 替代封面的位图和两端坐标齐备后才隐藏真实封面 */
+    val hidesCovers: Boolean
+        get() = (flying && flightBitmap != null) || (linked && linkedBitmap != null && sourceBounds != null &&
+            (hasVisualTarget() || targetCoordinates?.isAttached == true))
 
     fun beginLinked(
         preferredBitmap: ImageBitmap? = null,
-        followMiniPlayerGeometry: Boolean = false,
+        followMiniPlayerGeometry: Boolean = false
     ) {
         updateMiniPlayerGeometryMode(followMiniPlayerGeometry)
         if (linked) return
+        // a Material flight must not keep painting its bitmap under the morph
+        job?.cancel()
+        flying = false
+        // 固定本轮接管条件，避免图片回调在动画中途切换真实封面与替代封面
         linkedBitmap = preferredBitmap ?: sourceBitmap
         linked = true
     }
@@ -206,33 +296,156 @@ class SharedCoverFlightState {
     private fun miniBoundsDifference(frozen: Rect?, live: Rect?): Rect? {
         if (frozen == null || live == null || frozen == live) return null
         return Rect(
-            frozen.left - live.left,
-            frozen.top - live.top,
-            frozen.right - live.right,
-            frozen.bottom - live.bottom,
+            frozen.left - live.left, frozen.top - live.top,
+            frozen.right - live.right, frozen.bottom - live.bottom
         )
     }
 
     private fun correctedMiniBounds(bounds: Rect?, correction: Rect?): Rect? {
         if (bounds == null || correction == null) return bounds
+        // 反向先保留已画出的端点，再随剩余关闭进度交还实时 Mini 几何
         val p = nowPlayingMorphProgress
         val remaining = (p / correctionStartProgress).coerceIn(0f, 1f)
         if (remaining == 0f) return bounds
         return Rect(
-            bounds.left + correction.left * remaining,
-            bounds.top + correction.top * remaining,
-            bounds.right + correction.right * remaining,
-            bounds.bottom + correction.bottom * remaining,
+            bounds.left + correction.left * remaining, bounds.top + correction.top * remaining,
+            bounds.right + correction.right * remaining, bounds.bottom + correction.bottom * remaining
         )
+    }
+
+    fun open(scope: CoroutineScope, preferredBitmap: ImageBitmap? = null) {
+        val bitmap = preferredBitmap ?: sourceBitmap ?: return
+        if (sourceBounds == null) return
+        job?.cancel()
+        flightBitmap = bitmap
+        flying = true
+        targetAttached = false
+        job = scope.launch {
+            try {
+                progress.snapTo(0f)
+                val ready = withTimeoutOrNull(TARGET_LAYOUT_WAIT_MS) {
+                    while (!targetAttached && !hasVisualTarget()) withFrameNanos { }
+                    true
+                } == true
+                if (!ready) return@launch
+                progress.animateTo(1f, flightSpring(OPEN_DAMPING, OPEN_STIFFNESS))
+            } finally {
+                flying = false
+            }
+        }
+    }
+
+    fun close(scope: CoroutineScope, preferredBitmap: ImageBitmap? = null) {
+        if ((!targetAttached && !hasVisualTarget()) || sourceBounds == null) return
+        val bitmap = preferredBitmap ?: sourceBitmap ?: return
+        job?.cancel()
+        flightBitmap = bitmap
+        flying = true
+        job = scope.launch {
+            try {
+                if (progress.value < 0.5f) progress.snapTo(1f)
+                progress.animateTo(0f, flightSpring(CLOSE_DAMPING, CLOSE_STIFFNESS))
+            } finally {
+                flying = false
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        flying = false
+    }
+
+    internal fun currentFrame(): CoverFlightFrame? {
+        val source = sourceBounds ?: return null
+        val targetFrame = visualTargetFrame()
+            ?: targetBounds?.let { CoverFlightFrame(it, targetCornerPx) } ?: return null
+        val fraction = progress.value
+        return CoverFlightFrame(
+            bounds = lerp(source, targetFrame.bounds, fraction),
+            cornerPx = sourceCornerPx + (targetFrame.cornerPx - sourceCornerPx) * fraction,
+            continuousCorners = targetFrame.continuousCorners,
+            cornerSmoothing = sourceCornerSmoothing +
+                (targetFrame.cornerSmoothing - sourceCornerSmoothing) * fraction
+        )
+    }
+
+    // ---- Nova compatibility aliases used by legacy mini bars ----
+
+    val hidesMiniCover: Boolean
+        get() = hidesCovers
+
+    fun setMiniCoverBitmap(bitmap: ImageBitmap?) {
+        sourceBitmap = bitmap
+    }
+
+    internal fun reportMiniCover(coordinates: LayoutCoordinates, cornerPx: Float) {
+        if (!coordinates.isAttached) return
+        reportSource(coordinates.boundsInWindow(), cornerPx, sourceBitmap)
+    }
+
+    internal fun reportPlayer(coordinates: LayoutCoordinates, cornerPx: Float) {
+        if (!coordinates.isAttached) return
+        targetCoordinates = coordinates
+        reportTarget(coordinates.boundsInWindow(), cornerPx)
     }
 }
 
-private const val CoverFlightBitmapMaxDimension = 768
+internal data class CoverFlightFrame(
+    val bounds: Rect,
+    val cornerPx: Float,
+    val continuousCorners: Boolean = true,
+    val cornerSmoothing: Float = if (continuousCorners) 1f else 0f
+)
+
+private fun Rect.isFiniteBounds(): Boolean = isFinite && !isEmpty
+
+val LocalSharedCoverFlight = staticCompositionLocalOf<SharedCoverFlightState?> { null }
+
+
+private fun lerp(start: Rect, stop: Rect, fraction: Float): Rect = Rect(
+    offset = lerp(start.topLeft, stop.topLeft, fraction),
+    size = Size(
+        width = start.width + (stop.width - start.width) * fraction,
+        height = start.height + (stop.height - start.height) * fraction
+    )
+)
+
+/** Marks the mini player cover as the flight origin and hides it while a flight runs. */
+fun Modifier.sharedCoverSource(
+    cornerRadius: Dp,
+    bitmap: ImageBitmap?,
+    continuousCorners: Boolean = true
+): Modifier = composed {
+    val state = LocalSharedCoverFlight.current ?: return@composed this
+    val cornerPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    this
+        .onGloballyPositioned { coordinates ->
+            state.reportSource(coordinates.boundsInWindow(), cornerPx, bitmap, continuousCorners)
+        }
+        .graphicsLayer { alpha = if (state.hidesCovers) 0f else 1f }
+}
+
+/** Marks the Now Playing cover as the flight destination and hides it while a flight runs. */
+fun Modifier.sharedCoverTarget(cornerRadius: Dp): Modifier = composed {
+    val state = LocalSharedCoverFlight.current ?: return@composed this
+    val cornerPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    DisposableEffect(state) {
+        onDispose { state.detachTarget() }
+    }
+    this
+        .onGloballyPositioned { coordinates ->
+            state.targetCoordinates = coordinates
+            state.reportTarget(coordinates.boundsInWindow(), cornerPx)
+        }
+        .graphicsLayer { alpha = if (state.hidesCovers) 0f else 1f }
+}
+
+private const val CoverFlightBitmapMaxDimension = 512
 
 /**
- * 当前歌曲用于跨页飞行的封面位图。小播放器常驻在底部，切歌后提前解码好，
- * 点击或上滑时容器形变可直接拿这张位图绘制，不会在起飞瞬间临时加载。
- * 自定义封面带用户裁剪变换，交给页面自身封面随内容缩放，保持原样。
+ * 当前歌曲用于跨页飞行的封面位图：与 NeriPlayer 一致，解码成不超过 512px 的普通位图，
+ * 关闭硬件位图并保留独立副本，避免转场途中临时读显存或拿到被回收的 Drawable。
  */
 @Composable
 internal fun rememberMiniCoverBitmap(song: Song?): ImageBitmap? {
@@ -256,7 +469,35 @@ internal fun rememberMiniCoverBitmap(song: Song?): ImageBitmap? {
             .memoryCacheKey(coverArtMemoryCacheKey(model, CoverFlightBitmapMaxDimension))
             .build()
         val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
-        frame = (result?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+        frame = result?.drawable?.let(::resolveMiniCoverBitmap)
     }
     return frame
 }
+
+private fun resolveMiniCoverBitmap(drawable: Drawable): ImageBitmap? = runCatching {
+    val maxDimension = CoverFlightBitmapMaxDimension
+    if (drawable is BitmapDrawable) {
+        val source = drawable.bitmap
+        val scale = min(
+            maxDimension.toFloat() / source.width.coerceAtLeast(1),
+            maxDimension.toFloat() / source.height.coerceAtLeast(1)
+        ).coerceAtMost(1f)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).roundToInt().coerceAtLeast(1),
+                (source.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            source
+        }
+        if (scaled.isRecycled) null else scaled.copy(Bitmap.Config.ARGB_8888, false)?.asImageBitmap()
+    } else {
+        drawable.toBitmap(
+            width = maxDimension,
+            height = maxDimension,
+            config = Bitmap.Config.ARGB_8888
+        ).asImageBitmap()
+    }
+}.getOrNull()

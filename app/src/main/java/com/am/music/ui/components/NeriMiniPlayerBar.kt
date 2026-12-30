@@ -142,13 +142,11 @@ fun NeriMiniPlayerBar(
 
     val shape = RoundedCornerShape(22.dp)
     val coverShape = RoundedCornerShape(10.dp)
-    val coverCornerPx = with(density) { 10.dp.toPx() }
     val coverBitmap = rememberMiniCoverBitmap(song)
     val miniContentColor = MaterialTheme.colorScheme.onSurface
     val capsuleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     SideEffect {
         sharedCoverFlight?.miniPlayerContainerColor = capsuleColor
-        sharedCoverFlight?.setMiniCoverBitmap(coverBitmap)
     }
 
     val swipeOffset = remember { Animatable(0f) }
@@ -313,16 +311,8 @@ fun NeriMiniPlayerBar(
                 Box(
                     modifier = Modifier
                         .size(NeriMiniPlayerDefaults.CoverSize)
-                        .onGloballyPositioned { coords ->
-                            sharedCoverFlight?.reportMiniCover(coords, coverCornerPx)
-                        }
-                        .then(
-                            if (sharedCoverFlight != null) {
-                                Modifier.graphicsLayer {
-                                    alpha = if (sharedCoverFlight.hidesMiniCover) 0f else 1f
-                                }
-                            } else Modifier
-                        ),
+                        // 原版 NeriPlayer 的悬浮播放器封面接入点：上报窗口坐标与封面位图，飞行期间隐藏真实封面
+                        .sharedCoverSource(10.dp, coverBitmap),
                     contentAlignment = Alignment.Center
                 ) {
                     if (song != null) {
@@ -457,5 +447,3 @@ private fun NeriMiniIconButton(
         content()
     }
 }
-
-

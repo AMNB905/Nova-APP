@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.am.music.data.cover.CustomCover
 import com.am.music.data.model.Song
 import com.am.music.ui.components.AlbumArt
+import com.am.music.ui.components.sharedCoverTarget
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressScale
 import kotlinx.coroutines.launch
@@ -106,8 +107,6 @@ internal fun PlayerCoverStage(
     coverHidden: () -> Boolean = { false },
     /** 大封面在根布局里的位置，用于取「一镜到底」的起点。 */
     onCoverBounds: (Rect) -> Unit = {},
-    /** 同一颗大封面的实时布局坐标，供跨页面悬浮播放器转场逐帧跟随。 */
-    onCoverCoordinates: (LayoutCoordinates) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val coverShape = RoundedCornerShape(cornerRadius)
@@ -357,7 +356,6 @@ internal fun PlayerCoverStage(
                             .size(coverSize)
                             .onGloballyPositioned { coords ->
                                 onCoverBounds(coords.boundsInRoot())
-                                onCoverCoordinates(coords)
                             }
                             .pressScale(0.97f),
                     ) {
@@ -394,6 +392,16 @@ internal fun PlayerCoverStage(
                 }
             }
         }
+
+        // 原版 NeriPlayer 的 sharedCoverTarget 接入点：固定在封面的休息位置上报目标坐标，
+        // 不随 AnimatedContent 换歌重复挂载，避免旧内容销毁时把新封面的目标坐标清掉。
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = -reflectionShift)
+                .size(coverSize)
+                .sharedCoverTarget(cornerRadius),
+        )
     }
 }
 

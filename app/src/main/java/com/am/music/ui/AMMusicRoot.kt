@@ -121,7 +121,8 @@ import com.am.music.ui.components.NeriGlassTabBar
 import com.am.music.ui.components.NeriMiniPlayerBar
 import com.am.music.ui.components.NeriMiniPlayerDefaults
 import com.am.music.ui.components.NeriTabItem
-import com.am.music.ui.components.NeriNowPlayingMorph
+import com.am.music.ui.components.NowPlayingContainerMorph
+import com.am.music.ui.components.rememberNowPlayingMorphState
 import com.am.music.ui.glass.AdvancedBlurQuality
 import com.am.music.ui.glass.AdvancedGlassController
 import com.am.music.ui.glass.AdvancedGlassHost
@@ -225,12 +226,18 @@ fun AMMusicRoot(container: AppContainer) {
     var playerDragSession by remember { mutableStateOf(false) }
     var playerFromMini by remember { mutableStateOf(false) }
     var playerMorphSession by remember { mutableStateOf(false) }
-    var playerEnterAnimation by remember { mutableStateOf(false) }
     var playerShowLyrics by rememberSaveable { mutableStateOf(false) }
     val nestedPlayerRoutes = remember {
         setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
     }
     val playerShowing = playerMounted && currentRoute !in nestedPlayerRoutes
+    // 直接移植 NeriPlayer 的容器形变状态机：visible 驱动打开，手指拖动走 dragOpenProgress，
+    // 关闭动画结束后 mounted 才会变 false，播放页保留到收起完成。
+    val morphState = rememberNowPlayingMorphState(
+        visible = playerVisible && playerMorphSession,
+        flight = sharedCoverFlight,
+        artwork = { sharedCoverFlight.miniCoverBitmap },
+    )
 
     val resetPlayer: () -> Unit = {
         playerMounted = false
@@ -238,7 +245,6 @@ fun AMMusicRoot(container: AppContainer) {
         playerFromMini = false
         playerDragSession = false
         playerMorphSession = false
-        playerEnterAnimation = false
         playerShowLyrics = false
         sharedCoverFlight.dragOpenProgress = null
         sharedCoverFlight.endLinked()
@@ -249,12 +255,17 @@ fun AMMusicRoot(container: AppContainer) {
             if (navController.currentDestination?.route in nestedPlayerRoutes) {
                 navController.popBackStack()
             }
-            sharedCoverFlight.endLinked()
-            sharedCoverFlight.dragOpenProgress = null
-            playerFromMini = false
-            playerDragSession = false
-            playerMorphSession = false
-            playerEnterAnimation = false
+            val keepMorph = playerMorphSession && morphState.mounted
+            if (keepMorph) {
+                playerDragSession = false
+                sharedCoverFlight.dragOpenProgress = null
+            } else {
+                sharedCoverFlight.endLinked()
+                sharedCoverFlight.dragOpenProgress = null
+                playerFromMini = false
+                playerDragSession = false
+                playerMorphSession = false
+            }
             playerShowLyrics = false
             playerMounted = true
             playerVisible = true
@@ -263,22 +274,34 @@ fun AMMusicRoot(container: AppContainer) {
 
     val closePlayer: () -> Unit = {
         if (playerVisible) playerVisible = false
-        // 从悬浮播放器形变进入的播放页由 NeriNowPlayingMorph 负责收回到胶囊，
-        // 收尾完成后回调 resetPlayer；其他入口直接关闭。
+        // 从悬浮播放器形变进入的播放页由 Neri 容器形变负责收回到胶囊；
+        // 其他入口直接关闭。
         if (playerMounted && !playerMorphSession) {
             resetPlayer()
         }
     }
 
-    // 进入队列、歌词 MV、歌词卡片等嵌套页时收起播放页转场状态；
+    // 进入队列、歌词 MV、歌词卡片等嵌套页时清理拖动状态；morphState 本身保留，
     // 返回时直接显示完整播放页，不重播开合形变。
     LaunchedEffect(playerShowing) {
-        if (!playerShowing) {
-            playerEnterAnimation = false
-            if (playerDragSession) {
-                playerDragSession = false
-                sharedCoverFlight.dragOpenProgress = null
-            }
+        if (!playerShowing && playerDragSession) {
+            playerDragSession = false
+            sharedCoverFlight.dragOpenProgress = null
+        }
+    }
+
+    // 形变关闭动画结束后卸载播放页（对应 NeriPlayer 由 morphState.mounted 决定内容是否保留）。
+    LaunchedEffect(
+        playerMounted,
+        playerVisible,
+        playerMorphSession,
+        morphState.mounted,
+        sharedCoverFlight.dragOpenProgress,
+    ) {
+        if (playerMounted && playerMorphSession && !playerVisible &&
+            !morphState.mounted && sharedCoverFlight.dragOpenProgress == null
+        ) {
+            resetPlayer()
         }
     }
     // 歌词 MV 是全屏横屏页面，不属于主界面层级：进入后强制把全局侧边栏收回去，
@@ -657,7 +680,6 @@ fun AMMusicRoot(container: AppContainer) {
                                             playerFromMini = true
                                             playerDragSession = false
                                             playerMorphSession = true
-                                            playerEnterAnimation = true
                                             playerShowLyrics = false
                                             playerMounted = true
                                             playerVisible = true
@@ -668,7 +690,6 @@ fun AMMusicRoot(container: AppContainer) {
                                             playerDragSession = true
                                             playerMorphSession = true
                                             playerFromMini = true
-                                            playerEnterAnimation = true
                                             playerShowLyrics = false
                                             playerMounted = true
                                         }
@@ -753,19 +774,15 @@ fun AMMusicRoot(container: AppContainer) {
                 }
             }
             if (playerMorphSession) {
-                NeriNowPlayingMorph(
-                    visible = playerVisible,
-                    animateIn = playerEnterAnimation,
-                    flight = sharedCoverFlight,
-                    artwork = { sharedCoverFlight.miniCoverBitmap },
-                    showReflection = cover3D,
-                    onOpenSettled = {
-                        if (playerMounted) playerEnterAnimation = false
-                    },
-                    onClosed = { resetPlayer() },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    playerContent()
+                if (morphState.mounted) {
+                    NowPlayingContainerMorph(
+                        morph = morphState,
+                        flight = sharedCoverFlight,
+                        capsuleInWindow = { sharedCoverFlight.miniPlayerContainerBounds },
+                        showReflection = cover3D,
+                    ) {
+                        playerContent()
+                    }
                 }
             } else {
                 playerContent()
@@ -909,22 +926,3 @@ private fun Context.findActivity(): Activity? {
     }
     return context as? Activity
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
