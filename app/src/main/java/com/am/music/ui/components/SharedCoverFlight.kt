@@ -1,6 +1,11 @@
 package com.am.music.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.animation.core.Animatable
@@ -36,10 +41,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.am.music.data.cover.CustomCover
 import com.am.music.data.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
@@ -502,7 +510,18 @@ private const val CoverFlightBitmapMaxDimension = 512
 internal fun rememberMiniCoverBitmap(song: Song?): ImageBitmap? {
     if (song == null) return null
     val custom = rememberCustomCover(song.key)?.takeIf { it.songKey == song.key && it.fileExists() }
-    if (custom != null) return null
+    if (custom != null) {
+        val key = remember(song.key, custom.path, custom.transform) {
+            Triple(song.key, custom.path, custom.transform)
+        }
+        var frame by remember(key) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(key) {
+            frame = withContext(Dispatchers.IO) {
+                runCatching { loadCustomCoverBitmap(custom) }.getOrNull()
+            }
+        }
+        return frame
+    }
     val context = LocalContext.current
     val model = rememberUriModel(song.artworkUri, prefetch = false)
     val key = remember(song.key, song.artworkUri, model) { Triple(song.key, song.artworkUri, model) }
@@ -523,6 +542,43 @@ internal fun rememberMiniCoverBitmap(song: Song?): ImageBitmap? {
         frame = result?.drawable?.let(::resolveMiniCoverBitmap)
     }
     return frame
+}
+
+/** 自定义封面按播放页相同的居中裁切 + 用户缩放/偏移渲染成方形位图，供共享封面飞行。 */
+private fun loadCustomCoverBitmap(custom: CustomCover): ImageBitmap? {
+    if (!custom.fileExists()) return null
+    val max = CoverFlightBitmapMaxDimension
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(custom.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    val minSide = min(bounds.outWidth, bounds.outHeight)
+    while (minSide / (sample * 2) >= max) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val source = runCatching { BitmapFactory.decodeFile(custom.path, options) }.getOrNull() ?: return null
+    return try {
+        val side = min(source.width, source.height).coerceAtLeast(1)
+        val cropLeft = (source.width - side) / 2
+        val cropTop = (source.height - side) / 2
+        val out = Bitmap.createBitmap(max, max, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        val srcRect = android.graphics.Rect(cropLeft, cropTop, cropLeft + side, cropTop + side)
+        val dstRect = RectF(0f, 0f, max.toFloat(), max.toFloat())
+        val transform = custom.transform
+        val matrix = Matrix()
+        matrix.postScale(transform.scale, transform.scale, max / 2f, max / 2f)
+        matrix.postTranslate(transform.offsetX * max, transform.offsetY * max)
+        canvas.save()
+        canvas.concat(matrix)
+        canvas.drawBitmap(source, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+        out.asImageBitmap()
+    } catch (_: Throwable) {
+        null
+    } finally {
+        runCatching { if (!source.isRecycled) source.recycle() }
+    }
 }
 
 private fun resolveMiniCoverBitmap(drawable: Drawable): ImageBitmap? = runCatching {

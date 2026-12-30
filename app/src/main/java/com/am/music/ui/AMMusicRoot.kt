@@ -121,8 +121,8 @@ import com.am.music.ui.components.NeriGlassTabBar
 import com.am.music.ui.components.NeriMiniPlayerBar
 import com.am.music.ui.components.NeriMiniPlayerDefaults
 import com.am.music.ui.components.NeriTabItem
-import com.am.music.ui.components.NowPlayingContainerMorph
-import com.am.music.ui.components.rememberNowPlayingMorphState
+import com.am.music.ui.components.PlayerSlideTransition
+import com.am.music.ui.components.rememberPlayerSlideTransitionState
 import com.am.music.ui.glass.AdvancedBlurQuality
 import com.am.music.ui.glass.AdvancedGlassController
 import com.am.music.ui.glass.AdvancedGlassHost
@@ -231,9 +231,8 @@ fun AMMusicRoot(container: AppContainer) {
         setOf(Screen.Queue.route, Screen.LyricMv.route, Screen.LyricCard.route)
     }
     val playerShowing = playerMounted && currentRoute !in nestedPlayerRoutes
-    // 直接移植 NeriPlayer 的容器形变状态机：visible 驱动打开，手指拖动走 dragOpenProgress，
-    // 关闭动画结束后 mounted 才会变 false，播放页保留到收起完成。
-    val morphState = rememberNowPlayingMorphState(
+    // 恢复 0.8.93 之前的过渡：页面从下方展开、共享封面独立飞行；上滑时二者跟随手指
+    val morphState = rememberPlayerSlideTransitionState(
         visible = playerVisible && playerMorphSession,
         flight = sharedCoverFlight,
         artwork = { sharedCoverFlight.miniCoverBitmap },
@@ -736,56 +735,59 @@ fun AMMusicRoot(container: AppContainer) {
             }
         }
 
-        // 播放页覆盖层：点击、上滑、返回都走 Neri 容器形变与共享封面飞行。
+        // 播放页覆盖层：悬浮播放器进入时页面从下方展开，共享封面与倒影独立飞向播放页大封面。
+        // CompositionLocalProvider 必须罩住播放页覆盖层，否则 PlayerScreen / PlayerCoverStage
+        // 读不到共享飞行状态，目标坐标不上报，飞行封面不会出现。
         if (playerShowing) {
-            val playerContent: @Composable () -> Unit = {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // 吃掉页面空白区域的触摸，避免透到底下的悬浮播放器 / Tab 栏。
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        event.changes.forEach { it.consume() }
-                                        if (event.changes.none { it.pressed }) break
+            CompositionLocalProvider(LocalSharedCoverFlight provides sharedCoverFlight) {
+                val playerContent: @Composable () -> Unit = {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // 吃掉页面空白区域的触摸，避免透到底下的悬浮播放器 / Tab 栏。
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        down.consume()
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            event.changes.forEach { it.consume() }
+                                            if (event.changes.none { it.pressed }) break
+                                        }
                                     }
                                 }
-                            }
-                    )
-                    PlayerScreen(
-                        container = container,
-                        onBack = closePlayer,
-                        onOpenQueue = { navController.navigate(Screen.Queue.route) },
-                        onOpenLyricMv = {
-                            navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
-                        },
-                        onOpenLyricCard = {
-                            navController.navigate(Screen.LyricCard.route) { launchSingleTop = true }
-                        },
-                        showLyrics = playerShowLyrics,
-                        onShowLyricsChange = { playerShowLyrics = it },
-                        skipCoverEntry = playerFromMini || playerMorphSession,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-            if (playerMorphSession) {
-                if (morphState.mounted) {
-                    NowPlayingContainerMorph(
-                        morph = morphState,
-                        flight = sharedCoverFlight,
-                        capsuleInWindow = { sharedCoverFlight.miniPlayerContainerBounds },
-                        showReflection = cover3D,
-                    ) {
-                        playerContent()
+                        )
+                        PlayerScreen(
+                            container = container,
+                            onBack = closePlayer,
+                            onOpenQueue = { navController.navigate(Screen.Queue.route) },
+                            onOpenLyricMv = {
+                                navController.navigate(Screen.LyricMv.route) { launchSingleTop = true }
+                            },
+                            onOpenLyricCard = {
+                                navController.navigate(Screen.LyricCard.route) { launchSingleTop = true }
+                            },
+                            showLyrics = playerShowLyrics,
+                            onShowLyricsChange = { playerShowLyrics = it },
+                            skipCoverEntry = playerFromMini || playerMorphSession,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
-            } else {
-                playerContent()
+                if (playerMorphSession) {
+                    if (morphState.mounted) {
+                        PlayerSlideTransition(
+                            transition = morphState,
+                            flight = sharedCoverFlight,
+                            showReflection = cover3D,
+                        ) {
+                            playerContent()
+                        }
+                    }
+                } else {
+                    playerContent()
+                }
             }
         }
 

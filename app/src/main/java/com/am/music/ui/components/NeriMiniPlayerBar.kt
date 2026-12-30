@@ -138,6 +138,8 @@ fun NeriMiniPlayerBar(
     val capsuleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
     SideEffect {
         sharedCoverFlight?.miniPlayerContainerColor = capsuleColor
+        // 换歌后即使位置没变也要把最新封面位图交给飞行状态，关闭时才能飞回当前歌曲的封面
+        sharedCoverFlight?.setMiniCoverBitmap(coverBitmap)
     }
 
     val swipeOffset = remember { Animatable(0f) }
