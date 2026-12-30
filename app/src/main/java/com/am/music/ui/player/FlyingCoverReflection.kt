@@ -13,11 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -81,7 +83,19 @@ internal fun FlyingCoverReflectionArt(
                 // 否则会被居中裁剪成封面中间 30%，落位时倒影会跳一下。
                 .wrapContentHeight(Alignment.Top, unbounded = true)
                 .requiredSize(baseSideDp)
-                .graphicsLayer { scaleY = -1f },
+                // 绘制阶段同步翻转，避免首帧图层变换未生效时倒影先显示成未翻转的封面。
+                .drawWithContent {
+                    val content = { drawContent() }
+                    withTransform({
+                        scale(
+                            scaleX = 1f,
+                            scaleY = -1f,
+                            pivot = Offset(size.width / 2f, size.height / 2f),
+                        )
+                    }) {
+                        content()
+                    }
+                },
         ) {
             when {
                 custom != null -> {

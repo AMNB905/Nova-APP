@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -483,7 +485,20 @@ private fun Reflection(
                 // 保持完整封面尺寸翻转，露出的才是封面最底部 30% 的镜像。
                 .wrapContentHeight(Alignment.Top, unbounded = true)
                 .requiredSize(side)
-                .graphicsLayer { scaleY = -1f },
+                // 直接在绘制阶段上下翻转，不再依赖 graphicsLayer 的 scaleY：
+                // 图层变换首帧可能还没生效，会先露出未翻转的封面内容再变成镜像。
+                .drawWithContent {
+                    val content = { drawContent() }
+                    withTransform({
+                        scale(
+                            scaleX = 1f,
+                            scaleY = -1f,
+                            pivot = Offset(size.width / 2f, size.height / 2f),
+                        )
+                    }) {
+                        content()
+                    }
+                },
         ) {
             art()
         }

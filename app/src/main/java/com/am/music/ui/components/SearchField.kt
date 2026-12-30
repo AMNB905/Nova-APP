@@ -67,6 +67,9 @@ fun SearchField(
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
     verticalPadding: Dp = 11.dp,
     innerHorizontalPadding: Dp = 14.dp,
+    /** 可选：由外部持有 TextFieldValue（跨页面切换时保留光标/选区/输入法组合区）。 */
+    valueState: TextFieldValue? = null,
+    onValueStateChange: ((TextFieldValue) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val submit: () -> Unit = {
@@ -81,11 +84,12 @@ fun SearchField(
         mutableStateOf(TextFieldValue(query, TextRange(query.length)))
     }
     // 外部值变化（清空、点历史词、换一批等）同步进来；正在组合时不动，等 IME 上屏后再对齐
-    LaunchedEffect(query) {
-        if (query != innerValue.text) {
+    LaunchedEffect(query, valueState == null) {
+        if (valueState == null && query != innerValue.text) {
             innerValue = TextFieldValue(query, TextRange(query.length))
         }
     }
+    val currentValue = valueState ?: innerValue
 
     Row(
         modifier = modifier
@@ -104,10 +108,14 @@ fun SearchField(
         )
         Spacer(Modifier.width(12.dp))
         BasicTextField(
-            value = innerValue,
-            onValueChange = {
-                innerValue = it
-                onQueryChange(it.text)
+            value = currentValue,
+            onValueChange = { newValue ->
+                if (valueState != null) {
+                    onValueStateChange?.invoke(newValue)
+                } else {
+                    innerValue = newValue
+                }
+                onQueryChange(newValue.text)
             },
             modifier = Modifier
                 .weight(1f)

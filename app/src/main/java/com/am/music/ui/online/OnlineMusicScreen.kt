@@ -49,18 +49,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,7 +84,6 @@ import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.pressFeedback
 import com.am.music.ui.theme.pressScale
-import kotlinx.coroutines.delay
 
 /**
  * 推荐页（原在线页）：Coda 风格发现页 + Coda 搜索单曲列表。
@@ -116,52 +116,19 @@ fun OnlineMusicScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var pendingSearchFocus by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
-    // 推荐页内联搜索框和搜索页搜索框是同一个输入节点：第一个字触发整页切换时
-    // 通过 movableContent 把输入框连同焦点、选区、IME 连接整体搬过去，
-    // 不再销毁旧输入框重挂新输入框（那会导致键盘收起、光标跳回开头）。
-    val latestUiState = rememberUpdatedState(uiState)
-    val latestSearchPage = rememberUpdatedState(searching)
-    val latestKeyboard = rememberUpdatedState(keyboard)
-    val searchFieldContent = remember {
-        movableContentOf {
-            val state = latestUiState.value
-            val searchPage = latestSearchPage.value
-            val kb = latestKeyboard.value
-            SearchField(
-                query = state.query,
-                onQueryChange = { value ->
-                    val wasBlank = state.query.isBlank()
-                    viewModel.onQueryChange(value)
-                    // 内联搜索框输入第一个字会切到搜索页：优先靠 movableContent
-                    // 的原生焦点交接；这里再加一层兜底，确保键盘不收起、光标留在末尾。
-                    if (wasBlank && value.isNotBlank()) pendingSearchFocus = true
-                },
-                onSearch = {
-                    kb?.hide()
-                    viewModel.search()
-                },
-                onClear = {
-                    kb?.hide()
-                    viewModel.resetSearch()
-                    if (!searchPage && searchOpen) pendingSearchFocus = true
-                },
-                placeholder = "搜索歌曲、歌手",
-                focusRequester = searchFocus,
-                shape = if (searchPage) RoundedCornerShape(12.dp) else RoundedCornerShape(22.dp),
-                horizontalPadding = if (searchPage) CodaSearchPageInset else 20.dp,
-                containerColor = if (searchPage) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                },
-                verticalPadding = if (searchPage) 13.dp else 11.dp,
-                innerHorizontalPadding = if (searchPage) 16.dp else 14.dp,
-            )
+    // 推荐页内联搜索框和搜索页搜索框切换时，把 TextFieldValue（含光标/选区/组合区）
+    // 提到页面级保存，新输入框直接用同一份值；外层 query 变化（清空/历史词）再同步回来。
+    var searchFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    LaunchedEffect(uiState.query) {
+        if (uiState.query != searchFieldValue.text) {
+            searchFieldValue = TextFieldValue(uiState.query, TextRange(uiState.query.length))
         }
     }
     LaunchedEffect(pendingSearchFocus) {
         if (pendingSearchFocus) {
-            delay(70)
+            // 页面刚切换完先把焦点交给新输入框，下一帧再确保键盘保持弹出。
+            runCatching { searchFocus.requestFocus() }
+            withFrameNanos { }
             runCatching { searchFocus.requestFocus() }
             keyboard?.show()
             pendingSearchFocus = false
@@ -208,7 +175,27 @@ fun OnlineMusicScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                searchFieldContent()
+                SearchField(
+                    query = uiState.query,
+                    onQueryChange = viewModel::onQueryChange,
+                    onSearch = {
+                        keyboard?.hide()
+                        viewModel.search()
+                    },
+                    onClear = {
+                        keyboard?.hide()
+                        viewModel.resetSearch()
+                    },
+                    placeholder = "搜索歌曲、歌手",
+                    focusRequester = searchFocus,
+                    shape = RoundedCornerShape(12.dp),
+                    horizontalPadding = CodaSearchPageInset,
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    verticalPadding = 13.dp,
+                    innerHorizontalPadding = 16.dp,
+                    valueState = searchFieldValue,
+                    onValueStateChange = { searchFieldValue = it },
+                )
                 Spacer(Modifier.height(8.dp))
                 CodaSearchScopeChips(
                     columns = uiState.searchColumns,
@@ -307,7 +294,33 @@ fun OnlineMusicScreen(
                         ) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
-                                searchFieldContent()
+                                SearchField(
+                                    query = uiState.query,
+                                    onQueryChange = { value ->
+                                        viewModel.onQueryChange(value)
+                                    },
+                                    onSearch = {
+                                        keyboard?.hide()
+                                        viewModel.search()
+                                    },
+                                    onClear = {
+                                        keyboard?.hide()
+                                        viewModel.resetSearch()
+                                        if (searchOpen) pendingSearchFocus = true
+                                    },
+                                    placeholder = "搜索歌曲、歌手",
+                                    focusRequester = searchFocus,
+                                    shape = RoundedCornerShape(22.dp),
+                                    horizontalPadding = 20.dp,
+                                    valueState = searchFieldValue,
+                                    onValueStateChange = { newValue ->
+                                        val wasBlank = searchFieldValue.text.isBlank()
+                                        searchFieldValue = newValue
+                                        if (wasBlank && newValue.text.isNotBlank()) {
+                                            pendingSearchFocus = true
+                                        }
+                                    },
+                                )
                             }
                         }
                         CodaPlatformSelector(
