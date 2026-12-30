@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -476,6 +477,11 @@ private fun Reflection(
     ) {
         Box(
             modifier = Modifier
+                // 倒影容器只有封面的 30% 高；requiredSize 超界时 Compose 会默认把
+                // 超出的内容居中裁剪，结果只露出封面中间 30%（倒影上移缺一截）。
+                // 先用 wrapContentHeight(unbounded) 接住约束并顶部对齐，再让里面
+                // 保持完整封面尺寸翻转，露出的才是封面最底部 30% 的镜像。
+                .wrapContentHeight(Alignment.Top, unbounded = true)
                 .requiredSize(side)
                 .graphicsLayer { scaleY = -1f },
         ) {

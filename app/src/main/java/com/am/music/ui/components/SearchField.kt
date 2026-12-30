@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
@@ -76,11 +77,13 @@ fun SearchField(
     // 以前 value = query 是「onValueChange → 外层状态（在线页还隔着 StateFlow）→ 下一帧传回来」
     // 的异步往返，中文输入法拼音组合期间组合区会被丢掉，光标就跳到开头/末尾。
     // 现在组合中的文字永远走内部状态，外层只拿纯文本做逻辑，两边各管各的。
-    var innerValue by remember { mutableStateOf(TextFieldValue(query)) }
+    var innerValue by remember {
+        mutableStateOf(TextFieldValue(query, TextRange(query.length)))
+    }
     // 外部值变化（清空、点历史词、换一批等）同步进来；正在组合时不动，等 IME 上屏后再对齐
     LaunchedEffect(query) {
         if (query != innerValue.text) {
-            innerValue = TextFieldValue(query)
+            innerValue = TextFieldValue(query, TextRange(query.length))
         }
     }
 

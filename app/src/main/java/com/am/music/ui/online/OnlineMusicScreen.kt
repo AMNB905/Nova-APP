@@ -49,7 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,10 +116,54 @@ fun OnlineMusicScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var pendingSearchFocus by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
+    // 推荐页内联搜索框和搜索页搜索框是同一个输入节点：第一个字触发整页切换时
+    // 通过 movableContent 把输入框连同焦点、选区、IME 连接整体搬过去，
+    // 不再销毁旧输入框重挂新输入框（那会导致键盘收起、光标跳回开头）。
+    val latestUiState = rememberUpdatedState(uiState)
+    val latestSearchPage = rememberUpdatedState(searching)
+    val latestKeyboard = rememberUpdatedState(keyboard)
+    val searchFieldContent = remember {
+        movableContentOf {
+            val state = latestUiState.value
+            val searchPage = latestSearchPage.value
+            val kb = latestKeyboard.value
+            SearchField(
+                query = state.query,
+                onQueryChange = { value ->
+                    val wasBlank = state.query.isBlank()
+                    viewModel.onQueryChange(value)
+                    // 内联搜索框输入第一个字会切到搜索页：优先靠 movableContent
+                    // 的原生焦点交接；这里再加一层兜底，确保键盘不收起、光标留在末尾。
+                    if (wasBlank && value.isNotBlank()) pendingSearchFocus = true
+                },
+                onSearch = {
+                    kb?.hide()
+                    viewModel.search()
+                },
+                onClear = {
+                    kb?.hide()
+                    viewModel.resetSearch()
+                    if (!searchPage && searchOpen) pendingSearchFocus = true
+                },
+                placeholder = "搜索歌曲、歌手",
+                focusRequester = searchFocus,
+                shape = if (searchPage) RoundedCornerShape(12.dp) else RoundedCornerShape(22.dp),
+                horizontalPadding = if (searchPage) CodaSearchPageInset else 20.dp,
+                containerColor = if (searchPage) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                },
+                verticalPadding = if (searchPage) 13.dp else 11.dp,
+                innerHorizontalPadding = if (searchPage) 16.dp else 14.dp,
+            )
+        }
+    }
     LaunchedEffect(pendingSearchFocus) {
         if (pendingSearchFocus) {
             delay(70)
             runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
             pendingSearchFocus = false
         }
     }
@@ -162,25 +208,7 @@ fun OnlineMusicScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                SearchField(
-                    query = uiState.query,
-                    onQueryChange = viewModel::onQueryChange,
-                    onSearch = {
-                        keyboard?.hide()
-                        viewModel.search()
-                    },
-                    onClear = {
-                        keyboard?.hide()
-                        viewModel.resetSearch()
-                    },
-                    placeholder = "搜索歌曲、歌手",
-                    focusRequester = searchFocus,
-                    shape = RoundedCornerShape(12.dp),
-                    horizontalPadding = CodaSearchPageInset,
-                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                    verticalPadding = 13.dp,
-                    innerHorizontalPadding = 16.dp,
-                )
+                searchFieldContent()
                 Spacer(Modifier.height(8.dp))
                 CodaSearchScopeChips(
                     columns = uiState.searchColumns,
@@ -279,28 +307,7 @@ fun OnlineMusicScreen(
                         ) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
-                                SearchField(
-                                    query = uiState.query,
-                                    onQueryChange = { value ->
-                                        viewModel.onQueryChange(value)
-                                        if (uiState.query.isBlank() && value.isNotBlank()) {
-                                            pendingSearchFocus = true
-                                        }
-                                    },
-                                    onSearch = {
-                                        keyboard?.hide()
-                                        viewModel.search()
-                                    },
-                                    onClear = {
-                                        keyboard?.hide()
-                                        viewModel.resetSearch()
-                                        if (searchOpen) pendingSearchFocus = true
-                                    },
-                                    placeholder = "搜索歌曲、歌手",
-                                    focusRequester = searchFocus,
-                                    shape = RoundedCornerShape(22.dp),
-                                    horizontalPadding = 20.dp,
-                                )
+                                searchFieldContent()
                             }
                         }
                         CodaPlatformSelector(

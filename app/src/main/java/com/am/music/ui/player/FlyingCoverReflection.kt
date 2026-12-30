@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -76,6 +77,9 @@ internal fun FlyingCoverReflectionArt(
     ) {
         Box(
             modifier = Modifier
+                // 和封面页里的 Reflection 一致：超高的 requiredSize 必须顶部对齐，
+                // 否则会被居中裁剪成封面中间 30%，落位时倒影会跳一下。
+                .wrapContentHeight(Alignment.Top, unbounded = true)
                 .requiredSize(baseSideDp)
                 .graphicsLayer { scaleY = -1f },
         ) {
