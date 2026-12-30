@@ -49,7 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -143,9 +143,13 @@ fun NeriMiniPlayerBar(
     val shape = RoundedCornerShape(22.dp)
     val coverShape = RoundedCornerShape(10.dp)
     val coverCornerPx = with(density) { 10.dp.toPx() }
+    val coverBitmap = rememberMiniCoverBitmap(song)
     val miniContentColor = MaterialTheme.colorScheme.onSurface
     val capsuleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
-    SideEffect { sharedCoverFlight?.miniPlayerContainerColor = capsuleColor }
+    SideEffect {
+        sharedCoverFlight?.miniPlayerContainerColor = capsuleColor
+        sharedCoverFlight?.setMiniCoverBitmap(coverBitmap)
+    }
 
     val swipeOffset = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
@@ -183,7 +187,7 @@ fun NeriMiniPlayerBar(
             .padding(horizontal = 16.dp)
             .padding(bottom = 6.dp)
             .onGloballyPositioned { coordinates ->
-                sharedCoverFlight?.reportMiniContainer(coordinates.boundsInRoot())
+                sharedCoverFlight?.reportMiniPlayerContainer(coordinates.boundsInWindow())
             }
             .clip(shape)
             .then(
@@ -243,23 +247,24 @@ fun NeriMiniPlayerBar(
                 if (!enabled) return@pointerInput
                 val tracker = VelocityTracker()
                 var dragTotalPx = 0f
+                var dragActivated = false
                 fun dragProgress() = (-dragTotalPx / openDragDistancePx).coerceIn(0f, 1f)
                 detectVerticalDragGestures(
                     onDragStart = {
                         tracker.resetTracking()
                         dragTotalPx = 0f
+                        dragActivated = false
                     },
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
                         dragTotalPx += dragAmount
-                        if (dragTotalPx < 0f) {
-                            latestDragOpen(dragProgress())
-                        }
+                        if (dragTotalPx < 0f) dragActivated = true
+                        if (dragActivated) latestDragOpen(dragProgress())
                     },
                     onDragEnd = {
-                        val progress = dragProgress()
-                        if (progress > 0f) {
+                        if (dragActivated) {
+                            val progress = dragProgress()
                             val open = shouldOpenNowPlayingFromDrag(
                                 progress, tracker.calculateVelocity().y / density.density
                             )
@@ -267,7 +272,7 @@ fun NeriMiniPlayerBar(
                         }
                     },
                     onDragCancel = {
-                        if (dragProgress() > 0f) latestDragRelease(false)
+                        if (dragActivated) latestDragRelease(false)
                     }
                 )
             }
@@ -452,3 +457,5 @@ private fun NeriMiniIconButton(
         content()
     }
 }
+
+

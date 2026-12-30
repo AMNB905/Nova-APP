@@ -92,6 +92,8 @@ fun PlayerScreen(
     onOpenLyricCard: () -> Unit = {},
     showLyrics: Boolean,
     onShowLyricsChange: (Boolean) -> Unit,
+    /** 从悬浮播放器形变进入时跳过页面内的旧封面入场，由根层共享封面接管。 */
+    skipCoverEntry: Boolean = false,
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
@@ -156,30 +158,21 @@ fun PlayerScreen(
     // ---- 封面入场：从悬浮播放器进入时交给根层共享封面，其余入口保留原来的面板内入场 ----
     // 面板从底部升起，封面再额外长一层：从 44% 大小、偏左下、半透明长到原位——
     // 两段叠在一起就是「小封面被拎到画面中央」。
-    val skipCoverEntry = remember { sharedCoverFlight?.isOpeningFromMini == true }
-    val coverEntry = remember { Animatable(if (skipCoverEntry) 1f else 0f) }
+    val coverEntrySkipped = remember { skipCoverEntry }
+    val coverEntry = remember { Animatable(if (coverEntrySkipped) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (skipCoverEntry) return@LaunchedEffect
+        if (coverEntrySkipped) return@LaunchedEffect
         coverEntry.snapTo(0f)
         // 稍微等面板先抬起来一点，封面再跟着长，先后有层次但整体仍是一段动作
         coverEntry.animateTo(1f, tween(Motion.SLOW, delayMillis = 50, easing = Motion.EmphasizedDecel))
     }
-    // 退出时反过来缩回去，同时让路由把页面落下去：两段一起走，
-    // 观感是封面缩回底部那颗小播放器、面板同时往下沉，而不是先停一下再翻页
-    val exitScope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
     val leave: () -> Unit = {
         if (!leaving) {
             leaving = true
-            // 从悬浮播放器来的：共享封面从大封面当前落点飞回小播放器，不再缩页面内的大封面。
-            if (song == null || sharedCoverFlight?.startClose() != true) {
-                sharedCoverFlight?.cancelFlight()
-                exitScope.launch {
-                    coverEntry.animateTo(0f, tween(Motion.LIST_ENTER, easing = Motion.EmphasizedAccel))
-                }
-            }
+            // 从悬浮播放器打开的由根层容器形变把整页缩回胶囊；
+            // 其他入口直接收起播放页。
             onBack()
-            Unit
         }
     }
     // 系统返回键：歌词页 → 回大封面页；大封面页 → 退出播放页
@@ -580,5 +573,6 @@ Box(
         }
     }
 }
+
 
 
