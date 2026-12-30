@@ -41,8 +41,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private const val TARGET_LAYOUT_WAIT_MS = 420L
 private const val OPEN_DAMPING = 0.86f
@@ -78,6 +82,7 @@ class SharedCoverFlightState {
     private var sourceBitmap: ImageBitmap? by mutableStateOf(null)
     private var targetBounds: Rect? = null
     private var targetCornerPx = 0f
+    private var targetTurn: (() -> Float)? = null
     private var targetAttached = false
     private var visualTarget by mutableStateOf<VisualTarget?>(null)
     private var job: Job? = null
@@ -104,8 +109,18 @@ class SharedCoverFlightState {
     internal val miniCoverCornerSmoothing: Float
         get() = sourceCornerSmoothing
 
+    /**
+     * 迷你播放器随页面滚动收起。收纳动画裁剪出的坐标不能当作播放页展开的起点，要沿用收起前的位置；
+     * 之后可能换过好几首歌，收起前的封面也不能再拿来飞行
+     */
+    internal var miniPlayerStowed: Boolean = false
+        set(value) {
+            if (value && !field) sourceBitmap = null
+            field = value
+        }
+
     fun reportMiniPlayerContainer(bounds: Rect) {
-        if (bounds.isEmpty) return
+        if (miniPlayerStowed || bounds.isEmpty) return
         latestContainerBounds = bounds
         if ((!linked && !flying) || (linked && followsMiniPlayerGeometry) || containerBounds == null) {
             containerBounds = bounds
@@ -123,11 +138,8 @@ class SharedCoverFlightState {
         bitmap: ImageBitmap?,
         continuousCorners: Boolean = true
     ) {
+        if (miniPlayerStowed) return
         sourceBitmap = bitmap
-        // Nova：封面位图可能比转场晚一帧解码完成，补齐本轮接管的替代封面，避免整段转场没有封面飞行
-        if (linked && linkedBitmap == null && bitmap != null) {
-            linkedBitmap = bitmap
-        }
         if (bounds.isEmpty) return
         latestSourceBounds = bounds
         // 展开保留静止起点，关闭时跟随重新入场的 Mini，避免交还时跳到另一个位置
@@ -144,8 +156,9 @@ class SharedCoverFlightState {
         flightBitmap = null
     }
 
-    internal fun reportTarget(bounds: Rect, cornerPx: Float) {
+    internal fun reportTarget(bounds: Rect, cornerPx: Float, turn: (() -> Float)? = null) {
         if (bounds.isEmpty) return
+        targetTurn = turn
         targetBounds = bounds
         targetCornerPx = cornerPx
         targetAttached = true
@@ -179,7 +192,12 @@ class SharedCoverFlightState {
             coordinates.findRootCoordinates() !== target.findRootCoordinates()
         ) return null
         val bounds = coordinates.localBoundingBoxOf(target, clipBounds = false)
-        return bounds.takeIf(Rect::isFiniteBounds)?.let { CoverFlightFrame(it, targetCornerPx) }
+        return bounds.takeIf(Rect::isFiniteBounds)?.let(::targetFrame)
+    }
+
+    private fun targetFrame(bounds: Rect): CoverFlightFrame {
+        val turn = targetTurn ?: return CoverFlightFrame(bounds, targetCornerPx)
+        return CoverFlightFrame(bounds, bounds.minDimension / 2f, continuousCorners = false, turn = turn())
     }
 
     private fun visualTargetFrame(destination: LayoutCoordinates? = null): CoverFlightFrame? {
@@ -359,14 +377,15 @@ class SharedCoverFlightState {
     internal fun currentFrame(): CoverFlightFrame? {
         val source = sourceBounds ?: return null
         val targetFrame = visualTargetFrame()
-            ?: targetBounds?.let { CoverFlightFrame(it, targetCornerPx) } ?: return null
+            ?: targetBounds?.let(::targetFrame) ?: return null
         val fraction = progress.value
         return CoverFlightFrame(
             bounds = lerp(source, targetFrame.bounds, fraction),
             cornerPx = sourceCornerPx + (targetFrame.cornerPx - sourceCornerPx) * fraction,
             continuousCorners = targetFrame.continuousCorners,
             cornerSmoothing = sourceCornerSmoothing +
-                (targetFrame.cornerSmoothing - sourceCornerSmoothing) * fraction
+                (targetFrame.cornerSmoothing - sourceCornerSmoothing) * fraction,
+            turn = targetFrame.turn * fraction
         )
     }
 
@@ -395,13 +414,45 @@ internal data class CoverFlightFrame(
     val bounds: Rect,
     val cornerPx: Float,
     val continuousCorners: Boolean = true,
-    val cornerSmoothing: Float = if (continuousCorners) 1f else 0f
+    val cornerSmoothing: Float = if (continuousCorners) 1f else 0f,
+    /** 封面在圆形里转过的角度，方形封面永远是 0 */
+    val turn: Float = 0f
 )
+
+/** 往近的那边转回正的，最多半圈 */
+internal fun uprightTurn(degrees: Float): Float = ((degrees % 360f) + 540f) % 360f - 180f
+
+/**
+ * 边长 [sidePx] 的方图转过 [turn] 度以后，放大多少才盖得满圆角 [cornerPx] 的框
+ *
+ * 圆形的框怎么转都盖得住，角越方、转得越多，要放大得越多
+ */
+internal fun turnedCoverScale(turn: Float, cornerPx: Float, sidePx: Float): Float {
+    if (turn == 0f || sidePx <= 0f) return 1f
+    val angle = turn * PI.toFloat() / 180f
+    val square = abs(cos(angle)) + abs(sin(angle))
+    val round = (2f * cornerPx / sidePx).coerceIn(0f, 1f)
+    val farthest = SQRT_2 - (SQRT_2 - 1f) * round
+    return min(square, farthest)
+}
+
+private const val SQRT_2 = 1.41421356f
 
 private fun Rect.isFiniteBounds(): Boolean = isFinite && !isEmpty
 
 val LocalSharedCoverFlight = staticCompositionLocalOf<SharedCoverFlightState?> { null }
 
+
+private const val DragOpenProgressThreshold = 0.3f
+private const val DragOpenFlingVelocity = -900f
+private const val DragCancelFlingVelocity = 600f
+
+/** 松手速度使用 dp/s，避免相同手势随屏幕密度改变展开判定 */
+fun shouldOpenNowPlayingFromDrag(progress: Float, velocityY: Float): Boolean = when {
+    velocityY > DragCancelFlingVelocity -> false
+    velocityY < DragOpenFlingVelocity && progress > 0.04f -> true
+    else -> progress > DragOpenProgressThreshold
+}
 
 private fun lerp(start: Rect, stop: Rect, fraction: Float): Rect = Rect(
     offset = lerp(start.topLeft, stop.topLeft, fraction),
@@ -427,7 +478,7 @@ fun Modifier.sharedCoverSource(
 }
 
 /** Marks the Now Playing cover as the flight destination and hides it while a flight runs. */
-fun Modifier.sharedCoverTarget(cornerRadius: Dp): Modifier = composed {
+fun Modifier.sharedCoverTarget(cornerRadius: Dp, turn: (() -> Float)? = null): Modifier = composed {
     val state = LocalSharedCoverFlight.current ?: return@composed this
     val cornerPx = with(LocalDensity.current) { cornerRadius.toPx() }
     DisposableEffect(state) {
@@ -436,7 +487,7 @@ fun Modifier.sharedCoverTarget(cornerRadius: Dp): Modifier = composed {
     this
         .onGloballyPositioned { coordinates ->
             state.targetCoordinates = coordinates
-            state.reportTarget(coordinates.boundsInWindow(), cornerPx)
+            state.reportTarget(coordinates.boundsInWindow(), cornerPx, turn)
         }
         .graphicsLayer { alpha = if (state.hidesCovers) 0f else 1f }
 }

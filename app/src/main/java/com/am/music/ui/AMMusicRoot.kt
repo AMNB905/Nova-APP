@@ -701,8 +701,8 @@ fun AMMusicRoot(container: AppContainer) {
                                         if (playerDragSession) {
                                             playerDragSession = false
                                             if (open) playerVisible = true
-                                            sharedCoverFlight.dragOpenProgress = null
                                         }
+                                        sharedCoverFlight.dragOpenProgress = null
                                     },
                                     onAddToRoom = if (listenRoom != null) {
                                         { showRoomQuickAdd = true }

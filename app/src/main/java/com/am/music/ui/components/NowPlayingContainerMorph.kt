@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -272,6 +273,7 @@ internal fun NowPlayingContainerMorph(
                 progress = p,
                 gapBasePx = reflectionGapBasePx,
                 targetWidth = to.bounds.width.coerceAtLeast(1f),
+                turn = to.turn * p,
                 coverPath = coverPath,
                 reflectionPath = reflectionPath,
             )
@@ -378,6 +380,7 @@ private fun DrawScope.drawFlightArtwork(
     progress: Float,
     gapBasePx: Float,
     targetWidth: Float,
+    turn: Float,
     coverPath: Path,
     reflectionPath: Path,
 ) {
@@ -427,14 +430,28 @@ private fun DrawScope.drawFlightArtwork(
     coverPath.addSmoothedRoundRect(rect.width, rect.height, cornerPx, smoothing)
     translate(rect.left, rect.top) {
         clipPath(coverPath) {
-            val (srcOffset, srcSize) = centerCrop(bitmap, rect.size)
-            drawImage(
-                image = bitmap,
-                srcOffset = srcOffset,
-                srcSize = srcSize,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt())
-            )
+            val drawCover = {
+                val (srcOffset, srcSize) = centerCrop(bitmap, rect.size)
+                drawImage(
+                    image = bitmap,
+                    srcOffset = srcOffset,
+                    srcSize = srcSize,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt())
+                )
+            }
+            if (turn != 0f) {
+                val center = Offset(rect.width / 2f, rect.height / 2f)
+                withTransform({
+                    scale(
+                        scale = turnedCoverScale(turn, cornerPx, rect.minDimension),
+                        pivot = center
+                    )
+                    rotate(degrees = turn, pivot = center)
+                }) { drawCover() }
+            } else {
+                drawCover()
+            }
         }
     }
 }

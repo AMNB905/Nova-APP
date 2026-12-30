@@ -97,15 +97,6 @@ internal fun shouldShowMiniPlayerSkipControls(
     return availableSurfaceWidth >= requiredWidth
 }
 
-private const val DragOpenProgressThreshold = 0.3f
-private const val DragOpenFlingVelocity = -900f
-private const val DragCancelFlingVelocity = 600f
-
-internal fun shouldOpenNowPlayingFromDrag(progress: Float, velocityY: Float): Boolean = when {
-    velocityY > DragCancelFlingVelocity -> false
-    velocityY < DragOpenFlingVelocity && progress > 0.04f -> true
-    else -> progress > DragOpenProgressThreshold
-}
 
 /**
  * 完整移植自 NeriPlayer 的悬浮播放器：
@@ -245,32 +236,27 @@ fun NeriMiniPlayerBar(
                 if (!enabled) return@pointerInput
                 val tracker = VelocityTracker()
                 var dragTotalPx = 0f
-                var dragActivated = false
                 fun dragProgress() = (-dragTotalPx / openDragDistancePx).coerceIn(0f, 1f)
                 detectVerticalDragGestures(
                     onDragStart = {
                         tracker.resetTracking()
                         dragTotalPx = 0f
-                        dragActivated = false
                     },
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
                         dragTotalPx += dragAmount
-                        if (dragTotalPx < 0f) dragActivated = true
-                        if (dragActivated) latestDragOpen(dragProgress())
+                        // 直接移植 NeriPlayer：上滑过程中容器实时跟随手指形变展开
+                        latestDragOpen(dragProgress())
                     },
                     onDragEnd = {
-                        if (dragActivated) {
-                            val progress = dragProgress()
-                            val open = shouldOpenNowPlayingFromDrag(
-                                progress, tracker.calculateVelocity().y / density.density
-                            )
-                            latestDragRelease(open)
-                        }
+                        val open = shouldOpenNowPlayingFromDrag(
+                            dragProgress(), tracker.calculateVelocity().y / density.density
+                        )
+                        latestDragRelease(open)
                     },
                     onDragCancel = {
-                        if (dragActivated) latestDragRelease(false)
+                        latestDragRelease(false)
                     }
                 )
             }
