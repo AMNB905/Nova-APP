@@ -16,8 +16,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -26,12 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,15 +53,12 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -75,7 +68,6 @@ import com.am.music.ui.components.rememberUriModel
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import java.io.File
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** 下拉多少就认作「想回封面」。 */
@@ -107,14 +99,7 @@ internal fun AmPlayerLyricsPage(
     speed: Float,
     sleepRemainingSeconds: Long,
     soundEffectOn: Boolean,
-    align: LyricAlignUi,
     onSeek: (Long) -> Unit,
-    onAlignLine: (Int) -> Unit,
-    onAlignTap: () -> Unit,
-    onAlignUndo: () -> Unit,
-    onAlignNudge: (Boolean) -> Unit,
-    onAlignDone: () -> Unit,
-    onAlignCancel: () -> Unit,
     onImportLyrics: () -> Unit,
     onBackToCover: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -142,7 +127,6 @@ internal fun AmPlayerLyricsPage(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
     val artUri = remember(song.key, song.artworkUri, customCover?.path) {
         resolveAmArtworkUri(song, customCover)
     }
@@ -152,7 +136,6 @@ internal fun AmPlayerLyricsPage(
     val scope = rememberCoroutineScope()
     val maxPullPx = with(density) { 220.dp.toPx() }
     val thresholdPx = with(density) { AM_PULL_BACK_THRESHOLD.toPx() }
-    val aligning = align.active
     val ready = lyricsState is LyricsUiState.Ready
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -212,7 +195,7 @@ internal fun AmPlayerLyricsPage(
                     Spacer(Modifier.height(2.dp))
 
                     // 歌词区：夹在头部与底部控制之间；底部用 DstIn 渐变淡出，不硬切
-                    val nonReadyPull = if (!ready && !aligning) {
+                    val nonReadyPull = if (!ready) {
                         Modifier
                             .pointerInput(Unit) {
                                 detectTapGestures(onTap = { onBackToCover() })
@@ -275,7 +258,6 @@ internal fun AmPlayerLyricsPage(
                                     isPlaying = isPlaying,
                                     durationMs = durationMs,
                                     onSeek = onSeek,
-                                    onAlignLine = onAlignLine,
                                     onBackToCover = onBackToCover,
                                     onPull = { dy ->
                                         scope.launch {
@@ -290,7 +272,6 @@ internal fun AmPlayerLyricsPage(
                                         }
                                     },
                                     pullThresholdPx = thresholdPx,
-                                    alignTargetIndex = if (aligning) align.targetIndex else null,
                                     livePosition = livePosition,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -335,34 +316,6 @@ internal fun AmPlayerLyricsPage(
                                 },
                         )
                     }
-                }
-
-                // 逐句对齐：半透明点击层盖住整页（头部与底栏都让位），下方面板负责显示与操作
-                if (aligning) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onAlignTap()
-                                    },
-                                )
-                            },
-                    )
-                    AmAlignPanel(
-                        align = align,
-                        targetText = (lyricsState as? LyricsUiState.Ready)
-                            ?.lines?.getOrNull(align.targetIndex)?.text.orEmpty(),
-                        onUndo = onAlignUndo,
-                        onNudge = onAlignNudge,
-                        onDone = onAlignDone,
-                        onCancel = onAlignCancel,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -535,96 +488,3 @@ private fun AmLyricsNotFound(onImportLyrics: () -> Unit) {
         }
     }
 }
-
-/**
- * 逐句对齐面板：整屏点一下打点，面板只显示状态与撤销/微调。
- * 沿用 Nova 原有的对齐交互与主题样式。
- */
-@Composable
-private fun AmAlignPanel(
-    align: LyricAlignUi,
-    targetText: String,
-    onUndo: () -> Unit,
-    onNudge: (Boolean) -> Unit,
-    onDone: () -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                RoundedCornerShape(Radius.Control),
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "对齐歌词",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onCancel, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(
-                    text = "取消",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = onDone, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("完成", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        Text(
-            text = targetText.ifBlank { "…" },
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (align.picked == 0) {
-                    "听到这句开口就点屏幕"
-                } else {
-                    "已定 ${align.picked} 句 · ${formatAlignShift(align.offsetMs)}"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            AmAlignPanelAction(text = "−0.1", enabled = true) { onNudge(false) }
-            AmAlignPanelAction(text = "+0.1", enabled = true) { onNudge(true) }
-            AmAlignPanelAction(text = "撤销", enabled = align.picked > 0, onClick = onUndo)
-        }
-    }
-}
-
-@Composable
-private fun AmAlignPanelAction(text: String, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.width(52.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            },
-        )
-    }
-}
-
-/** +320 → "+0.3s"：带符号，一眼看出是推后还是提前。 */
-private fun formatAlignShift(ms: Long): String =
-    String.format(Locale.US, "%+.1fs", ms / 1000f)

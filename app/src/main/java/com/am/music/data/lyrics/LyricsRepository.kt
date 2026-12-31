@@ -13,7 +13,6 @@ import java.io.InputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /**
  * 一条落盘的歌词缓存。
@@ -37,20 +36,16 @@ class LyricsRepository(private val context: Context) {
         // 缓存格式换了一版就整体作废：0.6.84 起拼句行会把每段的时间写回 LRC，
         // 旧缓存是「拼死的一整行」，读回来没有分段时间，扫光会退回整行亮。
         migrateCacheFormat()
-        // 旧版播到 25 秒会自动跑一次人声能量对齐并写入校准偏移，误判时会把整份歌词
-        // 往回拉两秒以上（英文歌尤其明显）。自动对齐已移除，这里一次性清掉它留下的偏移。
-        migrateLegacyAutoCalibration()
+        // 旧版的手动/自动歌词校准偏移会把整份歌词往前或往后拉，
+        // 长按对齐功能已移除，这里一次性清掉历史遗留的校准记录。
+        migrateLegacyCalibration()
     }
 
-    private fun migrateLegacyAutoCalibration() {
-        if (prefs.getBoolean(KEY_AUTO_CALIB_CLEAN, false)) return
+    private fun migrateLegacyCalibration() {
+        if (prefs.getBoolean(KEY_CALIB_CLEAN, false)) return
         val edit = prefs.edit()
-        prefs.all.forEach { (key, value) ->
-            if (key.startsWith(KEY_CALIB) && value is Long && abs(value) >= AUTO_CALIB_MIN_ABS_MS) {
-                edit.remove(key)
-            }
-        }
-        edit.putBoolean(KEY_AUTO_CALIB_CLEAN, true).apply()
+        prefs.all.keys.filter { it.startsWith(KEY_CALIB) }.forEach(edit::remove)
+        edit.putBoolean(KEY_CALIB_CLEAN, true).apply()
     }
 
     private fun migrateCacheFormat() {
@@ -74,25 +69,6 @@ class LyricsRepository(private val context: Context) {
     fun saveImported(songId: String, uri: Uri) {
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         prefs.edit().putString(songId, uri.toString()).apply()
-    }
-
-    /** 每首歌的歌词校准偏移（毫秒），长按歌词一键对齐时写入。 */
-    suspend fun calibration(songId: String): Long = withContext(Dispatchers.IO) {
-        prefs.getLong(KEY_CALIB + songId, 0L)
-    }
-
-    suspend fun setCalibration(songId: String, offsetMs: Long) {
-        withContext(Dispatchers.IO) {
-            prefs.edit().putLong(KEY_CALIB + songId, offsetMs).apply()
-        }
-    }
-
-    fun hasCalibration(songId: String): Boolean = prefs.contains(KEY_CALIB + songId)
-
-    fun clearCalibrations() {
-        val edit = prefs.edit()
-        prefs.all.keys.filter { it.startsWith(KEY_CALIB) }.forEach(edit::remove)
-        edit.apply()
     }
 
     /**
@@ -301,9 +277,7 @@ class LyricsRepository(private val context: Context) {
         const val KEY_WORDS = "words_"
         const val KEY_ENTRY = "entry_"
         const val KEY_FORMAT = "cache_format"
-        const val KEY_AUTO_CALIB_CLEAN = "auto_calib_cleanup_v1"
-        /** 旧自动对齐只会接受 2 秒以上的偏移；手动校准一般远小于这个值。 */
-        const val AUTO_CALIB_MIN_ABS_MS = 2_000L
+        const val KEY_CALIB_CLEAN = "legacy_calib_cleanup_v2"
 
         /** 身份记录的字段分隔符：U+001F，歌名里不会出现。 */
         const val SEP = "\u001f"

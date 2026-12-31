@@ -98,7 +98,6 @@ fun SettingsScreen(
         }.getOrNull().orEmpty()
     }
     var cacheCleared by remember { mutableStateOf(false) }
-    var calibCleared by remember { mutableStateOf(false) }
     var cacheSnapshot by remember { mutableStateOf(CacheSnapshot(0L, 0L, 0L, 0L)) }
     // 占用还在统计 / 正在清理哪一项：给行内一句状态，别让按钮点了没反应
     var snapshotReady by remember { mutableStateOf(false) }
@@ -337,15 +336,6 @@ fun SettingsScreen(
                         PlaybackNotice.brief("发现新版本 ${info.latestName}，可在弹窗里直接下载")
                         manualUpdate = info
                     }
-                },
-            )
-            ActionRow(
-                title = "歌词校准",
-                subtitle = if (calibCleared) "已清除" else "无",
-                action = "清空",
-                onAction = {
-                    container.lyricsRepository.clearCalibrations()
-                    calibCleared = true
                 },
             )
             // 不再把接口地址摆出来：普通用户用不到，逆向的人倒是一眼就能抄走

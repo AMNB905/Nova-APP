@@ -57,7 +57,6 @@ class FloatingLyricsService : Service() {
     /** 当前歌 + 已解析好的歌词；换歌才重新读。 */
     private var loadedKey: String? = null
     private var lines: List<LyricLine> = emptyList()
-    private var calibrationMs = 0L
     private var lastIndex = Int.MIN_VALUE
 
     /** 用户主动关（长按 / 开关）才落偏好；被系统回收时不能落，否则下次回 App 不会自启。 */
@@ -297,7 +296,7 @@ class FloatingLyricsService : Service() {
 
         // 只认「上次加载的是这首歌」：id 相同即视为同一首，重播也复用
         if (song.key != loadedKey) {
-            loadLyrics(song.key, song.id)
+            loadLyrics(song.key)
         }
 
         if (lines.isEmpty()) {
@@ -306,7 +305,7 @@ class FloatingLyricsService : Service() {
             return
         }
 
-        val position = state.positionMs + calibrationMs
+        val position = state.positionMs
         val index = lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
         if (index != lastIndex) {
             lastIndex = index
@@ -376,21 +375,18 @@ class FloatingLyricsService : Service() {
         }
     }
 
-    private fun loadLyrics(key: String, songId: String) {
+    private fun loadLyrics(key: String) {
         loadedKey = key
         lines = emptyList()
         lastIndex = Int.MIN_VALUE
         setLineAnimated(currentLineView, "正在加载歌词…", 4f)
         setLineAnimated(nextLineView, "", 3f)
         scope.launch {
-            val repo = app().container.lyricsRepository
-            val loaded = repo.readCache(key)
-            val offset = repo.calibration(songId)
+            val loaded = app().container.lyricsRepository.readCache(key)
             withContext(Dispatchers.Main) {
                 // 加载期间用户可能已经切歌，过期的结果直接丢
                 if (loadedKey != key) return@withContext
                 lines = loaded.orEmpty()
-                calibrationMs = offset
                 lastIndex = Int.MIN_VALUE
             }
         }
