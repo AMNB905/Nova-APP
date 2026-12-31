@@ -3,16 +3,12 @@ package com.am.music.ui.player
 import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +53,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -68,10 +62,6 @@ import com.am.music.ui.components.rememberUriModel
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
 import java.io.File
-import kotlinx.coroutines.launch
-
-/** 下拉多少就认作「想回封面」。 */
-private val AM_PULL_BACK_THRESHOLD = 96.dp
 
 /**
  * 打开歌词后的整页：复用 AM-plus-plus 播放页（歌词详情态）的布局。
@@ -83,7 +73,7 @@ private val AM_PULL_BACK_THRESHOLD = 96.dp
  * - 中间 AM++ lyrickt 歌词区（上下渐变淡出）；
  * - 底部进度条 / 上一首·播放暂停·下一首 / 队列。
  *
- * 回封面：下滑 / 轻点歌词空白 / 系统返回键（页面不再放返回按钮）。
+ * 回封面：轻点歌词空白 / 系统返回键（不再支持下拉回封面）。
  */
 @Composable
 internal fun AmPlayerLyricsPage(
@@ -126,16 +116,10 @@ internal fun AmPlayerLyricsPage(
     onChromeBounds: (PlayerChromeElement, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
     val artUri = remember(song.key, song.artworkUri, customCover?.path) {
         resolveAmArtworkUri(song, customCover)
     }
     val coverModel = rememberUriModel(artUri)
-
-    val pull = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val maxPullPx = with(density) { 220.dp.toPx() }
-    val thresholdPx = with(density) { AM_PULL_BACK_THRESHOLD.toPx() }
     val ready = lyricsState is LyricsUiState.Ready
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -161,9 +145,7 @@ internal fun AmPlayerLyricsPage(
                         .fillMaxSize()
                         .graphicsLayer {
                             // 页面整体线性淡入；不再额外上移整列，避免目标小封面跟着漂移导致落点对不上。
-                            val progress = revealProgress().coerceIn(0f, 1f)
-                            translationY = pull.value
-                            alpha = (1f - 0.35f * (pull.value / maxPullPx).coerceIn(0f, 1f)) * progress
+                            alpha = revealProgress().coerceIn(0f, 1f)
                         },
                 ) {
                     AmPlayerHeader(
@@ -195,26 +177,10 @@ internal fun AmPlayerLyricsPage(
                     Spacer(Modifier.height(2.dp))
 
                     // 歌词区：夹在头部与底部控制之间；底部用 DstIn 渐变淡出，不硬切
-                    val nonReadyPull = if (!ready) {
-                        Modifier
-                            .pointerInput(Unit) {
-                                detectTapGestures(onTap = { onBackToCover() })
-                            }
-                            .draggable(
-                                state = rememberDraggableState { delta ->
-                                    scope.launch {
-                                        pull.snapTo((pull.value + delta).coerceIn(0f, maxPullPx))
-                                    }
-                                },
-                                orientation = Orientation.Vertical,
-                                onDragStopped = {
-                                    if (pull.value > thresholdPx) {
-                                        onBackToCover()
-                                    } else {
-                                        pull.animateTo(0f, Motion.settle())
-                                    }
-                                },
-                            )
+                    val nonReadyBack = if (!ready) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(onTap = { onBackToCover() })
+                        }
                     } else {
                         Modifier
                     }
@@ -237,7 +203,7 @@ internal fun AmPlayerLyricsPage(
                                     blendMode = BlendMode.DstIn,
                                 )
                             }
-                            .then(nonReadyPull),
+                            .then(nonReadyBack),
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -259,19 +225,6 @@ internal fun AmPlayerLyricsPage(
                                     durationMs = durationMs,
                                     onSeek = onSeek,
                                     onBackToCover = onBackToCover,
-                                    onPull = { dy ->
-                                        scope.launch {
-                                            pull.snapTo(dy.coerceIn(0f, maxPullPx))
-                                        }
-                                    },
-                                    onPullRelease = { back ->
-                                        if (back) {
-                                            onBackToCover()
-                                        } else {
-                                            scope.launch { pull.animateTo(0f, Motion.settle()) }
-                                        }
-                                    },
-                                    pullThresholdPx = thresholdPx,
                                     livePosition = livePosition,
                                     modifier = Modifier.fillMaxSize(),
                                 )

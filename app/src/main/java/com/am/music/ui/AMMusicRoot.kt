@@ -138,8 +138,6 @@ import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.components.isVideoBannerUrl
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import com.am.music.ui.components.NeriGlassTabBar
 import com.am.music.ui.components.NeriMiniPlayerBar
 import com.am.music.ui.video.VideoMiniPlayerBar
@@ -928,23 +926,21 @@ fun AMMusicRoot(container: AppContainer) {
         if (playerShowing) {
             CompositionLocalProvider(LocalSharedCoverFlight provides sharedCoverFlight) {
                 val playerContent: @Composable () -> Unit = {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        // 吃掉页面空白区域的触摸，避免透到底下的悬浮播放器 / Tab 栏。
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        down.consume()
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            event.changes.forEach { it.consume() }
-                                            if (event.changes.none { it.pressed }) break
-                                        }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // 挂一个不消费任何事件的全屏指针节点：命中测试会停在播放页这一层，
+                            // 空白区域不会透到底下的悬浮播放器 / Tab 栏；同时所有事件原样放行给
+                            // 子控件（原生歌词 RecyclerView 依赖 Final pass 收到 MOVE，之前放在
+                            // 前面单独 Box 里消费 MOVE 会让 AndroidView 收到 ACTION_CANCEL）。
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent()
                                     }
                                 }
-                        )
+                            },
+                    ) {
                         PlayerScreen(
                             container = container,
                             onBack = closePlayer,

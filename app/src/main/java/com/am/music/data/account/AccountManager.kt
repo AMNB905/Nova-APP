@@ -8,6 +8,8 @@ import com.am.music.data.model.Song
 import com.am.music.data.playlist.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -233,6 +235,24 @@ class AccountManager(
         guarded { api.friendHandle(it, username, accept) }
 
     suspend fun removeFriend(username: String): Result<Unit> = guarded { api.friendRemove(it, username) }
+
+    /**
+     * 延迟提交删除好友：给 UI 留出「撤回」窗口。
+     *
+     * 定时器挂进程级 [appScope]，页面切走 / 退出不会把删除一起取消；取消返回的 Job
+     * 会中止尚未发出的请求（撤回），回调统一切回主线程更新界面。
+     */
+    fun removeFriendDeferred(
+        username: String,
+        delayMs: Long,
+        onCommitStart: () -> Unit = {},
+        onResult: (Result<Unit>) -> Unit = {},
+    ): Job = appScope.launch {
+        if (delayMs > 0L) delay(delayMs)
+        withContext(Dispatchers.Main.immediate) { onCommitStart() }
+        val result = removeFriend(username)
+        withContext(Dispatchers.Main.immediate) { onResult(result) }
+    }
 
     /** 统一「取 token → IO 线程 → runCatching」的样板，401 时清会话。 */
     private suspend fun <T> guarded(block: suspend (String) -> T): Result<T> {

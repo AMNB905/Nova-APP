@@ -55,11 +55,6 @@ internal fun AmLyricsView(
     durationMs: Long,
     onSeek: (Long) -> Unit,
     onBackToCover: () -> Unit,
-    /** 下拉时整页跟手的位移（像素，向下为正）。 */
-    onPull: (Float) -> Unit,
-    /** 松手：true = 够远，回封面；false = 弹回原位。 */
-    onPullRelease: (Boolean) -> Unit,
-    pullThresholdPx: Float,
     modifier: Modifier = Modifier,
     /** 逐帧读取的实时播放位置；提供后歌词高亮直接跟音频时钟走，不再依赖 500ms 状态刷新。 */
     livePosition: (() -> Long)? = null,
@@ -103,10 +98,7 @@ internal fun AmLyricsView(
                 view.playbackPositionReader = livePosition?.let { reader ->
                     { reader().coerceAtLeast(0L) }
                 }
-                view.pullThresholdPx = pullThresholdPx
                 view.onBlankTap = onBackToCover
-                view.onPull = onPull
-                view.onPullRelease = onPullRelease
                 view.onSeek = { target ->
                     pendingSeek = target
                     onSeek(target)
@@ -224,9 +216,8 @@ internal fun toLyricSong(lines: List<LyricLine>, durationMs: Long): LyricSong {
 }
 
 /**
- * 在引擎视图外包一层：保留 Nova 原有的「轻点空白 / 下滑回封面」手感。
- * 歌词行、间奏点以及空白区域的拖动都交给 RecyclerView 自己滚动；只有轻点空白，
- * 或列表已在最顶时继续向下拖，才由这里接管去回封面。
+ * 在引擎视图外包一层：保留 Nova 原有的「轻点空白回封面」手感。
+ * 歌词行、间奏点以及空白区域的拖动全部交给 RecyclerView 自己滚动，不再接管下拉手势。
  */
 internal class NovaLyricsHost(context: Context) :
     NativeLyricsView(context, DefaultLyricInkTheme) {
@@ -235,20 +226,14 @@ internal class NovaLyricsHost(context: Context) :
     var installedPrepared: PreparedSong? = null
         private set
     var onBlankTap: (() -> Unit)? = null
-    var onPull: ((Float) -> Unit)? = null
-    var onPullRelease: ((Boolean) -> Unit)? = null
-    var pullThresholdPx: Float = 0f
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val tapTimeout = ViewConfiguration.getTapTimeout().toLong()
     private var trackingBlank = false
-    private var trackingRow = false
-    private var pulling = false
     private var downX = 0f
     private var downY = 0f
     private var downTime = 0L
     private var moved = false
-    private var pullOffset = 0f
 
     fun installPrepared(prepared: PreparedSong, positionMs: Long, playing: Boolean) {
         installedPrepared = prepared
@@ -264,8 +249,6 @@ internal class NovaLyricsHost(context: Context) :
         acceptsInput = false
         resetGesture()
         onBlankTap = null
-        onPull = null
-        onPullRelease = null
         onSeek = null
         onLyricLongPress = null
         onUserScroll = null
@@ -280,48 +263,33 @@ internal class NovaLyricsHost(context: Context) :
                 resetGesture()
                 recordDown(event)
                 trackingBlank = findChildViewUnder(event.x, event.y) == null
-                trackingRow = !trackingBlank
-                // 空白区域也先交给 RecyclerView：这样从空白处起手同样能拖动歌词列表。
-                // 列表在顶部继续下拉 / 轻点空白则由后面的手势判断接管。
+                // 空白区域也先交给 RecyclerView；自己始终接下这一次手势序列，保证空白轻点能收到 UP。
                 super.dispatchTouchEvent(event)
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (trackingBlank || trackingRow) {
+                if (trackingBlank) {
                     val dx = abs(event.x - downX)
                     val dy = event.y - downY
                     if (dx > touchSlop || abs(dy) > touchSlop) moved = true
-                    if (startPullIfAtTop(event)) return true
                 }
-                if (pulling) {
-                    updatePull(event)
-                    return true
-                }
-                return super.dispatchTouchEvent(event)
+                super.dispatchTouchEvent(event)
+                return true
             }
 
             MotionEvent.ACTION_UP -> {
-                if (pulling) {
-                    finishPull(event)
-                    return true
-                }
                 val blankTap = trackingBlank && isTap(event)
-                val handled = super.dispatchTouchEvent(event)
-                val tracked = trackingBlank || trackingRow
+                super.dispatchTouchEvent(event)
                 resetGesture()
-                if (blankTap) {
-                    onPull?.invoke(0f)
-                    onBlankTap?.invoke()
-                    return true
-                }
-                return handled || tracked
+                if (blankTap) onBlankTap?.invoke()
+                return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                if (pulling) onPullRelease?.invoke(false)
                 resetGesture()
-                return super.dispatchTouchEvent(event)
+                super.dispatchTouchEvent(event)
+                return true
             }
         }
         return super.dispatchTouchEvent(event)
@@ -332,58 +300,15 @@ internal class NovaLyricsHost(context: Context) :
         downY = event.y
         downTime = event.eventTime
         moved = false
-        pullOffset = 0f
     }
 
     private fun resetGesture() {
         trackingBlank = false
-        trackingRow = false
-        pulling = false
     }
 
     private fun isTap(event: MotionEvent): Boolean {
         val elapsed = event.eventTime - downTime
         val still = abs(event.x - downX) < touchSlop && abs(event.y - downY) < touchSlop
         return !moved && still && elapsed <= tapTimeout + 100L
-    }
-
-    private fun updatePull(event: MotionEvent) {
-        pullOffset = (event.y - downY).coerceAtLeast(0f)
-        onPull?.invoke(pullOffset)
-    }
-
-    /**
-     * 歌词已经在最顶（没法再往上翻）时，继续向下拖就从列表手里接管，变成整页下拉回封面。
-     * 列表还能滚动时不动它，保住浏览长歌词的手感（从歌词行或空白处起手都一样）。
-     */
-    private fun startPullIfAtTop(event: MotionEvent): Boolean {
-        val dy = event.y - downY
-        val dx = abs(event.x - downX)
-        if (dy <= touchSlop || dy <= dx || canScrollVertically(-1)) return false
-        // 告诉列表这根手指取消了：结束行按压/惯性，后面全由下拉手势接管
-        val cancel = MotionEvent.obtain(event.downTime, event.eventTime, MotionEvent.ACTION_CANCEL, downX, downY, 0)
-        try {
-            super.dispatchTouchEvent(cancel)
-        } finally {
-            cancel.recycle()
-        }
-        trackingBlank = false
-        trackingRow = false
-        pulling = true
-        moved = true
-        pullOffset = dy
-        parent?.requestDisallowInterceptTouchEvent(true)
-        onPull?.invoke(pullOffset)
-        return true
-    }
-
-    private fun finishPull(event: MotionEvent) {
-        val currentOffset = (event.y - downY).coerceAtLeast(0f)
-        resetGesture()
-        if (pullThresholdPx > 0f && currentOffset > pullThresholdPx) {
-            onPullRelease?.invoke(true)
-        } else {
-            onPullRelease?.invoke(false)
-        }
     }
 }
