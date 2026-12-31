@@ -1,6 +1,14 @@
 package com.am.music.ui.video
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +57,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.am.music.AppContainer
@@ -56,12 +65,11 @@ import com.am.music.data.video.BangumiItem
 import com.am.music.data.video.CalendarDay
 import com.am.music.data.video.LatestItem
 import com.am.music.data.video.TagItem
-import com.am.music.ui.components.AppSection
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.PillSegmentedControl
 import com.am.music.ui.components.SearchField
-import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressScale
@@ -260,10 +268,8 @@ fun VideoHomeScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        SectionSwitcherRow(
-            selected = AppSection.Video,
-            modifier = Modifier.padding(top = statusBarTopPadding()),
-        )
+        // 顶部分区切换由根布局固定在壳层，这里留出切换条高度
+        Spacer(Modifier.height(statusBarTopPadding() + SectionSwitchBarHeight))
         VideoTopBar(
             title = "影视",
             applyTopInset = false,
@@ -341,50 +347,69 @@ fun VideoHomeScreen(
                 )
             }
 
-            when (tab) {
-                0 -> LatestTab(
-                    items = latest,
-                    error = latestError,
-                    onRetry = { refreshTick++ },
-                    onOpen = onOpenBangumi,
-                    onPlay = onPlay,
-                    modifier = Modifier.weight(1f),
-                )
-                1 -> IndexTab(
-                    genres = genres,
-                    filterType = filterType,
-                    filterLang = filterLang,
-                    filterYear = filterYear,
-                    filterGenre = filterGenre,
-                    onFilterType = { filterType = it },
-                    onFilterLang = { filterLang = it },
-                    onFilterYear = { filterYear = it },
-                    onFilterGenre = { filterGenre = it },
-                    onReset = {
-                        filterType = ""
-                        filterLang = ""
-                        filterYear = ""
-                        filterGenre = ""
-                    },
-                    items = indexItems,
-                    loading = indexLoading,
-                    error = indexError,
-                    hasMore = indexHasMore,
-                    loadingMore = indexLoadingMore,
-                    onRetry = { refreshTick++ },
-                    onLoadMore = { loadMoreIndex() },
-                    onOpen = onOpenBangumi,
-                    modifier = Modifier.weight(1f),
-                )
-                else -> CalendarTab(
-                    days = calendar,
-                    error = calendarError,
-                    selectedDay = selectedDay,
-                    onSelectDay = { selectedDay = it },
-                    onRetry = { refreshTick++ },
-                    onOpen = onOpenBangumi,
-                    modifier = Modifier.weight(1f),
-                )
+            // tab 内容跟着分段控件的方向横向进场/退场：右切从左滑入，左切从右滑入，
+            // 位移交给临界阻尼弹簧，淡入淡出只做辅助，切换可被连续点按打断。
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val slideIn = spring<IntOffset>(dampingRatio = 1f, stiffness = 420f)
+                    if (forward) {
+                        (slideInHorizontally(slideIn) { it / 10 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(160)) { -it / 12 } + fadeOut(tween(140)))
+                    } else {
+                        (slideInHorizontally(slideIn) { -it / 10 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(160)) { it / 12 } + fadeOut(tween(140)))
+                    }
+                },
+                label = "videoTabContent",
+            ) { currentTab ->
+                when (currentTab) {
+                    0 -> LatestTab(
+                        items = latest,
+                        error = latestError,
+                        onRetry = { refreshTick++ },
+                        onOpen = onOpenBangumi,
+                        onPlay = onPlay,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    1 -> IndexTab(
+                        genres = genres,
+                        filterType = filterType,
+                        filterLang = filterLang,
+                        filterYear = filterYear,
+                        filterGenre = filterGenre,
+                        onFilterType = { filterType = it },
+                        onFilterLang = { filterLang = it },
+                        onFilterYear = { filterYear = it },
+                        onFilterGenre = { filterGenre = it },
+                        onReset = {
+                            filterType = ""
+                            filterLang = ""
+                            filterYear = ""
+                            filterGenre = ""
+                        },
+                        items = indexItems,
+                        loading = indexLoading,
+                        error = indexError,
+                        hasMore = indexHasMore,
+                        loadingMore = indexLoadingMore,
+                        onRetry = { refreshTick++ },
+                        onLoadMore = { loadMoreIndex() },
+                        onOpen = onOpenBangumi,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> CalendarTab(
+                        days = calendar,
+                        error = calendarError,
+                        selectedDay = selectedDay,
+                        onSelectDay = { selectedDay = it },
+                        onRetry = { refreshTick++ },
+                        onOpen = onOpenBangumi,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -417,6 +442,10 @@ private fun LatestTab(
                     subtitle = item.name.ifBlank { "第 ${item.ep} 集" },
                     badge = "第 ${item.ep} 集",
                     badgeAccent = item.isNew,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        fadeOutSpec = tween(140),
+                    ),
                     onClick = { onOpen(item.id) },
                     onBadgeClick = { onPlay(item.id, item.ep.coerceAtLeast(1)) },
                 )
@@ -462,6 +491,10 @@ private fun SearchResults(
                         title = item.title,
                         image = item.image,
                         subtitle = item.tagline,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            fadeOutSpec = tween(140),
+                        ),
                         onClick = { onOpen(item.id) },
                     )
                 }
@@ -595,6 +628,10 @@ private fun IndexTab(
                         title = item.title,
                         image = item.image,
                         subtitle = item.tagline,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            fadeOutSpec = tween(140),
+                        ),
                         onClick = { onOpen(item.id) },
                     )
                 }

@@ -1,5 +1,6 @@
 package com.am.music.ui.navigation
 
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,6 +78,13 @@ fun AppNavGraph(
         }
     }
     val sharedCoverFlight = LocalSharedCoverFlight.current
+    val musicRootRoutes = listOf(
+        Screen.Online.route,
+        Screen.Ranking.route,
+        Screen.Local.route,
+        Screen.Playlists.route,
+        Screen.Settings.route,
+    )
 
     NavHost(
         navController = navController,
@@ -85,15 +93,37 @@ fun AppNavGraph(
         // 页面切换：横向位移给足（1/12 屏）+ 淡入，退场反向且走得更急。
         // 再叠一层极轻的缩放：新页从 97% 长到原位，旧页缩到 99% 退场，
         // 位移解决「从哪里来」，缩放解决「深度」——两页不再像并排贴着的两张纸。
+        // 顶层「音乐 / 影视」分区切换单独处理：页面按分段控件方向横向推拉，
+        // 位移用无回弹弹簧，和胶囊指示器的方向与节奏保持一致。
         enterTransition = {
-            fadeIn(tween(Motion.SWAP)) +
-                slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 } +
-                scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
+            val initialRoute = initialState.destination.route
+            val targetRoute = targetState.destination.route
+            val toVideo = targetRoute == Screen.Video.route && initialRoute in musicRootRoutes
+            val toMusic = initialRoute == Screen.Video.route && targetRoute in musicRootRoutes
+            when {
+                toVideo -> fadeIn(tween(Motion.SWAP)) +
+                    slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { it / 6 }
+                toMusic -> fadeIn(tween(Motion.SWAP)) +
+                    slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { -it / 6 }
+                else -> fadeIn(tween(Motion.SWAP)) +
+                    slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 } +
+                    scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
+            }
         },
         exitTransition = {
-            fadeOut(tween(Motion.LIST_EXIT)) +
-                slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it / 16 } +
-                scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
+            val initialRoute = initialState.destination.route
+            val targetRoute = targetState.destination.route
+            val toVideo = targetRoute == Screen.Video.route && initialRoute in musicRootRoutes
+            val toMusic = initialRoute == Screen.Video.route && targetRoute in musicRootRoutes
+            when {
+                toVideo -> fadeOut(tween(Motion.LIST_EXIT)) +
+                    slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { -it / 8 }
+                toMusic -> fadeOut(tween(Motion.LIST_EXIT)) +
+                    slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { it / 8 }
+                else -> fadeOut(tween(Motion.LIST_EXIT)) +
+                    slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it / 16 } +
+                    scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
+            }
         },
         popEnterTransition = {
             fadeIn(tween(Motion.SWAP)) +

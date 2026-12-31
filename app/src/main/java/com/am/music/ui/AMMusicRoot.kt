@@ -82,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Rect
@@ -115,6 +116,8 @@ import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
 import com.am.music.ui.components.AppSection
 import com.am.music.ui.components.LocalSectionSwitch
+import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.components.isVideoBannerUrl
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
@@ -666,6 +669,44 @@ fun AMMusicRoot(container: AppContainer) {
                             onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
                             onOpenPlayer = { openPlayerFromOther() },
                         )
+                    }
+
+                    // 顶部分区切换固定在壳层：切音乐/影视时胶囊原地不动，页面内容在下方转场。
+                    // 背后用同色渐变兜底，列表滚到顶部时从切换条下面柔和淡出（Apple scroll edge 效果）。
+                    val showSectionSwitch = currentRoute != null &&
+                        (currentRoute in MAIN_TAB_ROUTES || currentRoute == Screen.Video.route)
+                    AnimatedVisibility(
+                        visible = showSectionSwitch && !playerShowing,
+                        enter = fadeIn(tween(Motion.EXIT)) +
+                            slideInVertically(
+                                animationSpec = spring(dampingRatio = 1f, stiffness = 500f),
+                            ) { -it / 4 },
+                        exit = fadeOut(tween(Motion.FAST)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        val section = if (currentRoute == Screen.Video.route) {
+                            AppSection.Video
+                        } else {
+                            AppSection.Music
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.surface,
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0f),
+                                        ),
+                                    ),
+                                )
+                                .padding(top = statusBarTopPadding(), bottom = 6.dp),
+                        ) {
+                            SectionSwitcherRow(selected = section)
+                        }
                     }
 
                     AnimatedVisibility(

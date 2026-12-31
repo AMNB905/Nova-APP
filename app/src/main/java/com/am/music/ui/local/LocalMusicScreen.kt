@@ -72,8 +72,7 @@ import com.am.music.AppContainer
 import com.am.music.data.download.DownloadsRepository
 import com.am.music.data.model.Song
 import com.am.music.ui.components.DrawerOpenButton
-import com.am.music.ui.components.AppSection
-import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.PhaseTransition
 import com.am.music.ui.components.IconAppear
@@ -180,7 +179,7 @@ fun LocalMusicScreen(
         1 -> Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusBarTopPadding() + 22.dp),
+                .padding(top = statusBarTopPadding() + SectionSwitchBarHeight + 22.dp),
         ) {
             RotatingLoadingHint(
                 messages = listOf("正在扫描本机音乐…", "正在读取时长与封面…", "马上就好"),
@@ -194,13 +193,11 @@ fun LocalMusicScreen(
         // 头部作为列表第一项：往下滑标题跟着走，歌曲从状态栏下面穿过（全局沉浸）
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().imePadding(),
-            contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
+            contentPadding = PaddingValues(
+                top = statusBarTopPadding() + SectionSwitchBarHeight,
+                bottom = 24.dp + bottomBarInset(),
+            ),
         ) {
-            if (!selecting) {
-                item(key = "section-switch") {
-                    SectionSwitcherRow(selected = AppSection.Music)
-                }
-            }
             item(key = "header") {
                 if (selecting) {
                     SelectionHeader(

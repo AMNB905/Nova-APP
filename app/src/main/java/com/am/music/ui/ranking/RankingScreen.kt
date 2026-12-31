@@ -48,8 +48,7 @@ import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.DrawerOpenButton
-import com.am.music.ui.components.AppSection
-import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.IconAppear
 import com.am.music.ui.components.animatedIconColor
 import com.am.music.ui.components.EmptyState
@@ -93,13 +92,14 @@ fun RankingScreen(
     }
 
     // 头部（标题 / 平台 / 榜单切换 / 说明）作为列表第一项，下滑时榜单歌曲从状态栏下面穿过
+    Column(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(
+            top = statusBarTopPadding() + SectionSwitchBarHeight,
+            bottom = 24.dp + bottomBarInset(),
+        ),
     ) {
-        item(key = "section-switch") {
-            SectionSwitcherRow(selected = AppSection.Music)
-        }
         item(key = "header") {
             Column {
                 Row(
@@ -234,6 +234,7 @@ fun RankingScreen(
                 )
             }
         }
+    }
     }
 }
 

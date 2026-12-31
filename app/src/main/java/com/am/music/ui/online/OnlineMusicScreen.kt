@@ -78,8 +78,7 @@ import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SkeletonBlock
 import com.am.music.ui.components.SongActionsDialog
 import com.am.music.ui.components.DrawerOpenButton
-import com.am.music.ui.components.AppSection
-import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.statusBarTopPadding
@@ -144,7 +143,7 @@ fun OnlineMusicScreen(
             var scope by remember { mutableStateOf<OnlinePlatform?>(null) }
             LaunchedEffect(uiState.query) { scope = null }
             Column(Modifier.fillMaxSize().imePadding()) {
-                Spacer(Modifier.height(statusBarTopPadding()))
+                Spacer(Modifier.height(statusBarTopPadding() + SectionSwitchBarHeight))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -272,14 +271,16 @@ fun OnlineMusicScreen(
                 else -> emptyList()
             }
 
-            LazyColumn(
-                // 键盘弹起时不把底部结果/歌单压在键盘下面
-                modifier = Modifier.fillMaxSize().imePadding(),
-                contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
-            ) {
-                item(key = "section-switch") {
-                    SectionSwitcherRow(selected = AppSection.Music)
-                }
+            // 顶部分区切换由根布局固定在壳层，这里给内容留出切换条高度
+            Column(Modifier.fillMaxSize().imePadding()) {
+                LazyColumn(
+                    // 键盘弹起时不把底部结果/歌单压在键盘下面
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        top = statusBarTopPadding() + SectionSwitchBarHeight,
+                        bottom = 24.dp + bottomBarInset(),
+                    ),
+                ) {
                 item(key = "header") {
                     Column {
                         CodaRecommendHeader(
@@ -462,6 +463,7 @@ fun OnlineMusicScreen(
                         MessageBlock(message = uiState.message.orEmpty(), onRetry = viewModel::retry)
                     }
                 }
+            }
             }
         }
 
