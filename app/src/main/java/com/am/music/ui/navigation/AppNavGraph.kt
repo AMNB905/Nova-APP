@@ -49,6 +49,9 @@ import com.am.music.ui.social.UserProfileScreen
 import com.am.music.ui.settings.LyricsCacheScreen
 import com.am.music.ui.settings.SettingsScreen
 import com.am.music.ui.theme.Motion
+import com.am.music.ui.video.VideoDetailScreen
+import com.am.music.ui.video.VideoHomeScreen
+import com.am.music.ui.video.VideoPlayerScreen
 import com.am.music.util.CrashBreadcrumb
 
 /**
@@ -345,6 +348,51 @@ fun AppNavGraph(
         ) {
             LyricCardRoute(
                 container = container,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Screen.Video.route) {
+            VideoHomeScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+                onOpenBangumi = { id ->
+                    navController.navigate(Screen.VideoDetail.routeFor(id)) { launchSingleTop = true }
+                },
+                onPlay = { id, ep ->
+                    navController.navigate(Screen.VideoPlayer.routeFor(id, ep)) { launchSingleTop = true }
+                },
+            )
+        }
+        composable(
+            route = Screen.VideoDetail.route,
+            arguments = listOf(navArgument("bangumiId") { type = NavType.IntType }),
+        ) { entry ->
+            val bangumiId = entry.arguments?.getInt("bangumiId") ?: 0
+            VideoDetailScreen(
+                container = container,
+                bangumiId = bangumiId,
+                onBack = { navController.popBackStack() },
+                onOpenBangumi = { id ->
+                    navController.navigate(Screen.VideoDetail.routeFor(id)) { launchSingleTop = true }
+                },
+                onPlay = { id, ep ->
+                    navController.navigate(Screen.VideoPlayer.routeFor(id, ep)) { launchSingleTop = true }
+                },
+            )
+        }
+        composable(
+            route = Screen.VideoPlayer.route,
+            arguments = listOf(
+                navArgument("bangumiId") { type = NavType.IntType },
+                navArgument("episode") { type = NavType.IntType },
+            ),
+        ) { entry ->
+            val bangumiId = entry.arguments?.getInt("bangumiId") ?: 0
+            val episode = entry.arguments?.getInt("episode") ?: 1
+            VideoPlayerScreen(
+                container = container,
+                bangumiId = bangumiId,
+                initialEpisode = episode,
                 onBack = { navController.popBackStack() },
             )
         }

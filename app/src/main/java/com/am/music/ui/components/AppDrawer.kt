@@ -182,6 +182,13 @@ fun AppDrawerContent(
             )
 
             DividerLine()
+            // 影视：番剧浏览 / 搜索 / 日历 / 播放，不登录也能看
+            DrawerEntryRow(
+                label = "影视",
+                onClick = { onNavigate(Screen.Video) },
+            )
+
+            DividerLine()
             // 听歌统计存本地，不登录也能看
             DrawerEntryRow(
                 label = "听歌统计",

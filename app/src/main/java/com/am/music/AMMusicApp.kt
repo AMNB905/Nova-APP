@@ -60,6 +60,9 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     val localMusicRepository = LocalMusicRepository(context)
     val settingsRepository = SettingsRepository(context)
     val securitySession = SecuritySession(context, MusicApi.BASE_URL)
+
+    /** 影视（AniCh 番剧）客户端：与音乐接口共用设备签名与路径表。 */
+    val anichApi = com.am.music.data.video.AnichApi(MusicApi.BASE_URL, securitySession)
     val announcementRepository = AnnouncementRepository(context)
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */

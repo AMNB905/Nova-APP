@@ -22,6 +22,14 @@ sealed class Screen(val route: String) {
     data object ProfileSettings : Screen("profile-settings")
     data object Friends : Screen("friends")
     data object ListenTogether : Screen("listen-together")
+    /** 影视（AniCh 番剧）：首页 / 详情 / 播放。 */
+    data object Video : Screen("video")
+    data object VideoDetail : Screen("video/detail/{bangumiId}") {
+        fun routeFor(bangumiId: Int) = "video/detail/$bangumiId"
+    }
+    data object VideoPlayer : Screen("video/play/{bangumiId}/{episode}") {
+        fun routeFor(bangumiId: Int, episode: Int) = "video/play/$bangumiId/$episode"
+    }
     data object Recognize : Screen("recognize")
     data object Messages : Screen("messages")
     /** 他人主页：username 是唯一稳定的对外标识（uid 不暴露给客户端路由）。 */
