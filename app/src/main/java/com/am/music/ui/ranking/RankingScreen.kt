@@ -48,6 +48,8 @@ import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.DrawerOpenButton
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.IconAppear
 import com.am.music.ui.components.animatedIconColor
 import com.am.music.ui.components.EmptyState
@@ -95,6 +97,9 @@ fun RankingScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
     ) {
+        item(key = "section-switch") {
+            SectionSwitcherRow(selected = AppSection.Music)
+        }
         item(key = "header") {
             Column {
                 Row(

@@ -39,23 +39,26 @@ import com.am.music.ui.theme.pressScale
 import java.util.Calendar
 import java.util.Locale
 
-/** 影视模块统一的顶部栏：返回 + 大标题 + 右侧操作。 */
+/** 影视模块统一的顶部栏：可选返回 + 大标题 + 右侧操作。 */
 @Composable
 internal fun VideoTopBar(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    applyTopInset: Boolean = true,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = statusBarTopPadding())
-            .padding(start = 4.dp, end = 8.dp, top = 4.dp),
+            .then(if (applyTopInset) Modifier.padding(top = statusBarTopPadding()) else Modifier)
+            .padding(start = if (onBack != null) 4.dp else 20.dp, end = 8.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MotionIconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+        if (onBack != null) {
+            MotionIconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
         }
         Text(
             text = title,

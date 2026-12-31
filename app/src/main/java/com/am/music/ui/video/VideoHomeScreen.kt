@@ -56,8 +56,12 @@ import com.am.music.data.video.BangumiItem
 import com.am.music.data.video.CalendarDay
 import com.am.music.data.video.LatestItem
 import com.am.music.data.video.TagItem
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.SearchField
+import com.am.music.ui.components.SectionSwitcherRow
+import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressScale
 import java.util.Calendar
@@ -88,7 +92,6 @@ private val LANG_OPTIONS = listOf(
 @Composable
 fun VideoHomeScreen(
     container: AppContainer,
-    onBack: () -> Unit,
     onOpenBangumi: (Int) -> Unit,
     onPlay: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -256,10 +259,15 @@ fun VideoHomeScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        SectionSwitcherRow(
+            selected = AppSection.Video,
+            modifier = Modifier.padding(top = statusBarTopPadding()),
+        )
         VideoTopBar(
             title = "影视",
-            onBack = onBack,
+            applyTopInset = false,
             actions = {
+                DrawerOpenButton(container)
                 MotionIconButton(
                     onClick = {
                         if (searchOpen) {

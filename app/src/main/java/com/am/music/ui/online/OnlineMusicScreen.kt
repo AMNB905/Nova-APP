@@ -78,6 +78,8 @@ import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SkeletonBlock
 import com.am.music.ui.components.SongActionsDialog
 import com.am.music.ui.components.DrawerOpenButton
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.rememberPlayAction
 import com.am.music.ui.components.statusBarTopPadding
@@ -275,6 +277,9 @@ fun OnlineMusicScreen(
                 modifier = Modifier.fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
             ) {
+                item(key = "section-switch") {
+                    SectionSwitcherRow(selected = AppSection.Music)
+                }
                 item(key = "header") {
                     Column {
                         CodaRecommendHeader(

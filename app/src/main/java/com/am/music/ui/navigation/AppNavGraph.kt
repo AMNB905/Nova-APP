@@ -354,7 +354,6 @@ fun AppNavGraph(
         composable(Screen.Video.route) {
             VideoHomeScreen(
                 container = container,
-                onBack = { navController.popBackStack() },
                 onOpenBangumi = { id ->
                     navController.navigate(Screen.VideoDetail.routeFor(id)) { launchSingleTop = true }
                 },

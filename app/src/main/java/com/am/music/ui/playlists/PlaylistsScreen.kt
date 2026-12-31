@@ -63,6 +63,8 @@ import com.am.music.data.playlist.PlaylistCovers
 import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.DrawerOpenButton
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.playlistcover.CoverCropDialog
@@ -133,6 +135,7 @@ fun PlaylistsScreen(
             .fillMaxSize()
             .padding(top = statusBarTopPadding()),
     ) {
+        SectionSwitcherRow(selected = AppSection.Music)
         // Coda 手机端 Tab 根页的大标题：30sp bold，左对齐。
         Row(
             modifier = Modifier

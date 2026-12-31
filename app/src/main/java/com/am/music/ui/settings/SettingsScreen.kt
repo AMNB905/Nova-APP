@@ -64,6 +64,8 @@ import com.am.music.data.cache.CacheSnapshot
 import com.am.music.data.update.UpdateInfo
 import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.FadingImage
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.Chip
 import com.am.music.ui.components.SleepTimerDialog
@@ -129,6 +131,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(statusBarTopPadding()))
+        SectionSwitcherRow(selected = AppSection.Music)
         Row(
             modifier = Modifier
                 .fillMaxWidth()

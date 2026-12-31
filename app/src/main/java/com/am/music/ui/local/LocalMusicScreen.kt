@@ -72,6 +72,8 @@ import com.am.music.AppContainer
 import com.am.music.data.download.DownloadsRepository
 import com.am.music.data.model.Song
 import com.am.music.ui.components.DrawerOpenButton
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.MotionIconButton
 import com.am.music.ui.components.PhaseTransition
 import com.am.music.ui.components.IconAppear
@@ -194,6 +196,11 @@ fun LocalMusicScreen(
             modifier = Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(top = statusBarTopPadding(), bottom = 24.dp + bottomBarInset()),
         ) {
+            if (!selecting) {
+                item(key = "section-switch") {
+                    SectionSwitcherRow(selected = AppSection.Music)
+                }
+            }
             item(key = "header") {
                 if (selecting) {
                     SelectionHeader(

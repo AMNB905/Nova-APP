@@ -112,6 +112,8 @@ import com.am.music.data.update.UpdateVerdict
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.components.AlbumArt
 import com.am.music.ui.components.AppDrawerContent
+import com.am.music.ui.components.AppSection
+import com.am.music.ui.components.LocalSectionSwitch
 import com.am.music.ui.components.isVideoBannerUrl
 import com.am.music.ui.components.LocalDrawerClose
 import com.am.music.ui.components.LocalDrawerOpen
@@ -536,11 +538,34 @@ fun AMMusicRoot(container: AppContainer) {
     var lastPreparing by remember { mutableStateOf("") }
     LaunchedEffect(preparing) { preparing?.let { lastPreparing = it.title } }
 
-    // 系统返回键：tab 页统一回到「在线」；已经在首页时再按一次才退出（防误触）。
+    // 记住音乐分区最后一次停留的主 tab，从影视切回来时回到原处。
+    var lastMusicRoute by rememberSaveable { mutableStateOf(Screen.Online.route) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != null && currentRoute in MAIN_TAB_ROUTES) {
+            lastMusicRoute = currentRoute
+        }
+    }
+    // 系统返回键：影视根页返回切回音乐分区；音乐 tab 页统一回到「在线」；已经在推荐页时再按一次才退出（防误触）。
     var lastBackAt by remember { mutableStateOf(0L) }
     val tabRoots = remember { MAIN_TAB_ROUTES }
-    BackHandler(enabled = currentRoute in tabRoots) {
-        if (currentRoute != Screen.Online.route) {
+    val switchSection: (AppSection) -> Unit = { target ->
+        val route = when (target) {
+            AppSection.Music -> lastMusicRoute
+            AppSection.Video -> Screen.Video.route
+        }
+        if (currentRoute != route) {
+            navController.navigate(route) {
+                launchSingleTop = true
+                popUpTo(Screen.Online.route) { saveState = true }
+                restoreState = true
+            }
+        }
+    }
+    val inVideoRoot = currentRoute == Screen.Video.route
+    BackHandler(enabled = currentRoute in tabRoots || inVideoRoot) {
+        if (inVideoRoot) {
+            switchSection(AppSection.Music)
+        } else if (currentRoute != Screen.Online.route) {
             navController.navigate(Screen.Online.route) {
                 launchSingleTop = true
                 popUpTo(Screen.Online.route) { inclusive = false }
@@ -584,6 +609,7 @@ fun AMMusicRoot(container: AppContainer) {
         CompositionLocalProvider(
             LocalSharedCoverFlight provides sharedCoverFlight,
             LocalBottomBarInset provides if (showBottomBars) bottomInset else collapsedBottomInset,
+            LocalSectionSwitch provides switchSection,
             LocalDrawerOpen provides {
                 if (currentRoute != Screen.LyricMv.route) {
                     drawerScope.launch { drawerState.open() }
