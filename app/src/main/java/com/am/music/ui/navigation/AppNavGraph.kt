@@ -32,6 +32,9 @@ import com.am.music.ui.favorites.FavoritesScreen
 import com.am.music.ui.friends.FriendsScreen
 import com.am.music.ui.listen.ListenTogetherScreen
 import com.am.music.ui.local.LocalMusicScreen
+import com.am.music.ui.mc.McDetailScreen
+import com.am.music.ui.mc.McHomeScreen
+import com.am.music.ui.mc.McReaderScreen
 import com.am.music.ui.online.OnlineMusicScreen
 import com.am.music.ui.playlists.AddSongsScreen
 import com.am.music.ui.playlists.PlaylistDetailScreen
@@ -71,6 +74,8 @@ fun AppNavGraph(
     onOpenPlayer: () -> Unit,
     videoTab: Int = 0,
     onVideoTabSelected: (Int) -> Unit = {},
+    readingTab: Int = 0,
+    onReadingTabSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 崩溃面包屑：记下当前路由，崩溃文件头部就能看到「在哪个页面崩的」
@@ -100,13 +105,16 @@ fun AppNavGraph(
         enterTransition = {
             val initialRoute = initialState.destination.route
             val targetRoute = targetState.destination.route
-            val toVideo = targetRoute == Screen.Video.route && initialRoute in musicRootRoutes
-            val toMusic = initialRoute == Screen.Video.route && targetRoute in musicRootRoutes
+            val fromSection = sectionIndex(initialRoute, musicRootRoutes)
+            val toSection = sectionIndex(targetRoute, musicRootRoutes)
             when {
-                toVideo -> fadeIn(tween(Motion.SWAP)) +
-                    slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { it / 6 }
-                toMusic -> fadeIn(tween(Motion.SWAP)) +
-                    slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { -it / 6 }
+                fromSection >= 0 && toSection >= 0 && fromSection != toSection -> {
+                    val forward = toSection > fromSection
+                    fadeIn(tween(Motion.SWAP)) +
+                        slideInHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) {
+                            if (forward) it / 6 else -it / 6
+                        }
+                }
                 else -> fadeIn(tween(Motion.SWAP)) +
                     slideInHorizontally(tween(Motion.ENTER, easing = Motion.EmphasizedDecel)) { it / 12 } +
                     scaleIn(tween(Motion.ENTER, easing = Motion.EmphasizedDecel), initialScale = 0.97f)
@@ -115,13 +123,16 @@ fun AppNavGraph(
         exitTransition = {
             val initialRoute = initialState.destination.route
             val targetRoute = targetState.destination.route
-            val toVideo = targetRoute == Screen.Video.route && initialRoute in musicRootRoutes
-            val toMusic = initialRoute == Screen.Video.route && targetRoute in musicRootRoutes
+            val fromSection = sectionIndex(initialRoute, musicRootRoutes)
+            val toSection = sectionIndex(targetRoute, musicRootRoutes)
             when {
-                toVideo -> fadeOut(tween(Motion.LIST_EXIT)) +
-                    slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { -it / 8 }
-                toMusic -> fadeOut(tween(Motion.LIST_EXIT)) +
-                    slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { it / 8 }
+                fromSection >= 0 && toSection >= 0 && fromSection != toSection -> {
+                    val forward = toSection > fromSection
+                    fadeOut(tween(Motion.LIST_EXIT)) +
+                        slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) {
+                            if (forward) -it / 8 else it / 8
+                        }
+                }
                 else -> fadeOut(tween(Motion.LIST_EXIT)) +
                     slideOutHorizontally(tween(Motion.SWAP, easing = Motion.EmphasizedAccel)) { -it / 16 } +
                     scaleOut(tween(Motion.EXIT, easing = Motion.EmphasizedAccel), targetScale = 0.99f)
@@ -429,6 +440,63 @@ fun AppNavGraph(
                 onBack = { navController.popBackStack() },
             )
         }
+        composable(Screen.Reading.route) {
+            McHomeScreen(
+                container = container,
+                selectedTab = readingTab,
+                onTabSelected = onReadingTabSelected,
+                onOpenBook = { book ->
+                    navController.navigate(Screen.BookDetail.routeFor(book.sourceId, book.id)) {
+                        launchSingleTop = true
+                    }
+                },
+                onContinueReading = { record ->
+                    navController.navigate(
+                        Screen.BookReader.routeFor(record.sourceId, record.bookId, record.chapterId),
+                    ) { launchSingleTop = true }
+                },
+            )
+        }
+        composable(
+            route = Screen.BookDetail.route,
+            arguments = listOf(
+                navArgument("source") { type = NavType.StringType },
+                navArgument("bookId") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val sourceId = entry.arguments?.getString("source").orEmpty()
+            val bookId = entry.arguments?.getString("bookId").orEmpty()
+            McDetailScreen(
+                container = container,
+                sourceId = sourceId,
+                bookId = bookId,
+                onBack = { navController.popBackStack() },
+                onOpenChapter = { chapterId ->
+                    navController.navigate(Screen.BookReader.routeFor(sourceId, bookId, chapterId)) {
+                        launchSingleTop = true
+                    }
+                },
+            )
+        }
+        composable(
+            route = Screen.BookReader.route,
+            arguments = listOf(
+                navArgument("source") { type = NavType.StringType },
+                navArgument("bookId") { type = NavType.StringType },
+                navArgument("chapterId") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val sourceId = entry.arguments?.getString("source").orEmpty()
+            val bookId = entry.arguments?.getString("bookId").orEmpty()
+            val chapterId = entry.arguments?.getString("chapterId").orEmpty()
+            McReaderScreen(
+                container = container,
+                sourceId = sourceId,
+                bookId = bookId,
+                initialChapterId = chapterId,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable(Screen.Queue.route) {
             QueueScreen(
                 container = container,
@@ -437,6 +505,14 @@ fun AppNavGraph(
             )
         }
     }
+}
+
+/** 顶层分区在横向转场里的顺序：音乐 0 / 影视 1 / 漫画小说 2；非根页面返回 -1。 */
+private fun sectionIndex(route: String?, musicRootRoutes: List<String>): Int = when {
+    route == Screen.Video.route -> 1
+    route == Screen.Reading.route -> 2
+    route in musicRootRoutes -> 0
+    else -> -1
 }
 
 

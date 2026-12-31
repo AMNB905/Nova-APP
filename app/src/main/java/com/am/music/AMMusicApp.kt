@@ -69,6 +69,14 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     )
     /** 影视观看历史与断点续播记录。 */
     val videoHistoryRepository = com.am.music.data.video.VideoHistoryRepository(context.applicationContext)
+    /** 漫画小说客户端：对接后端 /mc/api，和影视客户端同一套签名、单飞与落盘缓存。 */
+    val mcApi = com.am.music.data.mc.McApi(
+        MusicApi.BASE_URL,
+        securitySession,
+        java.io.File(context.applicationContext.filesDir, "mc_cache"),
+    )
+    /** 小说 / 漫画阅读历史与断点续读记录。 */
+    val readingHistoryRepository = com.am.music.data.mc.ReadingHistoryRepository(context.applicationContext)
     val announcementRepository = AnnouncementRepository(context)
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */

@@ -53,13 +53,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 顶层的两个分区：音乐 / 影视。 */
+/** 顶层的三个分区：音乐 / 影视 / 漫画小说。 */
 enum class AppSection(val label: String) {
     Music("音乐"),
     Video("影视"),
+    Reading("漫画小说"),
 }
 
-/** 根布局提供：切换顶层分区（音乐 / 影视）。 */
+/** 根布局提供：切换顶层分区（音乐 / 影视 / 漫画小说）。 */
 val LocalSectionSwitch = staticCompositionLocalOf<(AppSection) -> Unit> { {} }
 
 /** 顶部分区切换条的固定高度（不含状态栏），各主页面用它给内容留出顶部空间。 */
@@ -270,9 +271,9 @@ private fun rubberBand(overshoot: Float, dimension: Float, constant: Float = 0.5
 }
 
 /**
- * 顶层分区切换：音乐 / 影视。
+ * 顶层分区切换：音乐 / 影视 / 漫画小说。
  * 由根布局固定在所有主页面顶部（同一位置持续存在），切换时只有页面内容在下方转场，
- * 胶囊指示器与内容方向保持一致。
+ * 胶囊指示器与内容方向保持一致；三段仍可直接点按或横向拖动胶囊切换。
  */
 @Composable
 fun SectionSwitcherRow(
@@ -280,6 +281,7 @@ fun SectionSwitcherRow(
     modifier: Modifier = Modifier,
 ) {
     val switch = LocalSectionSwitch.current
+    val sections = AppSection.entries
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -287,12 +289,10 @@ fun SectionSwitcherRow(
         contentAlignment = Alignment.Center,
     ) {
         PillSegmentedControl(
-            options = listOf(AppSection.Music.label, AppSection.Video.label),
-            selectedIndex = if (selected == AppSection.Music) 0 else 1,
-            onSelect = { index ->
-                switch(if (index == 0) AppSection.Music else AppSection.Video)
-            },
-            segmentWidth = 66.dp,
+            options = sections.map { it.label },
+            selectedIndex = sections.indexOf(selected).coerceAtLeast(0),
+            onSelect = { index -> sections.getOrNull(index)?.let(switch) },
+            segmentWidth = 76.dp,
             elevated = true,
         )
     }

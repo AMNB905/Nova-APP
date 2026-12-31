@@ -69,6 +69,10 @@ import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Whatshot
+import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.GridView
@@ -77,6 +81,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -141,6 +149,7 @@ import com.am.music.ui.components.LocalDrawerOpen
 import com.am.music.ui.components.NeriGlassTabBar
 import com.am.music.ui.components.NeriMiniPlayerBar
 import com.am.music.ui.video.VideoMiniPlayerBar
+import com.am.music.ui.mc.McReadingMiniPlayerBar
 import com.am.music.ui.components.NeriMiniPlayerDefaults
 import com.am.music.ui.components.NeriTabItem
 import com.am.music.ui.components.PlayerSlideTransition
@@ -410,20 +419,24 @@ fun AMMusicRoot(container: AppContainer) {
         // 切页 / 横竖屏切换时系统有时会把栏重新叫回来（尤其是从弹窗/输入法回来），这里每次都重新藏一次
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
-    // 进入影视相关页面（尤其横屏播放）时强制收起侧边栏，避免抽屉盖住播放画面
+    // 进入影视 / 漫画小说相关页面时强制收起侧边栏，避免抽屉盖住播放或阅读画面
     val videoRoutes = remember {
         setOf(Screen.Video.route, Screen.VideoDetail.route, Screen.VideoPlayer.route)
     }
+    val readingRoutes = remember {
+        setOf(Screen.Reading.route, Screen.BookDetail.route, Screen.BookReader.route)
+    }
     LaunchedEffect(currentRoute) {
-        if (currentRoute != null && currentRoute in videoRoutes) {
+        if (currentRoute != null && (currentRoute in videoRoutes || currentRoute in readingRoutes)) {
             drawerScope.launch { drawerState.close() }
         }
     }
     // 横竖屏切换（尤其竖屏点全屏转横屏）时抽屉状态可能因重组/窗口尺寸变化被重新展开：
-    // 只要人在影视相关页面或横屏，立即 snap 回关闭，不等动画。
+    // 只要人在影视 / 漫画小说相关页面或横屏，立即 snap 回关闭，不等动画。
     LaunchedEffect(currentRoute, configuration.orientation, configuration.screenWidthDp) {
-        val inVideo = currentRoute != null && currentRoute in videoRoutes
-        if (inVideo) {
+        val inContentSection = currentRoute != null &&
+            (currentRoute in videoRoutes || currentRoute in readingRoutes)
+        if (inContentSection) {
             runCatching { drawerState.snapTo(DrawerValue.Closed) }
         }
     }
@@ -535,11 +548,14 @@ fun AMMusicRoot(container: AppContainer) {
     // LocalBottomBarInset 留出底部内边距，保证最后几行还能滑出来。
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
-    // 音乐五个主 tab 根页面 + 影视根页面都挂底部浮层（悬浮播放器 + 液态玻璃 tab 栏）
+    // 音乐五个主 tab 根页面 + 影视根页面 + 漫画小说根页面都挂底部浮层（悬浮条 + 液态玻璃 tab 栏）
     val showBottomBars = currentRoute != null &&
-        (currentRoute in MAIN_TAB_ROUTES || currentRoute == Screen.Video.route)
-    val inVideoRootNow = currentRoute == Screen.Video.route
+        (currentRoute in MAIN_TAB_ROUTES ||
+            currentRoute == Screen.Video.route ||
+            currentRoute == Screen.Reading.route)
+    val inVideoRootNow = currentRoute == Screen.Video.route || currentRoute == Screen.Reading.route
     var selectedVideoTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedReadingTab by rememberSaveable { mutableIntStateOf(0) }
     val videoTabItems = remember {
         listOf(
             NeriTabItem("latest", "更新", Icons.Outlined.Movie, Icons.Rounded.Movie),
@@ -548,7 +564,16 @@ fun AMMusicRoot(container: AppContainer) {
             NeriTabItem("history", "历史", Icons.Outlined.History, Icons.Rounded.History),
         )
     }
+    val readingTabItems = remember {
+        listOf(
+            NeriTabItem("hot", "热门", Icons.Outlined.Whatshot, Icons.Rounded.Whatshot),
+            NeriTabItem("novel", "小说", Icons.Outlined.Book, Icons.Rounded.Book),
+            NeriTabItem("manga", "漫画", Icons.Outlined.AutoStories, Icons.Rounded.AutoStories),
+            NeriTabItem("shelf", "书架", Icons.Outlined.Bookmarks, Icons.Rounded.Bookmarks),
+        )
+    }
     val videoHistory by container.videoHistoryRepository.records.collectAsStateWithLifecycle()
+    val readingHistory by container.readingHistoryRepository.records.collectAsStateWithLifecycle()
     // NeriPlayer：悬浮播放器 + 悬浮液态玻璃 Tab 栏，底部安全边由 Tab 栏自己处理。
     val bottomInset = NeriMiniPlayerDefaults.Height + 64.dp + 16.dp +
         navigationBarBottomPadding() + 4.dp
@@ -602,6 +627,7 @@ fun AMMusicRoot(container: AppContainer) {
         val route = when (target) {
             AppSection.Music -> lastMusicRoute
             AppSection.Video -> Screen.Video.route
+            AppSection.Reading -> Screen.Reading.route
         }
         if (currentRoute != route) {
             navController.navigate(route) {
@@ -612,8 +638,11 @@ fun AMMusicRoot(container: AppContainer) {
         }
     }
     val inVideoRoot = currentRoute == Screen.Video.route
-    BackHandler(enabled = currentRoute in tabRoots || inVideoRoot) {
-        if (inVideoRoot) {
+    val inReadingRoot = currentRoute == Screen.Reading.route
+    BackHandler(enabled = currentRoute in tabRoots || inVideoRoot || inReadingRoot) {
+        if (inReadingRoot) {
+            if (selectedReadingTab != 0) selectedReadingTab = 0 else switchSection(AppSection.Music)
+        } else if (inVideoRoot) {
             if (selectedVideoTab != 0) selectedVideoTab = 0 else switchSection(AppSection.Music)
         } else if (currentRoute != Screen.Online.route) {
             navController.navigate(Screen.Online.route) {
@@ -665,7 +694,10 @@ fun AMMusicRoot(container: AppContainer) {
                 if (currentRoute != Screen.LyricMv.route &&
                     currentRoute != Screen.VideoPlayer.route &&
                     currentRoute != Screen.VideoDetail.route &&
-                    !(currentRoute == Screen.Video.route && landscape)
+                    currentRoute != Screen.BookDetail.route &&
+                    currentRoute != Screen.BookReader.route &&
+                    !(currentRoute == Screen.Video.route && landscape) &&
+                    !(currentRoute == Screen.Reading.route && landscape)
                 ) {
                     drawerScope.launch { drawerState.open() }
                 }
@@ -708,13 +740,17 @@ fun AMMusicRoot(container: AppContainer) {
                             onOpenPlayer = { openPlayerFromOther() },
                             videoTab = selectedVideoTab,
                             onVideoTabSelected = { selectedVideoTab = it },
+                            readingTab = selectedReadingTab,
+                            onReadingTabSelected = { selectedReadingTab = it },
                         )
                     }
 
                     // 顶部分区切换固定在壳层：切音乐/影视时胶囊原地不动，页面内容在下方转场。
                     // 背后用同色渐变兜底，列表滚到顶部时从切换条下面柔和淡出（Apple scroll edge 效果）。
                     val showSectionSwitch = currentRoute != null &&
-                        (currentRoute in MAIN_TAB_ROUTES || currentRoute == Screen.Video.route)
+                        (currentRoute in MAIN_TAB_ROUTES ||
+                            currentRoute == Screen.Video.route ||
+                            currentRoute == Screen.Reading.route)
                     AnimatedVisibility(
                         visible = showSectionSwitch && !playerShowing,
                         enter = fadeIn(tween(Motion.EXIT)) +
@@ -726,10 +762,10 @@ fun AMMusicRoot(container: AppContainer) {
                             .align(Alignment.TopCenter)
                             .fillMaxWidth(),
                     ) {
-                        val section = if (currentRoute == Screen.Video.route) {
-                            AppSection.Video
-                        } else {
-                            AppSection.Music
+                        val section = when (currentRoute) {
+                            Screen.Video.route -> AppSection.Video
+                            Screen.Reading.route -> AppSection.Reading
+                            else -> AppSection.Music
                         }
                         Box(
                             modifier = Modifier
@@ -792,24 +828,28 @@ fun AMMusicRoot(container: AppContainer) {
                                         }
                                     }
                                 }
-                                val dockIsVideo = currentRoute != null && currentRoute in videoRoutes
-                                // 底部浮层（悬浮播放器 + Tab 栏）作为一整块「dock」跟页面分区同向联动：
-                                // 切到影视时新 dock 从右侧滑入、旧 dock 向左退出；切回音乐反向。
+                                val dockSection = when {
+                                    currentRoute != null && currentRoute in videoRoutes -> 1
+                                    currentRoute != null && currentRoute in readingRoutes -> 2
+                                    else -> 0
+                                }
+                                // 底部浮层（悬浮条 + Tab 栏）作为一整块「dock」跟页面分区同向联动：
+                                // 按 音乐 0 / 影视 1 / 漫画小说 2 的顺序，新 dock 从对应方向滑入、旧 dock 反向退出。
                                 // 水平弹簧与页面转场同节奏，淡入淡出和轻微缩放只作辅助，且随时可被再次点按打断。
                                 AnimatedContent(
-                                    targetState = dockIsVideo,
+                                    targetState = dockSection,
                                     transitionSpec = {
-                                        val toVideo = targetState
+                                        val forward = targetState > initialState
                                         val travel = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 420f)
                                         val enter = slideInHorizontally(travel) {
-                                            if (toVideo) it / 9 else -it / 9
+                                            if (forward) it / 9 else -it / 9
                                         } + fadeIn(tween(Motion.SWAP)) +
                                             scaleIn(
                                                 tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
                                                 initialScale = 0.96f,
                                             )
                                         val exit = slideOutHorizontally(travel) {
-                                            if (toVideo) -it / 11 else it / 11
+                                            if (forward) -it / 11 else it / 11
                                         } + fadeOut(tween(Motion.LIST_EXIT)) +
                                             scaleOut(
                                                 tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
@@ -822,35 +862,65 @@ fun AMMusicRoot(container: AppContainer) {
                                     contentAlignment = Alignment.BottomCenter,
                                     modifier = Modifier.fillMaxWidth(),
                                     label = "bottomDockSection",
-                                ) { isVideoDock ->
+                                ) { sectionDock ->
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        if (isVideoDock) {
-                                            // 影视分区：悬浮播放条（最近观看）+ 复用音乐分区的液态玻璃底部 Tab 栏
-                                            val latestRecord = videoHistory.firstOrNull()
-                                            if (latestRecord != null) {
-                                                VideoMiniPlayerBar(
-                                                    record = latestRecord,
-                                                    onClick = {
-                                                        navController.navigate(
-                                                            Screen.VideoPlayer.routeFor(
-                                                                latestRecord.bangumiId,
-                                                                latestRecord.episode,
-                                                            ),
-                                                        ) { launchSingleTop = true }
+                                        when (sectionDock) {
+                                            1 -> {
+                                                // 影视分区：悬浮播放条（最近观看）+ 液态玻璃底部 Tab 栏
+                                                val latestRecord = videoHistory.firstOrNull()
+                                                if (latestRecord != null) {
+                                                    VideoMiniPlayerBar(
+                                                        record = latestRecord,
+                                                        onClick = {
+                                                            navController.navigate(
+                                                                Screen.VideoPlayer.routeFor(
+                                                                    latestRecord.bangumiId,
+                                                                    latestRecord.episode,
+                                                                ),
+                                                            ) { launchSingleTop = true }
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                                val selectedKey = videoTabItems.getOrNull(selectedVideoTab)?.key ?: "latest"
+                                                NeriGlassTabBar(
+                                                    items = videoTabItems,
+                                                    selectedKey = selectedKey,
+                                                    onItemSelected = { key ->
+                                                        val index = videoTabItems.indexOfFirst { it.key == key }
+                                                        if (index >= 0) selectedVideoTab = index
                                                     },
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
                                                 )
                                             }
-                                            val selectedKey = videoTabItems.getOrNull(selectedVideoTab)?.key ?: "latest"
-                                            NeriGlassTabBar(
-                                                items = videoTabItems,
-                                                selectedKey = selectedKey,
-                                                onItemSelected = { key ->
-                                                    val index = videoTabItems.indexOfFirst { it.key == key }
-                                                    if (index >= 0) selectedVideoTab = index
-                                                },
-                                            )
-                                        } else {
+                                            2 -> {
+                                                // 漫画小说分区：悬浮续读条（最近阅读）+ 液态玻璃底部 Tab 栏
+                                                val latestRecord = readingHistory.firstOrNull()
+                                                if (latestRecord != null) {
+                                                    McReadingMiniPlayerBar(
+                                                        record = latestRecord,
+                                                        onClick = {
+                                                            navController.navigate(
+                                                                Screen.BookReader.routeFor(
+                                                                    latestRecord.sourceId,
+                                                                    latestRecord.bookId,
+                                                                    latestRecord.chapterId,
+                                                                ),
+                                                            ) { launchSingleTop = true }
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                                val selectedKey = readingTabItems.getOrNull(selectedReadingTab)?.key ?: "hot"
+                                                NeriGlassTabBar(
+                                                    items = readingTabItems,
+                                                    selectedKey = selectedKey,
+                                                    onItemSelected = { key ->
+                                                        val index = readingTabItems.indexOfFirst { it.key == key }
+                                                        if (index >= 0) selectedReadingTab = index
+                                                    },
+                                                )
+                                            }
+                                            else -> {
                                             NeriMiniPlayerBar(
                                                 stateFlow = container.playbackManager.state,
                                                 onTogglePlayPause = container.playbackManager::togglePlayPause,
@@ -910,6 +980,7 @@ fun AMMusicRoot(container: AppContainer) {
                                                     }
                                                 },
                                             )
+                                            }
                                         }
                                     }
                                 }

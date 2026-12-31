@@ -30,6 +30,16 @@ sealed class Screen(val route: String) {
     data object VideoPlayer : Screen("video/play/{bangumiId}/{episode}") {
         fun routeFor(bangumiId: Int, episode: Int) = "video/play/$bangumiId/$episode"
     }
+    /** 漫画小说：首页 / 书籍详情 / 阅读器（小说正文或漫画翻页）。 */
+    data object Reading : Screen("reading")
+    data object BookDetail : Screen("reading/book/{source}/{bookId}") {
+        fun routeFor(source: String, bookId: String): String =
+            "reading/book/${android.net.Uri.encode(source)}/${android.net.Uri.encode(bookId)}"
+    }
+    data object BookReader : Screen("reading/read/{source}/{bookId}/{chapterId}") {
+        fun routeFor(source: String, bookId: String, chapterId: String): String =
+            "reading/read/${android.net.Uri.encode(source)}/${android.net.Uri.encode(bookId)}/${android.net.Uri.encode(chapterId)}"
+    }
     data object Recognize : Screen("recognize")
     data object Messages : Screen("messages")
     /** 他人主页：username 是唯一稳定的对外标识（uid 不暴露给客户端路由）。 */

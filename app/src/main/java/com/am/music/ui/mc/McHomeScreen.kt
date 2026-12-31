@@ -1,0 +1,308 @@
+package com.am.music.ui.mc
+
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.am.music.AppContainer
+import com.am.music.data.mc.McBook
+import com.am.music.data.mc.ReadingRecord
+import com.am.music.ui.components.DrawerOpenButton
+import com.am.music.ui.components.MotionIconButton
+import com.am.music.ui.components.SearchField
+import com.am.music.ui.components.SectionSwitchBarHeight
+import com.am.music.ui.components.bottomBarInset
+import com.am.music.ui.components.statusBarTopPadding
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 漫画小说首页：热门 / 小说 / 漫画 / 书架 四个 tab。
+ *
+ * 顶部搜索框和影视共用同一套交互，数据全部来自 Nova 后端 /mc/api；
+ * 底部液态玻璃 Tab 栏由根布局提供，选中态由根布局持有并传入。
+ */
+@Composable
+fun McHomeScreen(
+    container: AppContainer,
+    onOpenBook: (McBook) -> Unit,
+    onContinueReading: (ReadingRecord) -> Unit,
+    selectedTab: Int = 0,
+    onTabSelected: (Int) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val api = container.mcApi
+    val scope = rememberCoroutineScope()
+    val tab = selectedTab.coerceIn(0, 3)
+    val records by container.readingHistoryRepository.records.collectAsStateWithLifecycle()
+
+    // ---- 搜索 ----
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var searchKeyword by remember { mutableStateOf("") }
+    var searchItems by remember { mutableStateOf<List<McBook>?>(null) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf(false) }
+    var searchKindFilter by remember { mutableIntStateOf(0) } // 0 全部 / 1 小说 / 2 漫画
+    val focusRequester = remember { FocusRequester() }
+    val searchActive = searchItems != null || searchLoading || searchError
+
+    fun doSearch(keyword: String) {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return
+        searchKeyword = kw
+        searchItems = null
+        searchError = false
+        searchLoading = true
+        searchKindFilter = 0
+        scope.launch {
+            val res = api.search(kw, limit = 30, totalLimit = 80)
+            if (res == null) {
+                searchError = true
+            } else {
+                searchItems = res.items
+            }
+            searchLoading = false
+        }
+    }
+
+    fun closeSearch() {
+        searchOpen = false
+        query = ""
+        searchItems = null
+        searchError = false
+        searchLoading = false
+        searchKeyword = ""
+    }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            delay(160)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // 顶部分区切换由根布局固定在壳层，这里留出切换条高度
+        Spacer(Modifier.height(statusBarTopPadding() + SectionSwitchBarHeight))
+        McTopBar(
+            title = "漫画小说",
+            applyTopInset = false,
+            actions = {
+                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                if (!landscape) DrawerOpenButton(container)
+                MotionIconButton(
+                    onClick = { if (searchOpen) closeSearch() else searchOpen = true },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (searchOpen) "关闭搜索" else "搜索",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+        )
+
+        AnimatedVisibility(visible = searchOpen) {
+            Column {
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "搜索小说、漫画、作者",
+                    onClear = { query = "" },
+                    onSearch = { doSearch(query) },
+                    focusRequester = focusRequester,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
+        if (searchActive) {
+            SearchResults(
+                items = searchItems,
+                loading = searchLoading,
+                error = searchError,
+                kindFilter = searchKindFilter,
+                onKindFilter = { searchKindFilter = it },
+                onRetry = { doSearch(searchKeyword.ifEmpty { query }) },
+                onOpen = onOpenBook,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.height(4.dp))
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val slideIn = spring<IntOffset>(dampingRatio = 1f, stiffness = 420f)
+                    if (forward) {
+                        (slideInHorizontally(slideIn) { it / 10 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(160)) { -it / 12 } + fadeOut(tween(140)))
+                    } else {
+                        (slideInHorizontally(slideIn) { -it / 10 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(160)) { it / 12 } + fadeOut(tween(140)))
+                    }
+                },
+                label = "mcTabContent",
+            ) { currentTab ->
+                when (currentTab) {
+                    0 -> McHotTab(
+                        container = container,
+                        onOpenBook = onOpenBook,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    1 -> McKindTab(
+                        container = container,
+                        kind = "novel",
+                        onOpenBook = onOpenBook,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    2 -> McKindTab(
+                        container = container,
+                        kind = "manga",
+                        onOpenBook = onOpenBook,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> McShelfTab(
+                        records = records,
+                        onContinue = onContinueReading,
+                        onOpenDetail = { r ->
+                            onOpenBook(
+                                McBook(
+                                    sourceId = r.sourceId,
+                                    id = r.bookId,
+                                    kind = r.kind,
+                                    title = r.title,
+                                    author = r.author,
+                                    coverUrl = r.cover,
+                                ),
+                            )
+                        },
+                        onRemove = { container.readingHistoryRepository.remove(it.sourceId, it.bookId) },
+                        onClear = { container.readingHistoryRepository.clear() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    items: List<McBook>?,
+    loading: Boolean,
+    error: Boolean,
+    kindFilter: Int,
+    onKindFilter: (Int) -> Unit,
+    onRetry: () -> Unit,
+    onOpen: (McBook) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val novelCount = items?.count { !it.isManga } ?: 0
+            val mangaCount = items?.count { it.isManga } ?: 0
+            McChip(
+                text = if (items != null) "全部 ${items.size}" else "全部",
+                selected = kindFilter == 0,
+                onClick = { onKindFilter(0) },
+            )
+            McChip(
+                text = if (items != null) "小说 $novelCount" else "小说",
+                selected = kindFilter == 1,
+                onClick = { onKindFilter(1) },
+            )
+            McChip(
+                text = if (items != null) "漫画 $mangaCount" else "漫画",
+                selected = kindFilter == 2,
+                onClick = { onKindFilter(2) },
+            )
+        }
+        when {
+            loading && items == null -> McLoadingBox(Modifier.fillMaxWidth(), height = 90.dp)
+            error -> McMessage(
+                text = "搜索失败，请检查网络后重试",
+                actionText = "重试",
+                onAction = onRetry,
+            )
+            items != null -> {
+                val shown = when (kindFilter) {
+                    1 -> items.filter { !it.isManga }
+                    2 -> items.filter { it.isManga }
+                    else -> items
+                }.distinctBy { it.key }
+                if (shown.isEmpty()) {
+                    McMessage("没有找到可阅读的内容，换个关键词试试")
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(
+                            top = 4.dp,
+                            bottom = 28.dp + bottomBarInset(),
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(shown, key = { it.key }) { book ->
+                            McBookRow(
+                                book = book,
+                                onClick = { onOpen(book) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

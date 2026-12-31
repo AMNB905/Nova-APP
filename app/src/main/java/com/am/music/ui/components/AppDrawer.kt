@@ -189,6 +189,13 @@ fun AppDrawerContent(
             )
 
             DividerLine()
+            // 漫画小说：网络小说 / 漫画搜索、阅读与书架，不登录也能看
+            DrawerEntryRow(
+                label = "漫画小说",
+                onClick = { onNavigate(Screen.Reading) },
+            )
+
+            DividerLine()
             // 听歌统计存本地，不登录也能看
             DrawerEntryRow(
                 label = "听歌统计",
