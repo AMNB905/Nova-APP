@@ -186,7 +186,7 @@ class McApi(
     private companion object {
         // Bump when the backend search/source set changes so stale empty results
         // cached on disk are ignored.
-        const val CACHE_VERSION = "v2"
+        const val CACHE_VERSION = "v3"
         const val READ_TIMEOUT_MS = 20_000
         const val CHAPTER_TIMEOUT_MS = 75_000
         const val TTL_DEFAULT = 10 * 60_000L
