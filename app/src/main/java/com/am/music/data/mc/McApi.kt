@@ -53,7 +53,8 @@ class McApi(
 
     private fun cacheKey(path: String, params: Map<String, String>): String {
         val raw = buildString {
-            append(path)
+            append("v=").append(CACHE_VERSION)
+            append('|').append(path)
             params.toSortedMap().forEach { (k, v) ->
                 append('|').append(k).append('=').append(v)
             }
@@ -183,6 +184,9 @@ class McApi(
     }
 
     private companion object {
+        // Bump when the backend search/source set changes so stale empty results
+        // cached on disk are ignored.
+        const val CACHE_VERSION = "v2"
         const val READ_TIMEOUT_MS = 20_000
         const val CHAPTER_TIMEOUT_MS = 75_000
         const val TTL_DEFAULT = 10 * 60_000L

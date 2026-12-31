@@ -146,7 +146,7 @@ internal fun McHotTab(
             item { Spacer(Modifier.height(12.dp)) }
             item {
                 Text(
-                    text = "热门结果来自笔趣阁与 MangaDex；点右上角可搜索更多小说和漫画。",
+                    text = "热门结果来自笔趣阁与 MangaDex；搜索已接入书海阁、笔趣阁5、拷贝漫画等更多小说漫画源。",
                     style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -211,7 +211,7 @@ internal fun McKindTab(
                         text = if (isManga) {
                             "来自 MangaDex 的近期热门作品，打开即可按话翻页阅读。"
                         } else {
-                            "来自笔趣阁与古腾堡的近期热门作品，支持整本目录与正文阅读。"
+                            "来自笔趣阁等书源的近期热门作品，支持整本目录与正文阅读。"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

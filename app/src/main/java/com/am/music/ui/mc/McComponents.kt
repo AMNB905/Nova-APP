@@ -93,6 +93,9 @@ internal fun mcKindLabel(kind: String): String = when (kind.lowercase()) {
 
 internal fun mcSourceLabel(sourceId: String): String = when (sourceId) {
     "biquge345" -> "笔趣阁"
+    "biquge5" -> "笔趣阁5"
+    "shuhaige" -> "书海阁"
+    "mangacopy" -> "拷贝漫画"
     "gutenberg" -> "古腾堡"
     "mangadex-en" -> "MangaDex"
     "mangadex-zh-hk" -> "MangaDex 繁中"
