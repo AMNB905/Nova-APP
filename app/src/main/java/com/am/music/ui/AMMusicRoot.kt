@@ -88,6 +88,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -381,13 +382,23 @@ fun AMMusicRoot(container: AppContainer) {
     //  ② 灵动岛开着时，状态栏窗口的 Z 序盖在 TYPE_APPLICATION_OVERLAY 之上，
     //     它在，「摄像头那条带」的触摸就全归 SystemUI，岛点不动。
     // 页面用 statusBarTopPadding() 让位（隐藏后它会给一条最小呼吸位），不会贴边。
-    LaunchedEffect(currentRoute) {
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(currentRoute, configuration.orientation, configuration.screenWidthDp) {
         val window = view.context.findActivity()?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view) ?: return@LaunchedEffect
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        // 切页时系统有时会把栏重新叫回来（尤其是从弹窗/输入法回来），这里每次都重新藏一次
+        // 切页 / 横竖屏切换时系统有时会把栏重新叫回来（尤其是从弹窗/输入法回来），这里每次都重新藏一次
         controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    // 进入影视相关页面（尤其横屏播放）时强制收起侧边栏，避免抽屉盖住播放画面
+    val videoRoutes = remember {
+        setOf(Screen.Video.route, Screen.VideoDetail.route, Screen.VideoPlayer.route)
+    }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != null && currentRoute in videoRoutes) {
+            drawerScope.launch { drawerState.close() }
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -611,7 +622,10 @@ fun AMMusicRoot(container: AppContainer) {
             LocalBottomBarInset provides if (showBottomBars) bottomInset else collapsedBottomInset,
             LocalSectionSwitch provides switchSection,
             LocalDrawerOpen provides {
-                if (currentRoute != Screen.LyricMv.route) {
+                if (currentRoute != Screen.LyricMv.route &&
+                    currentRoute != Screen.VideoPlayer.route &&
+                    currentRoute != Screen.VideoDetail.route
+                ) {
                     drawerScope.launch { drawerState.open() }
                 }
             },

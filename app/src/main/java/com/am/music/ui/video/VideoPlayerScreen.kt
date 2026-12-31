@@ -6,12 +6,16 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import android.os.Build
 import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +25,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -65,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -73,8 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
@@ -87,6 +94,7 @@ import com.am.music.AppContainer
 import com.am.music.data.video.Danmaku
 import com.am.music.data.video.Episode
 import com.am.music.data.video.VodLine
+import com.am.music.ui.theme.pressScale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -310,27 +318,54 @@ fun VideoPlayerScreen(
         }
     }
 
-    // 全屏：横屏 + 隐藏系统栏，退出恢复
+    // 全屏：直接在当前 Activity 窗口内横屏 + 真沉浸（不另开 Dialog 窗口，否则系统栏会留在独立窗口上）
     val activity = remember(context) { context.findActivity() }
+    val configuration = LocalConfiguration.current
     DisposableEffect(fullscreen) {
-        val window = activity?.window
-        val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
-        if (fullscreen) {
-            activity?.let { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val act = activity
+        val window = act?.window
+        val supportsCutout = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val oldCutout = if (supportsCutout && window != null) {
+            window.attributes.layoutInDisplayCutoutMode
         } else {
-            activity?.let { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            -1
+        }
+        val applyCutout: (Int) -> Unit = { mode ->
+            if (supportsCutout && window != null && mode >= 0) {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode = mode
+                window.attributes = attrs
+            }
+        }
+        if (fullscreen) {
+            act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            applyCutout(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+        } else {
+            act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            applyCutout(oldCutout)
         }
         onDispose {
             if (fullscreen) {
-                activity?.let { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-                controller?.show(WindowInsetsCompat.Type.systemBars())
+                act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                applyCutout(oldCutout)
             }
         }
     }
+    // 旋转/切换全屏时都重新藏一次系统栏（含横屏时两侧的导航栏），保持全屏沉浸
+    LaunchedEffect(fullscreen, configuration.orientation, configuration.screenWidthDp) {
+        val win = activity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(win, win.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen) {
+            controller.hide(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    BackHandler(enabled = fullscreen) { fullscreen = false }
 
     val currentEpisode = episodes.firstOrNull { it.sort == episode }
     val episodeTitle = buildString {
@@ -426,14 +461,15 @@ fun VideoPlayerScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.42f),
+                                0f to Color.Black.copy(alpha = 0.46f),
                                 0.28f to Color.Transparent,
                                 0.68f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.62f),
+                                1f to Color.Black.copy(alpha = 0.68f),
                             ),
-                        ),
+                        )
+                        .windowInsetsPadding(WindowInsets.displayCutout),
                 ) {
-                    // 顶部：返回 + 标题
+                    // 顶部：返回（全屏时为退出全屏）+ 标题
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -441,16 +477,22 @@ fun VideoPlayerScreen(
                             .padding(start = 6.dp, end = 12.dp, top = if (fullscreenStage) 8.dp else 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        androidx.compose.material3.IconButton(onClick = onBack) {
+                        androidx.compose.material3.IconButton(
+                            onClick = { if (fullscreenStage) fullscreen = false else onBack() },
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回",
+                                imageVector = if (fullscreenStage) {
+                                    Icons.Default.FullscreenExit
+                                } else {
+                                    Icons.AutoMirrored.Filled.ArrowBack
+                                },
+                                contentDescription = if (fullscreenStage) "退出全屏" else "返回",
                                 tint = Color.White,
                             )
                         }
                         Text(
                             text = episodeTitle,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -470,9 +512,11 @@ fun VideoPlayerScreen(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(58.dp)
+                                    .size(60.dp)
+                                    .pressScale(0.92f)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.42f))
+                                    .background(Color.Black.copy(alpha = 0.36f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                                     .clickable(onClick = togglePlay),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -521,22 +565,29 @@ fun VideoPlayerScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (!fullscreen) {
-            Stage(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = com.am.music.ui.components.statusBarTopPadding())
-                    .aspectRatio(16f / 9f),
-                fullscreenStage = false,
-            )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (fullscreen) Color.Black else MaterialTheme.colorScheme.background),
+    ) {
+        if (fullscreen) {
+            Stage(modifier = Modifier.fillMaxSize(), fullscreenStage = true)
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Stage(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = com.am.music.ui.components.statusBarTopPadding())
+                        .aspectRatio(16f / 9f),
+                    fullscreenStage = false,
+                )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 14.dp),
-            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = 16.dp),
+                ) {
                 Text(
                     text = episodeTitle,
                     style = MaterialTheme.typography.titleMedium,
@@ -630,19 +681,8 @@ fun VideoPlayerScreen(
                 }
             }
         }
-
-        if (fullscreen) {
-            Dialog(
-                onDismissRequest = { fullscreen = false },
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false,
-                ),
-            ) {
-                Stage(modifier = Modifier.fillMaxSize(), fullscreenStage = true)
-            }
-        }
     }
+}
 }
 
 @Composable

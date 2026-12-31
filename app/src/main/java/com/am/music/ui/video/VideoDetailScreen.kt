@@ -2,6 +2,7 @@
 
 package com.am.music.ui.video
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,10 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.am.music.AppContainer
 import com.am.music.data.video.BangumiDetail
@@ -113,9 +118,8 @@ fun VideoDetailScreen(
                                 if (d.overview.isNotBlank()) {
                                     Text(
                                         text = d.overview,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        lineHeight = MaterialTheme.typography.bodyMedium.fontSize * 1.55f,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                                     )
                                 }
                                 if (d.taglines.isNotBlank()) {
@@ -180,7 +184,7 @@ fun VideoDetailScreen(
                         item {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 items(related, key = { "${it.id}-${it.type}" }) { r ->
                                     PosterCard(
@@ -188,7 +192,7 @@ fun VideoDetailScreen(
                                         image = r.image,
                                         subtitle = r.tagline,
                                         onClick = { onOpenBangumi(r.id) },
-                                        modifier = Modifier.width(104.dp),
+                                        modifier = Modifier.width(112.dp),
                                     )
                                 }
                             }
@@ -203,22 +207,37 @@ fun VideoDetailScreen(
 @Composable
 private fun DetailHeader(d: BangumiDetail) {
     Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             AsyncImage(
                 model = d.image,
                 contentDescription = d.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(width = 106.dp, height = 148.dp)
-                    .clip(RoundedCornerShape(Radius.Thumb))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .size(width = 108.dp, height = 150.dp)
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = VideoPosterShape,
+                        ambientColor = Color.Black.copy(alpha = 0.18f),
+                        spotColor = Color.Black.copy(alpha = 0.2f),
+                    )
+                    .clip(VideoPosterShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(
+                        width = 0.6.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.04f)),
+                        ),
+                        shape = VideoPosterShape,
+                    ),
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = d.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -298,8 +317,10 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.2).sp,
+            ),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )

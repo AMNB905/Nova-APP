@@ -59,6 +59,7 @@ import com.am.music.data.video.TagItem
 import com.am.music.ui.components.AppSection
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
+import com.am.music.ui.components.PillSegmentedControl
 import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SectionSwitcherRow
 import com.am.music.ui.components.statusBarTopPadding
@@ -321,45 +322,23 @@ fun VideoHomeScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // tab 条
-            Row(
+            // tab 条：Apple 风格分段控制，选中胶囊滑动切换
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
             ) {
-                VIDEO_TABS.forEachIndexed { i, title ->
-                    val selected = tab == i
-                    Column(
-                        modifier = Modifier
-                            .pressScale(0.96f)
-                            .clickable { tab = i }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 5.dp)
-                                .width(18.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
-                                ),
-                        )
-                    }
-                }
+                PillSegmentedControl(
+                    options = VIDEO_TABS,
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    segmentWidth = 86.dp,
+                    height = 34.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.66f),
+                    indicatorColor = MaterialTheme.colorScheme.surface,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             when (tab) {
@@ -427,9 +406,9 @@ private fun LatestTab(
         else -> LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = modifier,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             items(items, key = { "${it.id}-${it.ep}" }) { item ->
                 PosterCard(
@@ -474,9 +453,9 @@ private fun SearchResults(
             items.isNullOrEmpty() -> VideoMessage("没有找到相关番剧")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(items, key = { it.id }) { item ->
                     PosterCard(
@@ -607,9 +586,9 @@ private fun IndexTab(
             items.isEmpty() -> VideoMessage("没有符合条件的番剧")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(items, key = { it.id }) { item ->
                     PosterCard(
