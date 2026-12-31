@@ -69,6 +69,8 @@ fun AppNavGraph(
     hasAudioPermission: Boolean,
     onRequestAudioPermission: () -> Unit,
     onOpenPlayer: () -> Unit,
+    videoTab: Int = 0,
+    onVideoTabSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 崩溃面包屑：记下当前路由，崩溃文件头部就能看到「在哪个页面崩的」
@@ -384,6 +386,8 @@ fun AppNavGraph(
         composable(Screen.Video.route) {
             VideoHomeScreen(
                 container = container,
+                selectedTab = videoTab,
+                onTabSelected = onVideoTabSelected,
                 onOpenBangumi = { id ->
                     navController.navigate(Screen.VideoDetail.routeFor(id)) { launchSingleTop = true }
                 },

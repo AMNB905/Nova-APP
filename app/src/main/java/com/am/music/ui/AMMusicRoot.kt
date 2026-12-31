@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.provider.Settings
 import android.os.Build
@@ -53,11 +54,23 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Tune
@@ -125,6 +138,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import com.am.music.ui.components.NeriGlassTabBar
 import com.am.music.ui.components.NeriMiniPlayerBar
+import com.am.music.ui.video.VideoMiniPlayerBar
 import com.am.music.ui.components.NeriMiniPlayerDefaults
 import com.am.music.ui.components.NeriTabItem
 import com.am.music.ui.components.PlayerSlideTransition
@@ -403,6 +417,14 @@ fun AMMusicRoot(container: AppContainer) {
             drawerScope.launch { drawerState.close() }
         }
     }
+    // 横竖屏切换（尤其竖屏点全屏转横屏）时抽屉状态可能因重组/窗口尺寸变化被重新展开：
+    // 只要人在影视相关页面或横屏，立即 snap 回关闭，不等动画。
+    LaunchedEffect(currentRoute, configuration.orientation, configuration.screenWidthDp) {
+        val inVideo = currentRoute != null && currentRoute in videoRoutes
+        if (inVideo) {
+            runCatching { drawerState.snapTo(DrawerValue.Closed) }
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             val window = view.context.findActivity()?.window ?: return@onDispose
@@ -511,8 +533,20 @@ fun AMMusicRoot(container: AppContainer) {
     // LocalBottomBarInset 留出底部内边距，保证最后几行还能滑出来。
     // 浮岛只在内容列表页挂出来；二级页/沉浸页（账户、好友、一起听、消息、私聊、
     // 他人主页、歌词缓存、播放页/队列/识曲）它们自己画满整屏，浮岛一出现就是遮挡。
-    // 浮层只在五个主 tab 根页面挂出来；非主 tab 一律不显示悬浮播放器和导航栏。
-    val showBottomBars = currentRoute != null && currentRoute in MAIN_TAB_ROUTES
+    // 音乐五个主 tab 根页面 + 影视根页面都挂底部浮层（悬浮播放器 + 液态玻璃 tab 栏）
+    val showBottomBars = currentRoute != null &&
+        (currentRoute in MAIN_TAB_ROUTES || currentRoute == Screen.Video.route)
+    val inVideoRootNow = currentRoute == Screen.Video.route
+    var selectedVideoTab by rememberSaveable { mutableIntStateOf(0) }
+    val videoTabItems = remember {
+        listOf(
+            NeriTabItem("latest", "更新", Icons.Outlined.Movie, Icons.Rounded.Movie),
+            NeriTabItem("index", "索引", Icons.Outlined.GridView, Icons.Rounded.GridView),
+            NeriTabItem("calendar", "日历", Icons.Outlined.CalendarMonth, Icons.Rounded.CalendarMonth),
+            NeriTabItem("history", "历史", Icons.Outlined.History, Icons.Rounded.History),
+        )
+    }
+    val videoHistory by container.videoHistoryRepository.records.collectAsStateWithLifecycle()
     // NeriPlayer：悬浮播放器 + 悬浮液态玻璃 Tab 栏，底部安全边由 Tab 栏自己处理。
     val bottomInset = NeriMiniPlayerDefaults.Height + 64.dp + 16.dp +
         navigationBarBottomPadding() + 4.dp
@@ -578,7 +612,7 @@ fun AMMusicRoot(container: AppContainer) {
     val inVideoRoot = currentRoute == Screen.Video.route
     BackHandler(enabled = currentRoute in tabRoots || inVideoRoot) {
         if (inVideoRoot) {
-            switchSection(AppSection.Music)
+            if (selectedVideoTab != 0) selectedVideoTab = 0 else switchSection(AppSection.Music)
         } else if (currentRoute != Screen.Online.route) {
             navController.navigate(Screen.Online.route) {
                 launchSingleTop = true
@@ -625,9 +659,11 @@ fun AMMusicRoot(container: AppContainer) {
             LocalBottomBarInset provides if (showBottomBars) bottomInset else collapsedBottomInset,
             LocalSectionSwitch provides switchSection,
             LocalDrawerOpen provides {
+                val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 if (currentRoute != Screen.LyricMv.route &&
                     currentRoute != Screen.VideoPlayer.route &&
-                    currentRoute != Screen.VideoDetail.route
+                    currentRoute != Screen.VideoDetail.route &&
+                    !(currentRoute == Screen.Video.route && landscape)
                 ) {
                     drawerScope.launch { drawerState.open() }
                 }
@@ -668,6 +704,8 @@ fun AMMusicRoot(container: AppContainer) {
                             hasAudioPermission = hasAudioPermission,
                             onRequestAudioPermission = { permissionLauncher.launch(arrayOf(audioPermission)) },
                             onOpenPlayer = { openPlayerFromOther() },
+                            videoTab = selectedVideoTab,
+                            onVideoTabSelected = { selectedVideoTab = it },
                         )
                     }
 
@@ -720,36 +758,65 @@ fun AMMusicRoot(container: AppContainer) {
                     ) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AnimatedVisibility(
-                                    visible = notice != null,
-                                    enter = expandVertically(
-                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                                        expandFrom = Alignment.Bottom,
-                                    ) + fadeIn(tween(Motion.EXIT)),
-                                    exit = shrinkVertically(
-                                        animationSpec = tween(Motion.EXIT),
-                                        shrinkTowards = Alignment.Bottom,
-                                    ) + fadeOut(tween(Motion.FAST)),
-                                ) {
-                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
-                                        NoticeBar(text = lastNotice)
+                                if (!inVideoRootNow) {
+                                    AnimatedVisibility(
+                                        visible = notice != null,
+                                        enter = expandVertically(
+                                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                            expandFrom = Alignment.Bottom,
+                                        ) + fadeIn(tween(Motion.EXIT)),
+                                        exit = shrinkVertically(
+                                            animationSpec = tween(Motion.EXIT),
+                                            shrinkTowards = Alignment.Bottom,
+                                        ) + fadeOut(tween(Motion.FAST)),
+                                    ) {
+                                        Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                                            NoticeBar(text = lastNotice)
+                                        }
+                                    }
+                                    AnimatedVisibility(
+                                        visible = preparing != null,
+                                        enter = expandVertically(
+                                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                                            expandFrom = Alignment.Bottom,
+                                        ) + fadeIn(tween(Motion.EXIT)),
+                                        exit = shrinkVertically(
+                                            animationSpec = tween(Motion.EXIT),
+                                            shrinkTowards = Alignment.Bottom,
+                                        ) + fadeOut(tween(Motion.FAST)),
+                                    ) {
+                                        Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+                                            PreparingBar(title = lastPreparing)
+                                        }
                                     }
                                 }
-                                AnimatedVisibility(
-                                    visible = preparing != null,
-                                    enter = expandVertically(
-                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                                        expandFrom = Alignment.Bottom,
-                                    ) + fadeIn(tween(Motion.EXIT)),
-                                    exit = shrinkVertically(
-                                        animationSpec = tween(Motion.EXIT),
-                                        shrinkTowards = Alignment.Bottom,
-                                    ) + fadeOut(tween(Motion.FAST)),
-                                ) {
-                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
-                                        PreparingBar(title = lastPreparing)
+                                if (inVideoRootNow) {
+                                    // 影视分区：悬浮播放条（最近观看）+ 复用音乐分区的液态玻璃底部 Tab 栏
+                                    val latestRecord = videoHistory.firstOrNull()
+                                    if (latestRecord != null) {
+                                        VideoMiniPlayerBar(
+                                            record = latestRecord,
+                                            onClick = {
+                                                navController.navigate(
+                                                    Screen.VideoPlayer.routeFor(
+                                                        latestRecord.bangumiId,
+                                                        latestRecord.episode,
+                                                    ),
+                                                ) { launchSingleTop = true }
+                                            },
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
+                                        )
                                     }
-                                }
+                                    val selectedKey = videoTabItems.getOrNull(selectedVideoTab)?.key ?: "latest"
+                                    NeriGlassTabBar(
+                                        items = videoTabItems,
+                                        selectedKey = selectedKey,
+                                        onItemSelected = { key ->
+                                            val index = videoTabItems.indexOfFirst { it.key == key }
+                                            if (index >= 0) selectedVideoTab = index
+                                        },
+                                    )
+                                } else {
                                 NeriMiniPlayerBar(
                                     stateFlow = container.playbackManager.state,
                                     onTogglePlayPause = container.playbackManager::togglePlayPause,
@@ -809,6 +876,7 @@ fun AMMusicRoot(container: AppContainer) {
                                         }
                                     },
                                 )
+                                }
                             }
                         }
                     }

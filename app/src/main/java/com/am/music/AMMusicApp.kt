@@ -61,8 +61,14 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     val settingsRepository = SettingsRepository(context)
     val securitySession = SecuritySession(context, MusicApi.BASE_URL)
 
-    /** 影视（AniCh 番剧）客户端：与音乐接口共用设备签名与路径表。 */
-    val anichApi = com.am.music.data.video.AnichApi(MusicApi.BASE_URL, securitySession)
+    /** 影视（AniCh 番剧）客户端：与音乐接口共用设备签名与路径表，结果落盘缓存。 */
+    val anichApi = com.am.music.data.video.AnichApi(
+        MusicApi.BASE_URL,
+        securitySession,
+        java.io.File(context.applicationContext.filesDir, "video_cache"),
+    )
+    /** 影视观看历史与断点续播记录。 */
+    val videoHistoryRepository = com.am.music.data.video.VideoHistoryRepository(context.applicationContext)
     val announcementRepository = AnnouncementRepository(context)
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */

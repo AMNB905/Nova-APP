@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -42,6 +43,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -65,11 +69,13 @@ import com.am.music.data.video.BangumiItem
 import com.am.music.data.video.CalendarDay
 import com.am.music.data.video.LatestItem
 import com.am.music.data.video.TagItem
+import com.am.music.data.video.VideoWatchRecord
+import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
-import com.am.music.ui.components.PillSegmentedControl
 import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SectionSwitchBarHeight
+import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressScale
@@ -79,7 +85,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val VIDEO_TABS = listOf("最近更新", "索引", "日历")
 private val WEEK_NAMES = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
 
 private val TYPE_OPTIONS = listOf("" to "全部类型", "tv" to "正篇", "movie" to "剧场版", "ova" to "特别篇")
@@ -93,22 +98,25 @@ private val LANG_OPTIONS = listOf(
 )
 
 /**
- * 影视首页：最近更新 / 索引 / 日历 三个 tab + 顶部搜索。
+ * 影视首页：最近更新 / 索引 / 日历 / 观看历史 四个 tab。
  *
- * 数据全部来自 Nova 后端的 /ac/api（internal/source/ac），不直接访问上游；
- * 进入时先拉最近更新，其余 tab 首次切入才拉。
+ * 底部 Tab 栏由根布局统一提供（和音乐分区共用同一套液态玻璃 NeriGlassTabBar），
+ * 选中态由根布局持有并从这里传入；数据全部来自 Nova 后端的 /ac/api。
  */
 @Composable
 fun VideoHomeScreen(
     container: AppContainer,
     onOpenBangumi: (Int) -> Unit,
     onPlay: (Int, Int) -> Unit,
+    selectedTab: Int = 0,
+    onTabSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val api = container.anichApi
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
+    val tab = selectedTab.coerceIn(0, 3)
     var refreshTick by remember { mutableIntStateOf(0) }
+    val historyRecords by container.videoHistoryRepository.records.collectAsStateWithLifecycle()
 
     // ---- 搜索 ----
     var searchOpen by remember { mutableStateOf(false) }
@@ -274,7 +282,8 @@ fun VideoHomeScreen(
             title = "影视",
             applyTopInset = false,
             actions = {
-                DrawerOpenButton(container)
+                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                if (!landscape) DrawerOpenButton(container)
                 MotionIconButton(
                     onClick = {
                         if (searchOpen) {
@@ -328,27 +337,8 @@ fun VideoHomeScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // tab 条：Apple 风格分段控制，选中胶囊滑动切换
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
-            ) {
-                PillSegmentedControl(
-                    options = VIDEO_TABS,
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
-                    segmentWidth = 86.dp,
-                    height = 34.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.66f),
-                    indicatorColor = MaterialTheme.colorScheme.surface,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // tab 内容跟着分段控件的方向横向进场/退场：右切从左滑入，左切从右滑入，
-            // 位移交给临界阻尼弹簧，淡入淡出只做辅助，切换可被连续点按打断。
+            Spacer(Modifier.height(4.dp))
+            // tab 条改为底部 NeriGlassTabBar（由根布局渲染），内容仍按切换方向做弹簧横移转场。
             AnimatedContent(
                 targetState = tab,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -400,13 +390,20 @@ fun VideoHomeScreen(
                         onOpen = onOpenBangumi,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    else -> CalendarTab(
+                    2 -> CalendarTab(
                         days = calendar,
                         error = calendarError,
                         selectedDay = selectedDay,
                         onSelectDay = { selectedDay = it },
                         onRetry = { refreshTick++ },
                         onOpen = onOpenBangumi,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> HistoryTab(
+                        records = historyRecords,
+                        onPlay = onPlay,
+                        onOpenDetail = onOpenBangumi,
+                        onClear = { container.videoHistoryRepository.clear() },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -431,7 +428,7 @@ private fun LatestTab(
         else -> LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = modifier,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp + bottomBarInset()),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -482,7 +479,7 @@ private fun SearchResults(
             items.isNullOrEmpty() -> VideoMessage("没有找到相关番剧")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp + bottomBarInset()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
@@ -619,7 +616,7 @@ private fun IndexTab(
             items.isEmpty() -> VideoMessage("没有符合条件的番剧")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp + bottomBarInset()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
@@ -655,6 +652,141 @@ private fun IndexTab(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryTab(
+    records: List<VideoWatchRecord>,
+    onPlay: (Int, Int) -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    if (records.isEmpty()) {
+        VideoMessage("还没有观看记录\n去挑一部开始看吧", modifier)
+        return
+    }
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "观看历史",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            VideoChip(text = "清空", onClick = { confirmClear = true })
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 32.dp + bottomBarInset()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(records, key = { it.bangumiId }) { record ->
+                val progress = if (record.durationMs > 0L) {
+                    (record.positionMs.toFloat() / record.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressScale(0.985f)
+                        .clickable { onPlay(record.bangumiId, record.episode) }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 96.dp, height = 58.dp)
+                            .clip(RoundedCornerShape(Radius.Thumb))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        AsyncImage(
+                            model = record.cover,
+                            contentDescription = record.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // 封面底部进度条（Apple TV 风格细白条）
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .height(3.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = record.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val epLabel = buildString {
+                            append("第 ${record.episode} 集")
+                            if (record.episodeTitle.isNotBlank()) append(" · ${record.episodeTitle}")
+                        }
+                        Text(
+                            text = epLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                        val timeLabel = if (record.durationMs > 0L) {
+                            "已看 ${formatClock(record.positionMs)} / ${formatClock(record.durationMs)}"
+                        } else {
+                            "已看 ${formatClock(record.positionMs)}"
+                        }
+                        Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    TextButton(onClick = { onOpenDetail(record.bangumiId) }) {
+                        Text("详情", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        AmAlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("清空观看历史") },
+            text = { Text("清空后所有观看进度都会丢失，确定继续？") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onClear()
+                    },
+                ) { Text("清空") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -701,7 +833,7 @@ private fun CalendarTab(
                     VideoMessage("这一天没有番剧")
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 32.dp + bottomBarInset()),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         items(list, key = { it.id }) { item ->

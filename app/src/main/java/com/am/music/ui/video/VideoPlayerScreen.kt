@@ -13,10 +13,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,8 +52,6 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,7 +69,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
@@ -188,6 +192,16 @@ fun VideoPlayerScreen(
     var videoRatio by remember { mutableFloatStateOf(16f / 9f) }
     var controlsVisible by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
+    var bufferedMs by remember { mutableLongStateOf(0L) }
+
+    // 观看历史 / 断点续播
+    val historyRepo = container.videoHistoryRepository
+    var metaTitle by remember { mutableStateOf("") }
+    var metaCover by remember { mutableStateOf("") }
+    var pendingResumeMs by remember { mutableLongStateOf(0L) }
+    var currentResumeKey by remember { mutableIntStateOf(0) }
+    var resumeKey by remember { mutableIntStateOf(-1) }
+    var preparedKey by remember { mutableIntStateOf(-1) }
 
     // 进页暂停音乐、亮屏
     LaunchedEffect(Unit) {
@@ -197,11 +211,10 @@ fun VideoPlayerScreen(
         keepView.keepScreenOn = true
         onDispose {
             keepView.keepScreenOn = false
-            exo.release()
         }
     }
 
-    // 拉片源 / 弹幕 / 剧集列表
+    // 拉片源 / 弹幕 / 剧集列表 / 详情（标题封面用于观看历史）
     LaunchedEffect(bangumiId, episode, reloadTick) {
         loading = true
         loadError = false
@@ -211,15 +224,33 @@ fun VideoPlayerScreen(
         deadLines = emptySet()
         autoTries = 0
         lineIndex = 0
+        durationMs = 0L
+        bufferedMs = 0L
+        uiPosMs = 0L
+        framePos.longValue = 0L
+        // 续播点：只读取同一部番同一集的记录；点击悬浮播放器回到上次那集时自动定位
+        val resumeRec = historyRepo.records.value.firstOrNull {
+            it.bangumiId == bangumiId && it.episode == episode
+        }
+        pendingResumeMs = resumeRec?.positionMs ?: 0L
+        val key = episode * 10000 + (reloadTick % 10000)
+        currentResumeKey = key
+        resumeKey = -1
+        preparedKey = -1
         exo.stop()
         exo.clearMediaItems()
         coroutineScope {
             val v = async { api.vod(bangumiId, episode) }
             val dm = async { api.danmaku(bangumiId, episode) }
             val ep = async { api.episodes(bangumiId) }
+            val dt = async { api.detail(bangumiId) }
             val vv = v.await()
             danmakuItems = dm.await()?.items.orEmpty()
             episodes = ep.await().orEmpty()
+            dt.await()?.let {
+                metaTitle = it.title
+                metaCover = it.image
+            }
             if (vv.isNullOrEmpty()) {
                 loadError = true
             } else {
@@ -230,7 +261,7 @@ fun VideoPlayerScreen(
     }
 
     // 片源或线路变化时重新 prepare
-    LaunchedEffect(sources, lineIndex, episode) {
+    LaunchedEffect(sources, lineIndex, episode, reloadTick) {
         val line = sources.getOrNull(lineIndex) ?: return@LaunchedEffect
         if (line.url.isBlank()) return@LaunchedEffect
         ended = false
@@ -239,6 +270,7 @@ fun VideoPlayerScreen(
         exo.prepare()
         exo.playWhenReady = true
         controlsVisible = true
+        preparedKey = episode * 10000 + (reloadTick % 10000)
     }
 
     val onLineError by rememberUpdatedState(newValue = {
@@ -265,6 +297,37 @@ fun VideoPlayerScreen(
             controlsVisible = true
         }
     })
+
+    // 把当前进度写入观看历史：片尾 2.5 秒内视为看完，记满进度（下次重看从 0 开始）
+    val saveProgressNow: () -> Unit = {
+        val dur = if (durationMs > 0L) {
+            durationMs
+        } else {
+            val d = runCatching { exo.duration }.getOrDefault(C.TIME_UNSET)
+            if (d == C.TIME_UNSET || d < 0) 0L else d
+        }
+        val pos = runCatching { exo.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        if (dur > 0L && bangumiId > 0 && episode > 0) {
+            val epTitle = episodes.firstOrNull { it.sort == episode }?.title?.trim().orEmpty()
+            historyRepo.saveProgress(
+                bangumiId = bangumiId,
+                title = metaTitle.ifBlank { "番剧 $bangumiId" },
+                cover = metaCover,
+                episode = episode,
+                episodeTitle = epTitle,
+                positionMs = if (pos >= dur - 2500L) dur else pos,
+                durationMs = dur,
+            )
+        }
+    }
+    val saveLatest by rememberUpdatedState(saveProgressNow)
+
+    DisposableEffect(exo) {
+        onDispose {
+            runCatching { saveLatest() }
+            exo.release()
+        }
+    }
 
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
@@ -299,15 +362,38 @@ fun VideoPlayerScreen(
             framePos.longValue = runCatching { exo.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
         }
     }
-    // 低频刷新进度条与时间文字
+    // 低频刷新进度条与时间文字 + 应用续播点
     LaunchedEffect(exo) {
         while (isActive) {
             runCatching {
                 uiPosMs = exo.currentPosition.coerceAtLeast(0L)
                 val d = exo.duration
                 durationMs = if (d == C.TIME_UNSET || d < 0) 0L else d
+                val b = exo.bufferedPosition
+                bufferedMs = if (d == C.TIME_UNSET || d < 0) 0L else b.coerceIn(0L, d)
+            }
+            if (preparedKey == currentResumeKey && resumeKey != currentResumeKey && durationMs > 0L) {
+                val target = pendingResumeMs
+                resumeKey = currentResumeKey
+                pendingResumeMs = 0L
+                // 离结尾不足 3 秒或已超过 97% 视为看完，从头播放
+                if (target > 0L && target < durationMs * 0.97 && durationMs - target > 3000L) {
+                    val safe = target.coerceIn(0L, durationMs)
+                    runCatching { exo.seekTo(safe) }
+                    uiPosMs = safe
+                    framePos.longValue = safe
+                }
             }
             delay(250)
+        }
+    }
+    // 播放期间每 1.5 秒记录一次观看进度（暂停/缓冲时也记，确保退出前不丢）
+    LaunchedEffect(bangumiId, episode) {
+        while (isActive) {
+            delay(1500)
+            if (!loading && !loadError && durationMs > 0L && metaTitle.isNotBlank()) {
+                runCatching { saveLatest() }
+            }
         }
     }
     // 播放中 3.5 秒自动收起控件
@@ -553,9 +639,16 @@ fun VideoPlayerScreen(
                     if (!loading && !loadError) {
                         PlayerProgressBar(
                             positionMs = uiPosMs,
+                            bufferedMs = bufferedMs,
                             durationMs = durationMs,
                             fullscreen = fullscreenStage,
-                            onSeek = { ms -> exo.seekTo(ms); controlsVisible = true },
+                            onSeek = { ms ->
+                                exo.seekTo(ms.coerceAtLeast(0L))
+                                uiPosMs = ms.coerceAtLeast(0L)
+                                framePos.longValue = ms.coerceAtLeast(0L)
+                                controlsVisible = true
+                                runCatching { saveLatest() }
+                            },
                             onToggleFullscreen = { fullscreen = !fullscreenStage },
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
@@ -688,35 +781,40 @@ fun VideoPlayerScreen(
 @Composable
 private fun PlayerProgressBar(
     positionMs: Long,
+    bufferedMs: Long,
     durationMs: Long,
     fullscreen: Boolean,
     onSeek: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val safeDuration = durationMs.coerceAtLeast(1L)
-    val shownPosition = when {
-        dragging != null -> dragging!!.toLong()
-        positionMs > safeDuration -> safeDuration
-        else -> positionMs
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
+    val shownFraction = if (dragging) {
+        dragFraction
+    } else {
+        (positionMs.toFloat() / safeDuration).coerceIn(0f, 1f)
     }
+    val shownPosition = (shownFraction * safeDuration).toLong()
+    val bufferedFraction = (bufferedMs.toFloat() / safeDuration).coerceIn(0f, 1f)
     Column(modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 4.dp)) {
-        Slider(
-            value = shownPosition.toFloat().coerceIn(0f, safeDuration.toFloat()),
-            valueRange = 0f..safeDuration.toFloat(),
-            onValueChange = { dragging = it },
-            onValueChangeFinished = {
-                val target = dragging
-                dragging = null
-                if (target != null) onSeek(target.toLong())
+        IosSeekBar(
+            fraction = shownFraction,
+            bufferedFraction = bufferedFraction,
+            dragging = dragging,
+            onDragStart = { f ->
+                dragFraction = f
+                dragging = true
             },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-            ),
-            modifier = Modifier.fillMaxWidth().height(28.dp),
+            onDrag = { f -> dragFraction = f },
+            onDragEnd = { f ->
+                dragFraction = f
+                dragging = false
+                onSeek((f * safeDuration).toLong())
+            },
+            onDragCancel = { dragging = false },
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 4.dp),
@@ -724,7 +822,10 @@ private fun PlayerProgressBar(
         ) {
             Text(
                 text = "${formatClock(shownPosition)} / ${formatClock(durationMs)}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = Color.White,
                 modifier = Modifier.weight(1f),
             )
@@ -736,6 +837,115 @@ private fun PlayerProgressBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * iOS 原生风格进度条：
+ * 4dp 圆角细轨（按下时涨到 6dp）、已播纯白 / 缓冲半透明 / 未播更淡，
+ * 白色圆形滑块按下放大并带轻微投影；按下即 1:1 跟手，松手才 seek。
+ */
+@Composable
+private fun IosSeekBar(
+    fraction: Float,
+    bufferedFraction: Float,
+    dragging: Boolean,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+    onDragCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val press by animateFloatAsState(
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = 600f,
+            visibilityThreshold = 0.001f,
+        ),
+        label = "iosSeekPress",
+    )
+    val startLatest by rememberUpdatedState(onDragStart)
+    val moveLatest by rememberUpdatedState(onDrag)
+    val endLatest by rememberUpdatedState(onDragEnd)
+    val cancelLatest by rememberUpdatedState(onDragCancel)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val inset = 7.dp.toPx()
+                    val usable = (size.width.toFloat() - inset * 2f).coerceAtLeast(1f)
+                    fun fractionAt(x: Float): Float = ((x - inset) / usable).coerceIn(0f, 1f)
+                    down.consume()
+                    var f = fractionAt(down.position.x)
+                    startLatest(f)
+                    var completed = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                f = fractionAt(change.position.x)
+                                change.consume()
+                                completed = true
+                                break
+                            }
+                            change.consume()
+                            f = fractionAt(change.position.x)
+                            moveLatest(f)
+                        }
+                    } finally {
+                        if (completed) endLatest(f) else cancelLatest()
+                    }
+                }
+            },
+    ) {
+        val inset = 7.dp.toPx()
+        val usable = (size.width - inset * 2f).coerceAtLeast(0f)
+        val cy = size.height / 2f
+        val trackH = 4.dp.toPx() + 2.dp.toPx() * press
+        val corner = CornerRadius(trackH / 2f, trackH / 2f)
+        val frac = fraction.coerceIn(0f, 1f)
+        val buffered = bufferedFraction.coerceIn(0f, 1f)
+
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.24f),
+            topLeft = Offset(inset, cy - trackH / 2f),
+            size = Size(usable, trackH),
+            cornerRadius = corner,
+        )
+        if (buffered > 0f) {
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.42f),
+                topLeft = Offset(inset, cy - trackH / 2f),
+                size = Size(usable * buffered, trackH),
+                cornerRadius = corner,
+            )
+        }
+        if (frac > 0f) {
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(inset, cy - trackH / 2f),
+                size = Size(usable * frac, trackH),
+                cornerRadius = corner,
+            )
+        }
+        val cx = inset + usable * frac
+        val thumbR = 6.dp.toPx() + 2.dp.toPx() * press
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.22f),
+            radius = thumbR * 1.35f,
+            center = Offset(cx, cy + 0.5.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbR,
+            center = Offset(cx, cy),
+        )
     }
 }
 
