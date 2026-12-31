@@ -26,8 +26,18 @@ class AnichApi(baseUrl: String, security: SecuritySession?) {
         return data
     }
 
+    /**
+     * 列表类接口的 data 可能是裸数组（passthrough 的 tag），也可能是
+     * `{"data":[...]}` 包装对象（latest/calendar/episodes/related/vod），这里统一取数组。
+     */
+    private fun Any?.asArray(): JSONArray? = when (this) {
+        is JSONArray -> this
+        is JSONObject -> optJSONArray("data")
+        else -> null
+    }
+
     suspend fun latest(): List<LatestItem>? {
-        val arr = payload(apiPath("p83")) as? JSONArray ?: return null
+        val arr = payload(apiPath("p83")).asArray() ?: return null
         return arr.objects().map(::parseLatestItem)
     }
 
@@ -70,7 +80,7 @@ class AnichApi(baseUrl: String, security: SecuritySession?) {
     }
 
     suspend fun calendar(): List<CalendarDay>? {
-        val arr = payload(apiPath("p88")) as? JSONArray ?: return null
+        val arr = payload(apiPath("p88")).asArray() ?: return null
         return arr.objects().map(::parseCalendarDay).sortedBy { it.sort }
     }
 
@@ -78,7 +88,7 @@ class AnichApi(baseUrl: String, security: SecuritySession?) {
         val arr = payload(
             apiPath("p87"),
             mapOf("type" to type, "skip" to skip.toString()),
-        ) as? JSONArray ?: return null
+        ).asArray() ?: return null
         return arr.objects().map {
             TagItem(name = it.optString("name"), count = it.optInt("count"))
         }.filter { it.name.isNotEmpty() }
@@ -90,17 +100,17 @@ class AnichApi(baseUrl: String, security: SecuritySession?) {
     }
 
     suspend fun episodes(id: Int): List<Episode>? {
-        val arr = payload("${apiPath("p89")}/$id/episodes") as? JSONArray ?: return null
+        val arr = payload("${apiPath("p89")}/$id/episodes").asArray() ?: return null
         return arr.objects().map(::parseEpisode).sortedBy { it.sort }
     }
 
     suspend fun related(id: Int): List<RelatedItem>? {
-        val arr = payload("${apiPath("p89")}/$id/related") as? JSONArray ?: return null
+        val arr = payload("${apiPath("p89")}/$id/related").asArray() ?: return null
         return arr.objects().map(::parseRelatedItem)
     }
 
     suspend fun vod(id: Int, ep: Int): List<VodLine>? {
-        val arr = payload("${apiPath("p89")}/$id/vod/$ep") as? JSONArray ?: return null
+        val arr = payload("${apiPath("p89")}/$id/vod/$ep").asArray() ?: return null
         return arr.objects().map(::parseVodLine).filter { it.url.isNotEmpty() }
     }
 
