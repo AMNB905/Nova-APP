@@ -18,8 +18,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -105,6 +108,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -790,92 +794,126 @@ fun AMMusicRoot(container: AppContainer) {
                                         }
                                     }
                                 }
-                                if (inVideoRootNow) {
-                                    // 影视分区：悬浮播放条（最近观看）+ 复用音乐分区的液态玻璃底部 Tab 栏
-                                    val latestRecord = videoHistory.firstOrNull()
-                                    if (latestRecord != null) {
-                                        VideoMiniPlayerBar(
-                                            record = latestRecord,
-                                            onClick = {
-                                                navController.navigate(
-                                                    Screen.VideoPlayer.routeFor(
-                                                        latestRecord.bangumiId,
-                                                        latestRecord.episode,
-                                                    ),
-                                                ) { launchSingleTop = true }
-                                            },
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
-                                        )
+                                val dockIsVideo = currentRoute != null && currentRoute in videoRoutes
+                                // 底部浮层（悬浮播放器 + Tab 栏）作为一整块「dock」跟页面分区同向联动：
+                                // 切到影视时新 dock 从右侧滑入、旧 dock 向左退出；切回音乐反向。
+                                // 水平弹簧与页面转场同节奏，淡入淡出和轻微缩放只作辅助，且随时可被再次点按打断。
+                                AnimatedContent(
+                                    targetState = dockIsVideo,
+                                    transitionSpec = {
+                                        val toVideo = targetState
+                                        val travel = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 420f)
+                                        val enter = slideInHorizontally(travel) {
+                                            if (toVideo) it / 9 else -it / 9
+                                        } + fadeIn(tween(Motion.SWAP)) +
+                                            scaleIn(
+                                                tween(Motion.ENTER, easing = Motion.EmphasizedDecel),
+                                                initialScale = 0.96f,
+                                            )
+                                        val exit = slideOutHorizontally(travel) {
+                                            if (toVideo) -it / 11 else it / 11
+                                        } + fadeOut(tween(Motion.LIST_EXIT)) +
+                                            scaleOut(
+                                                tween(Motion.SWAP, easing = Motion.EmphasizedAccel),
+                                                targetScale = 0.98f,
+                                            )
+                                        (enter togetherWith exit) using SizeTransform(clip = false) { _, _ ->
+                                            spring(dampingRatio = 0.9f, stiffness = 380f)
+                                        }
+                                    },
+                                    contentAlignment = Alignment.BottomCenter,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "bottomDockSection",
+                                ) { isVideoDock ->
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (isVideoDock) {
+                                            // 影视分区：悬浮播放条（最近观看）+ 复用音乐分区的液态玻璃底部 Tab 栏
+                                            val latestRecord = videoHistory.firstOrNull()
+                                            if (latestRecord != null) {
+                                                VideoMiniPlayerBar(
+                                                    record = latestRecord,
+                                                    onClick = {
+                                                        navController.navigate(
+                                                            Screen.VideoPlayer.routeFor(
+                                                                latestRecord.bangumiId,
+                                                                latestRecord.episode,
+                                                            ),
+                                                        ) { launchSingleTop = true }
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                            val selectedKey = videoTabItems.getOrNull(selectedVideoTab)?.key ?: "latest"
+                                            NeriGlassTabBar(
+                                                items = videoTabItems,
+                                                selectedKey = selectedKey,
+                                                onItemSelected = { key ->
+                                                    val index = videoTabItems.indexOfFirst { it.key == key }
+                                                    if (index >= 0) selectedVideoTab = index
+                                                },
+                                            )
+                                        } else {
+                                            NeriMiniPlayerBar(
+                                                stateFlow = container.playbackManager.state,
+                                                onTogglePlayPause = container.playbackManager::togglePlayPause,
+                                                onNext = container.playbackManager::next,
+                                                onPrevious = container.playbackManager::previous,
+                                                onOpenPlayer = {
+                                                    if (!playerShowing) {
+                                                        playerFromMini = true
+                                                        playerDragSession = false
+                                                        playerMorphSession = true
+                                                        playerShowLyrics = false
+                                                        playerMounted = true
+                                                        playerVisible = true
+                                                    }
+                                                },
+                                                onDragOpen = { progress ->
+                                                    if (!playerShowing && !playerDragSession) {
+                                                        playerDragSession = true
+                                                        playerMorphSession = true
+                                                        playerFromMini = true
+                                                        playerShowLyrics = false
+                                                        playerMounted = true
+                                                    }
+                                                    if (playerDragSession) {
+                                                        sharedCoverFlight.dragOpenProgress = progress
+                                                    }
+                                                },
+                                                onDragRelease = { open ->
+                                                    if (playerDragSession) {
+                                                        playerDragSession = false
+                                                        if (open) playerVisible = true
+                                                    }
+                                                    sharedCoverFlight.dragOpenProgress = null
+                                                },
+                                                onAddToRoom = if (listenRoom != null) {
+                                                    { showRoomQuickAdd = true }
+                                                } else {
+                                                    null
+                                                },
+                                            )
+                                            // 完整移植 NeriPlayer 的 CleanFloatingTabBar（含液态玻璃透镜）
+                                            NeriGlassTabBar(
+                                                items = tabItems,
+                                                selectedKey = selectedTabKey,
+                                                onItemSelected = { key ->
+                                                    val target = when (key) {
+                                                        "ranking" -> Screen.Ranking
+                                                        "local" -> Screen.Local
+                                                        "playlists" -> Screen.Playlists
+                                                        "settings" -> Screen.Settings
+                                                        else -> Screen.Online
+                                                    }
+                                                    navController.navigate(target.route) {
+                                                        launchSingleTop = true
+                                                        popUpTo(Screen.Online.route) { saveState = true }
+                                                        restoreState = true
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
-                                    val selectedKey = videoTabItems.getOrNull(selectedVideoTab)?.key ?: "latest"
-                                    NeriGlassTabBar(
-                                        items = videoTabItems,
-                                        selectedKey = selectedKey,
-                                        onItemSelected = { key ->
-                                            val index = videoTabItems.indexOfFirst { it.key == key }
-                                            if (index >= 0) selectedVideoTab = index
-                                        },
-                                    )
-                                } else {
-                                NeriMiniPlayerBar(
-                                    stateFlow = container.playbackManager.state,
-                                    onTogglePlayPause = container.playbackManager::togglePlayPause,
-                                    onNext = container.playbackManager::next,
-                                    onPrevious = container.playbackManager::previous,
-                                    onOpenPlayer = {
-                                        if (!playerShowing) {
-                                            playerFromMini = true
-                                            playerDragSession = false
-                                            playerMorphSession = true
-                                            playerShowLyrics = false
-                                            playerMounted = true
-                                            playerVisible = true
-                                        }
-                                    },
-                                    onDragOpen = { progress ->
-                                        if (!playerShowing && !playerDragSession) {
-                                            playerDragSession = true
-                                            playerMorphSession = true
-                                            playerFromMini = true
-                                            playerShowLyrics = false
-                                            playerMounted = true
-                                        }
-                                        if (playerDragSession) {
-                                            sharedCoverFlight.dragOpenProgress = progress
-                                        }
-                                    },
-                                    onDragRelease = { open ->
-                                        if (playerDragSession) {
-                                            playerDragSession = false
-                                            if (open) playerVisible = true
-                                        }
-                                        sharedCoverFlight.dragOpenProgress = null
-                                    },
-                                    onAddToRoom = if (listenRoom != null) {
-                                        { showRoomQuickAdd = true }
-                                    } else {
-                                        null
-                                    },
-                                )
-                                // 完整移植 NeriPlayer 的 CleanFloatingTabBar（含液态玻璃透镜）
-                                NeriGlassTabBar(
-                                    items = tabItems,
-                                    selectedKey = selectedTabKey,
-                                    onItemSelected = { key ->
-                                        val target = when (key) {
-                                            "ranking" -> Screen.Ranking
-                                            "local" -> Screen.Local
-                                            "playlists" -> Screen.Playlists
-                                            "settings" -> Screen.Settings
-                                            else -> Screen.Online
-                                        }
-                                        navController.navigate(target.route) {
-                                            launchSingleTop = true
-                                            popUpTo(Screen.Online.route) { saveState = true }
-                                            restoreState = true
-                                        }
-                                    },
-                                )
                                 }
                             }
                         }
