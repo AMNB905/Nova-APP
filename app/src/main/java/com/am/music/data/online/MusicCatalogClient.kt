@@ -6,6 +6,7 @@ import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongChorus
+import com.am.music.data.model.SongEncyclopedia
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.SongSource
 import com.am.music.data.model.VideoClip
@@ -14,6 +15,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -368,6 +371,73 @@ internal class MusicCatalogClient(
                 }
             }.getOrDefault(emptyList())
         }
+
+    /**
+     * 歌曲百科（对齐 NeriPlayer 的歌曲信息设计）：
+     * 网易云 / QQ 走后端聚合接口；其余音源没有百科接口，回退到基础信息，由界面照常展示。
+     */
+    suspend fun songEncyclopedia(song: Song, forceRefresh: Boolean = false): SongEncyclopedia? =
+        withContext(Dispatchers.IO) {
+            val platform = song.platform
+            when (platform) {
+                OnlinePlatform.NETEASE -> {
+                    val body = snapshots.cached(
+                        cacheKey = "encyclopedia-wy-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p110"),
+                        params = mapOf("id" to song.id),
+                    )
+                    body?.let { MusicParsing.songEncyclopedia(it, song, OnlinePlatform.NETEASE) }
+                        ?: fallbackEncyclopedia(
+                            song,
+                            similar = runCatching { similarSongs(song, forceRefresh) }.getOrDefault(emptyList()),
+                        )
+                }
+
+                OnlinePlatform.QQ -> coroutineScope {
+                    val similar = async {
+                        runCatching { similarSongs(song, forceRefresh) }.getOrDefault(emptyList())
+                    }
+                    val body = snapshots.cached(
+                        cacheKey = "encyclopedia-qq-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p111"),
+                        params = mapOf("mid" to song.id),
+                    )
+                    val base = body?.let { MusicParsing.songEncyclopedia(it, song, OnlinePlatform.QQ) }
+                    val sim = similar.await()
+                    if (base == null) {
+                        fallbackEncyclopedia(song, similar = sim)
+                    } else if (base.similarSongs.isEmpty() && sim.isNotEmpty()) {
+                        base.copy(similarSongs = sim)
+                    } else {
+                        base
+                    }
+                }
+
+                else -> fallbackEncyclopedia(song)
+            }
+        }
+
+    private fun fallbackEncyclopedia(song: Song, similar: List<Song> = emptyList()): SongEncyclopedia {
+        val platform = song.platform
+        val hasWiki = platform == OnlinePlatform.NETEASE || platform == OnlinePlatform.QQ
+        return SongEncyclopedia(
+            platform = platform,
+            id = song.id,
+            title = song.title,
+            artists = song.artist.split('、', '/', '&').map(String::trim).filter(String::isNotBlank),
+            album = song.album,
+            albumCover = song.coverUrl,
+            durationMs = song.durationMs,
+            similarSongs = similar,
+            sourceNote = if (hasWiki) {
+                "这首歌暂时没有更多百科资料，先看看基础信息吧"
+            } else {
+                "当前音源暂未提供歌曲百科，以下为歌曲基本信息"
+            },
+        )
+    }
 
     /**
      * 歌曲资料（百科）。QQ 用 songmid，网易用数字 id，两边都能匿名取到。

@@ -17,6 +17,7 @@ import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.RankingBoards
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongChorus
+import com.am.music.data.model.SongEncyclopedia
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.VideoClip
 import com.am.music.data.settings.SettingsRepository
@@ -171,6 +172,9 @@ interface OnlineMusicRepository {
 
     /** 歌曲资料（百科）：上游没有这条就返回 null。 */
     suspend fun songFacts(song: Song, forceRefresh: Boolean = false): SongFacts?
+
+    /** 歌曲百科：完整的信息页数据，非百科音源返回基础信息。 */
+    suspend fun songEncyclopedia(song: Song, forceRefresh: Boolean = false): SongEncyclopedia?
 
     /** 歌曲高潮段（副歌）：拿不到返回 null，播放进度条按普通形态显示。 */
     suspend fun climax(song: Song): SongChorus? = null
@@ -573,6 +577,9 @@ class RemoteOnlineMusicRepository(
 
     override suspend fun songFacts(song: Song, forceRefresh: Boolean): SongFacts? =
         api.songFacts(song, forceRefresh)
+
+    override suspend fun songEncyclopedia(song: Song, forceRefresh: Boolean): SongEncyclopedia? =
+        api.songEncyclopedia(song, forceRefresh)
 
     override suspend fun climax(song: Song): SongChorus? = api.climax(song)
 

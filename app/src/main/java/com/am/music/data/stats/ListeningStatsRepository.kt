@@ -81,6 +81,38 @@ class ListeningStatsRepository(
     suspend fun allRecords(): List<ListenStatRecord> = dao.getAll().map { it.toRecord() }
 
     /**
+     * 单曲本机收听摘要：先把内存里尚未落库的几秒刷进去，再按 songKey 聚合。
+     * 没有任何记录返回 null（界面整段隐藏，不显示 0 分钟空壳）。
+     */
+    suspend fun summaryFor(songKey: String): SongListenSummary? {
+        if (songKey.isBlank()) return null
+        flush()
+        val rows = dao.getAll().filter { it.songKey == songKey }
+        if (rows.isEmpty()) return null
+        var total = 0L
+        var last = 0L
+        var first = Long.MAX_VALUE
+        for (row in rows) {
+            total += row.durationMs
+            if (row.lastPlayedAt > last) last = row.lastPlayedAt
+            val start = runCatching {
+                java.time.LocalDate.parse(row.dayKey)
+                    .atTime(row.hour, 0)
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrDefault(row.lastPlayedAt)
+            if (start < first) first = start
+        }
+        if (total <= 0L && first == Long.MAX_VALUE) return null
+        return SongListenSummary(
+            totalListenMs = total,
+            firstPlayedAt = if (first == Long.MAX_VALUE) last else first,
+            lastPlayedAt = last,
+        )
+    }
+
+    /**
      * 把云端快照合并进本地：同一个「日期 + 小时 + 歌曲」桶取较大的累计时长。
      * 删除 App 重装后本地为空，云端记录会完整落回；重复同步不会重复累加。
      */

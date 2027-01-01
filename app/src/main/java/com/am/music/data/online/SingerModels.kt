@@ -18,6 +18,8 @@ data class Singer(
     /** 英文名 / 别名，多个时已拼好。 */
     val alias: String = "",
     val avatar: String? = null,
+    /** 歌手主页的大图（网易云 artist/head 的 cover）；没有时页面回退到 [avatar]。 */
+    val cover: String? = null,
     val brief: String = "",
     val fansCount: Long? = null,
     val albumCount: Int? = null,
@@ -50,6 +52,7 @@ data class Singer(
                 name = o.optString("name").ifBlank { "未知歌手" },
                 alias = aliasText(o.optJSONArray("alias")),
                 avatar = MusicParsing.url(avatar),
+                cover = MusicParsing.url(o.optString("cover")).let { it ?: MusicParsing.url(avatar) },
                 brief = o.optString("brief"),
                 fansCount = o.optLong("fans_count", 0L).takeIf { it > 0L },
                 albumCount = o.optInt("album_size", 0).takeIf { it > 0 },

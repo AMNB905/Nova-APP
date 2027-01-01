@@ -88,6 +88,15 @@ fun AppNavGraph(
             CrashBreadcrumb.visit(entry.destination.route.orEmpty())
         }
     }
+    LaunchedEffect(container) {
+        container.navRequests.collect { request ->
+            when (request) {
+                is NavRequest.Artist -> navController.navigate(
+                    Screen.Artist.routeFor(request.platform.key, request.artistId, request.name),
+                )
+            }
+        }
+    }
     val sharedCoverFlight = LocalSharedCoverFlight.current
     // 搜索会话提到 NavHost 之上持有：进详情/阅读器/播放器再返回时，首页仍停在原搜索结果页
     val mcSearchState = remember { McSearchState() }

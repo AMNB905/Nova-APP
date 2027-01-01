@@ -32,6 +32,7 @@ import com.am.music.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -56,6 +57,14 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
      * 协程还没等到直链就死了，表现就是「点了没反应」。播放这类动作必须挂在进程级 scope 上。
      */
     val playScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** 弹层（歌曲百科等）发起的导航请求，根布局收集后交给 NavController。 */
+    val navRequests = MutableSharedFlow<com.am.music.ui.navigation.NavRequest>(extraBufferCapacity = 8)
+
+    fun openArtist(platform: com.am.music.data.model.OnlinePlatform, artistId: String, name: String) {
+        if (artistId.isBlank()) return
+        navRequests.tryEmit(com.am.music.ui.navigation.NavRequest.Artist(platform, artistId, name))
+    }
 
     val localMusicRepository = LocalMusicRepository(context)
     val settingsRepository = SettingsRepository(context)

@@ -7,6 +7,7 @@ import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongChorus
+import com.am.music.data.model.SongEncyclopedia
 import com.am.music.data.model.SongFacts
 import com.am.music.data.security.SecuritySession
 
@@ -151,6 +152,10 @@ class MusicApi(
      */
     suspend fun songFacts(song: Song, forceRefresh: Boolean = false): SongFacts? =
         catalog.songFacts(song, forceRefresh)
+
+    /** 歌曲百科：网易云 / QQ 聚合信息，其余音源回退基础信息（非空）。 */
+    suspend fun songEncyclopedia(song: Song, forceRefresh: Boolean = false): SongEncyclopedia? =
+        catalog.songEncyclopedia(song, forceRefresh)
 
     /** 歌曲高潮段（副歌）：后端各音源 `/api/climax` 已统一返回起点/终点，失败或没有则 null。 */
     suspend fun climax(song: Song): SongChorus? = catalog.climax(song)

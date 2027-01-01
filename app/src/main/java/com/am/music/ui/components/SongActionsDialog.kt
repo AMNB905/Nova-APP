@@ -133,11 +133,11 @@ fun SongActionsDialog(
                         )
                     }
                 }
-                if (song.platform == OnlinePlatform.NETEASE || song.platform == OnlinePlatform.QQ) {
+                if (song.isOnline) {
                     item {
                         ActionRow(
                             icon = Icons.Default.Info,
-                            label = "歌曲资料",
+                            label = "歌曲信息",
                             onClick = { overlay = 2 },
                         )
                     }
@@ -223,7 +223,7 @@ fun SongActionsDialog(
         SimilarSongsDialog(song = song, container = container, onDismiss = { overlay = 0 })
     }
     if (overlay == 2) {
-        SongFactsDialog(song = song, container = container, onDismiss = { overlay = 0 })
+        SongEncyclopediaDialog(song = song, container = container, onDismiss = { overlay = 0 })
     }
     if (overlay == 3) {
         DownloadDialog(song = song, container = container, onDismiss = { overlay = 0 })

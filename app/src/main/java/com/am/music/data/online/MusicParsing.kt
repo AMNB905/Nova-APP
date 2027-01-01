@@ -1,10 +1,15 @@
 package com.am.music.data.online
 
 import com.am.music.data.model.ChorusSpan
+import com.am.music.data.model.EncyclopediaArtist
+import com.am.music.data.model.EncyclopediaAward
+import com.am.music.data.model.EncyclopediaPlaylist
 import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongChorus
+import com.am.music.data.model.SongCreditRole
+import com.am.music.data.model.SongEncyclopedia
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.SongSource
 import org.json.JSONArray
@@ -151,6 +156,137 @@ internal object MusicParsing {
             rows = rows,
             desc = null,
         )
+    }
+
+    /**
+     * 后端统一格式的歌曲百科（`/wy/api/encyclopedia`、`/qq/api/encyclopedia`）。
+     *
+     * 所有分区都被视为可缺省：后端哪项没拿到就整段不出现，不在界面补空占位。
+     */
+    fun songEncyclopedia(body: String, song: Song, platform: OnlinePlatform): SongEncyclopedia? =
+        songEncyclopedia(
+            body = body,
+            song = EncyclopediaFallback(
+                id = song.id,
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                durationMs = song.durationMs,
+                coverUrl = song.coverUrl,
+            ),
+            platform = platform,
+        )
+
+    /** 解析百科响应时只需要歌曲本身的兜底字段，抽出来便于本地单测（不依赖 android.net.Uri）。 */
+    internal data class EncyclopediaFallback(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val coverUrl: String?,
+    )
+
+    internal fun songEncyclopedia(
+        body: String,
+        song: EncyclopediaFallback,
+        platform: OnlinePlatform,
+    ): SongEncyclopedia? = runCatching {
+        val root = JSONObject(body)
+        val code = root.optInt("code", -1)
+        if (code != 0 && code != 200) return@runCatching null
+        val data = root.optJSONObject("data") ?: return@runCatching null
+        val artists = data.optJSONArray("artists").stringList()
+            .ifEmpty { song.artist.split('、', '/', '&').map(String::trim).filter(String::isNotBlank) }
+        val artistObj = data.optJSONObject("artist")?.let { o ->
+            val id = o.optString("id")
+            val name = o.optString("name")
+            if (id.isBlank() || name.isBlank()) null else EncyclopediaArtist(
+                platform = platform,
+                id = id,
+                name = name,
+                avatar = url(o.optString("avatar").ifBlank { o.optString("cover") }),
+                cover = url(o.optString("cover").ifBlank { o.optString("avatar") }),
+                brief = o.optString("brief"),
+                albumCount = o.optInt("album_count", 0).takeIf { it > 0 },
+                songCount = o.optInt("song_count", 0).takeIf { it > 0 },
+                fansCount = o.optLong("fans_count", 0L).takeIf { it > 0L },
+            )
+        }
+        val credits = buildList {
+            val arr = data.optJSONArray("credits") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val role = o.optString("role")
+                val names = o.optJSONArray("names").stringList()
+                if (role.isNotBlank() && names.isNotEmpty()) add(SongCreditRole(role, names))
+            }
+        }
+        val awards = buildList {
+            val arr = data.optJSONArray("awards") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val title = o.optString("title")
+                if (title.isNotBlank()) add(EncyclopediaAward(title, o.optString("detail").takeIf { it.isNotBlank() }))
+            }
+        }
+        val similar = buildList {
+            val arr = data.optJSONArray("similar_songs") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                MusicParsing.song(o, platform)?.let(::add)
+            }
+        }
+        val playlists = buildList {
+            val arr = data.optJSONArray("related_playlists") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val name = o.optString("name")
+                if (id.isNotBlank() && name.isNotBlank()) add(
+                    EncyclopediaPlaylist(
+                        platform = platform,
+                        id = id,
+                        name = name,
+                        cover = url(o.optString("cover")),
+                        playCount = o.optLong("play_count", 0L),
+                    ),
+                )
+            }
+        }
+        SongEncyclopedia(
+            platform = platform,
+            id = data.optString("id").ifBlank { song.id },
+            title = data.optString("name").ifBlank { song.title },
+            artists = artists,
+            album = data.optString("album").ifBlank { song.album },
+            albumId = data.optString("album_id"),
+            albumCover = url(data.optString("album_cover")) ?: song.coverUrl,
+            publishDate = data.optString("publish_date"),
+            company = data.optString("company"),
+            genres = data.optJSONArray("genres").stringList(),
+            tags = data.optJSONArray("tags").stringList(),
+            language = data.optString("language"),
+            bpm = data.optInt("bpm", 0).takeIf { it > 0 },
+            durationMs = data.optLong("duration_ms", 0L).takeIf { it > 0 } ?: song.durationMs,
+            description = data.optString("description").takeIf { it.isNotBlank() },
+            awards = awards,
+            appearances = data.optJSONArray("appearances").stringList(),
+            credits = credits,
+            artist = artistObj,
+            similarSongs = similar,
+            relatedPlaylists = playlists,
+        )
+    }.getOrNull()
+
+    private fun JSONArray?.stringList(): List<String> {
+        this ?: return emptyList()
+        return buildList {
+            for (i in 0 until length()) {
+                val s = optString(i).trim()
+                if (s.isNotEmpty()) add(s)
+            }
+        }
     }
 
     /** 通用歌曲 JSON 解析出的纯字段（不依赖 android.net.Uri，方便本地单测）。 */

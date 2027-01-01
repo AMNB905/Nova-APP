@@ -25,6 +25,13 @@ data class ListenStatRecord(
     val lastPlayedAt: Long,
 )
 
+/** 单曲本机听歌统计摘要（歌曲百科「听歌记录」用）。 */
+data class SongListenSummary(
+    val totalListenMs: Long,
+    val firstPlayedAt: Long,
+    val lastPlayedAt: Long,
+)
+
 /** 统计桶主键：日期 + 小时 + 歌曲。 */
 val ListenStatRecord.key: Triple<String, Int, String>
     get() = Triple(dayKey, hour, songKey)

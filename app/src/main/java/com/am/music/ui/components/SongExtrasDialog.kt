@@ -38,7 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
-import com.am.music.data.model.SongFacts
 import com.am.music.ui.theme.Motion
 
 /**
@@ -111,98 +110,9 @@ fun SimilarSongsDialog(
     }
 }
 
-@Composable
-fun SongFactsDialog(
-    song: Song,
-    container: AppContainer,
-    onDismiss: () -> Unit,
-) {
-    var facts by remember(song.key) { mutableStateOf<SongFacts?>(null) }
-    var loaded by remember(song.key) { mutableStateOf(false) }
-    LaunchedEffect(song.key) {
-        facts = runCatching { container.onlineMusicRepository.songFacts(song) }.getOrNull()
-        loaded = true
-    }
-
-    ExtrasShell(title = "歌曲资料", subtitle = song.title, onDismiss = onDismiss) {
-        PhaseTransition(
-            targetState = when {
-                !loaded -> 0
-                facts == null || (facts!!.rows.isEmpty() && facts!!.desc.isNullOrBlank()) -> 1
-                else -> 2
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "factsPhase",
-        ) { stage ->
-        when (stage) {
-            0 -> Column(Modifier.fillMaxSize()) {
-                RotatingLoadingHint(
-                    messages = listOf("正在取资料…", "整理发行信息…"),
-                    modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
-                )
-                SongListSkeleton(rows = 4)
-            }
-
-            1 -> EmptyState(
-                    title = "这首歌还没有资料",
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                item(key = "rows") {
-                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 24.dp)) {
-                        facts!!.rows.forEach { (label, value) ->
-                            FactRow(label, value)
-                        }
-                    }
-                }
-                facts!!.desc?.takeIf { it.isNotBlank() }?.let { desc ->
-                    item(key = "desc") {
-                        Column(Modifier.padding(horizontal = 24.dp)) {
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                text = desc,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-                }
-        }
-        }
-    }
-}
-
-@Composable
-private fun FactRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(76.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
 /** 两个面板共用的外壳：满屏纸面 + 一行标题 + 一个极小的「关闭」。 */
 @Composable
-private fun ExtrasShell(
+internal fun ExtrasShell(
     title: String,
     subtitle: String,
     onDismiss: () -> Unit,
