@@ -165,7 +165,6 @@ fun SettingsScreen(
         SettingGroup(
             title = "存储与缓存",
             summary = storageSummary,
-            initiallyExpanded = true,
         ) {
             ActionRow(
                 title = "音频缓存",
@@ -381,7 +380,6 @@ fun SettingsScreen(
             SettingGroup(
                 title = "下载诊断",
                 summary = "有 1 条失败记录",
-                initiallyExpanded = true,
             ) {
                 InfoRow("最近一次失败", failure.first)
                 InfoRow("发生在", if (failure.second > 0L) formatClock(failure.second) else "未知时间")
@@ -394,7 +392,7 @@ fun SettingsScreen(
             }
         }
 
-        SettingGroup(title = "关于", summary = versionName, initiallyExpanded = true) {
+        SettingGroup(title = "关于", summary = versionName) {
             AuthorRow()
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -487,7 +485,7 @@ private data class ConfirmClear(
 internal fun SettingGroup(
     title: String,
     summary: String? = null,
-    initiallyExpanded: Boolean = true,
+    initiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
