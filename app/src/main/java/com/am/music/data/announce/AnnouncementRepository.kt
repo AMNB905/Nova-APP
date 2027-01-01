@@ -1,5 +1,7 @@
 package com.am.music.data.announce
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import com.am.music.data.online.MusicApi
 import com.am.music.data.security.Secrets
@@ -82,7 +84,7 @@ class AnnouncementRepository(
             }
         }
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
-        return buildString { digest.forEach { append(String.format("%02x", it.toInt() and 0xFF)) } }
+        return digest.toHex()
     }
 
     /** 这份内容是否已被用户「不再显示」过。 */
@@ -118,3 +120,4 @@ class AnnouncementRepository(
         const val USER_AGENT = "AMMusic/0.6.41 (Android)"
     }
 }
+

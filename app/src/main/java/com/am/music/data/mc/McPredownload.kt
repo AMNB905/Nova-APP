@@ -1,5 +1,7 @@
 package com.am.music.data.mc
 
+import com.am.music.util.toHex
+
 import java.io.File
 import java.security.MessageDigest
 import java.util.Collections
@@ -97,7 +99,7 @@ class McPredownloadStore(private val dir: File) {
     private fun hash(raw: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+            .toHex()
 }
 
 /**
@@ -261,3 +263,4 @@ class McPredownloadManager(
         const val CONCURRENCY = 4
     }
 }
+

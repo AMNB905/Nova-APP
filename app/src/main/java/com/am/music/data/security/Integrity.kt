@@ -1,5 +1,7 @@
 package com.am.music.data.security
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -65,7 +67,7 @@ internal object Integrity {
         }
         val cert = signatures?.firstOrNull()?.toByteArray() ?: return false
         val digest = MessageDigest.getInstance("SHA-256").digest(cert)
-        val hex = buildString { digest.forEach { append(String.format("%02x", it.toInt() and 0xFF)) } }
+        val hex = digest.toHex()
         hex == EXPECTED_CERT_SHA256
     } catch (e: Exception) {
         false
@@ -103,3 +105,4 @@ internal object Integrity {
             model.contains("emulator")
     }
 }
+

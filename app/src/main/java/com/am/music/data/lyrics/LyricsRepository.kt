@@ -1,5 +1,7 @@
 package com.am.music.data.lyrics
 
+import com.am.music.util.toHex
+
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -243,7 +245,7 @@ class LyricsRepository(private val context: Context) {
 
     private fun fileName(songKey: String): String {
         val digest = MessageDigest.getInstance("SHA-1").digest(songKey.toByteArray(Charsets.UTF_8))
-        val hex = buildString { digest.forEach { append(String.format("%02x", it.toInt() and 0xFF)) } }
+        val hex = digest.toHex()
         return hex + ".lrc"
     }
 

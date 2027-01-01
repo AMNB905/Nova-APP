@@ -125,9 +125,12 @@ internal class MusicHttp(
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }
+            // 成功读完不调用 disconnect()：保留 keep-alive 连接给下一次接口 /
+            // 播放直链解析复用，省掉频繁重新握手（TLS）的开销。
             return code to text
-        } finally {
-            connection.disconnect()
+        } catch (e: Exception) {
+            runCatching { connection.disconnect() }
+            throw e
         }
     }
 

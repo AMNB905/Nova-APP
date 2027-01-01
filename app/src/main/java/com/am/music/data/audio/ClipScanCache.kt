@@ -1,5 +1,7 @@
 package com.am.music.data.audio
 
+import com.am.music.util.toHex
+
 import com.am.music.data.model.ClipHit
 import com.am.music.data.model.ClipRecognize
 import com.am.music.data.model.OnlinePlatform
@@ -151,10 +153,11 @@ class ClipScanCache(private val dir: File) {
     private fun sha1(value: String): String =
         java.security.MessageDigest.getInstance("SHA-1")
             .digest(value.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+            .toHex()
 
     private companion object {
         const val TTL_MS = 7L * 24 * 60 * 60 * 1000
         const val MAX_FILES = 200
     }
 }
+

@@ -1,5 +1,7 @@
 package com.am.music.data.cache
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -105,7 +107,7 @@ object BannerPosterCache {
         val digest = runCatching {
             MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         }.getOrNull() ?: return "${url.hashCode()}.jpg"
-        return digest.joinToString("") { "%02x".format(it) }.take(24) + ".jpg"
+        return digest.toHex().take(24) + ".jpg"
     }
 
     private fun decodeFile(file: File): ImageBitmap? {

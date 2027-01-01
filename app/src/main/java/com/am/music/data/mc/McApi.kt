@@ -1,11 +1,9 @@
 package com.am.music.data.mc
 
-import com.am.music.data.online.MusicHttp
+import com.am.music.data.cache.CachedJsonClient
 import com.am.music.data.online.apiPath
 import com.am.music.data.security.SecuritySession
 import java.io.File
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,108 +23,14 @@ class McApi(
     private val predownloadStore: McPredownloadStore? = null,
 ) {
 
-    private val http = MusicHttp(baseUrl, security)
-    private val memoryCache = ConcurrentHashMap<String, CacheEntry>()
-
-    private data class CacheEntry(val expiresAt: Long, val text: String)
+    private val client = CachedJsonClient(baseUrl, security, cacheDir, CACHE_VERSION)
 
     private suspend fun payload(
         path: String,
         params: Map<String, String> = emptyMap(),
         ttlMs: Long = TTL_DEFAULT,
         readTimeoutMs: Int = READ_TIMEOUT_MS,
-    ): Any? {
-        val key = cacheKey(path, params)
-        val now = System.currentTimeMillis()
-        val cached = readCache(key, now)
-        val text = if (cached != null) {
-            cached
-        } else {
-            http.request(path, params, readTimeoutMs = readTimeoutMs) ?: return null
-        }
-        val obj = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        if (obj.optInt("code", -1) != 0) return null
-        val data = obj.opt("data")
-        if (data == null || data == JSONObject.NULL) return null
-        if (cached == null && ttlMs > 0L) {
-            writeCache(key, text, now + ttlMs)
-        }
-        return data
-    }
-
-    private fun cacheKey(path: String, params: Map<String, String>): String {
-        val raw = buildString {
-            append("v=").append(CACHE_VERSION)
-            append('|').append(path)
-            params.toSortedMap().forEach { (k, v) ->
-                append('|').append(k).append('=').append(v)
-            }
-        }
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
-    private fun readCache(key: String, now: Long): String? {
-        memoryCache[key]?.let { entry ->
-            if (entry.expiresAt > now) return entry.text
-            memoryCache.remove(key)
-        }
-        val dir = cacheDir ?: return null
-        val file = File(dir, key)
-        if (!file.isFile) return null
-        val text = runCatching { file.readText() }.getOrNull() ?: return null
-        val split = text.indexOf('\n')
-        if (split <= 0) return null
-        val expiresAt = text.substring(0, split).toLongOrNull() ?: return null
-        val body = text.substring(split + 1)
-        if (expiresAt <= now) {
-            runCatching { file.delete() }
-            return null
-        }
-        memoryCache[key] = CacheEntry(expiresAt, body)
-        return body
-    }
-
-    private fun writeCache(key: String, text: String, expiresAt: Long) {
-        memoryCache[key] = CacheEntry(expiresAt, text)
-        if (memoryCache.size > 128) {
-            val now = System.currentTimeMillis()
-            val it = memoryCache.entries.iterator()
-            while (it.hasNext()) {
-                if (it.next().value.expiresAt <= now) it.remove()
-            }
-            var overflow = memoryCache.size - 128
-            val keys = memoryCache.keys.iterator()
-            while (overflow > 0 && keys.hasNext()) {
-                keys.next()
-                keys.remove()
-                overflow--
-            }
-        }
-        val dir = cacheDir ?: return
-        runCatching {
-            if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, key)
-            val tmp = File(dir, "$key.tmp")
-            tmp.writeText("$expiresAt\n$text")
-            if (!tmp.renameTo(file)) {
-                file.writeText("$expiresAt\n$text")
-                tmp.delete()
-            }
-            val all = dir.listFiles()
-            if (all != null && all.size > 200) {
-                val now = System.currentTimeMillis()
-                all.forEach { f ->
-                    if (f.name.endsWith(".tmp")) {
-                        f.delete()
-                    } else {
-                        val head = runCatching { f.readText().substringBefore('\n').toLongOrNull() }.getOrNull()
-                        if (head != null && head <= now) f.delete()
-                    }
-                }
-            }
-        }
-    }
+    ): Any? = client.data(path, params, ttlMs, readTimeoutMs)
 
     suspend fun sources(): List<McSource>? {
         val obj = payload(apiPath("p91"), ttlMs = TTL_LONG) as? JSONObject ?: return null
@@ -195,20 +99,10 @@ class McApi(
     }
 
     /** 阅读缓存（目录 / 章节 / 搜索）当前占用。 */
-    fun cacheBytes(): Long {
-        val dir = cacheDir ?: return 0L
-        if (!dir.isDirectory) return 0L
-        return runCatching {
-            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        }.getOrDefault(0L)
-    }
+    fun cacheBytes(): Long = client.bytes()
 
     /** 清空阅读缓存：内存与磁盘一起清，避免清完又命中旧数据。 */
-    fun clearCache() {
-        memoryCache.clear()
-        val dir = cacheDir ?: return
-        runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
-    }
+    fun clearCache() = client.clear()
 
     private companion object {
         // Bump when the backend search/source set changes so stale empty results

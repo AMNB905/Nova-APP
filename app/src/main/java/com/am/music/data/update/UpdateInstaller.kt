@@ -1,5 +1,7 @@
 package com.am.music.data.update
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -230,7 +232,7 @@ object UpdateInstaller {
                 digest.update(buffer, 0, read)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().toHex()
     }
 
     private fun direct(url: String): HttpURLConnection =
@@ -278,7 +280,7 @@ object UpdateInstaller {
         }
         if (certs.isEmpty()) return "安装包没有签名"
         val digest = MessageDigest.getInstance("SHA-256").digest(certs[0])
-        val hex = digest.joinToString("") { "%02x".format(it) }
+        val hex = digest.toHex()
         if (!hex.equals(BuildConfig.UPDATE_SIGN_SHA256, ignoreCase = true)) {
             return "签名不是官方那份，已拦下"
         }
@@ -329,3 +331,4 @@ object UpdateInstaller {
         }
     }
 }
+

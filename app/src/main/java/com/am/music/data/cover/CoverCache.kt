@@ -1,6 +1,7 @@
 package com.am.music.data.cover
 
 import android.content.Context
+import com.am.music.util.toHex
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -129,21 +130,22 @@ class CoverCache(context: Context) {
             target
         } catch (e: IOException) {
             tmp.delete()
+            runCatching { conn?.disconnect() }
             null
         } catch (e: Exception) {
             tmp.delete()
-            null
-        } finally {
             runCatching { conn?.disconnect() }
+            null
         }
     }
 
     private fun fileFor(url: String): File {
-        val dir = dir
-        if (!dir.exists()) dir.mkdirs()
-        // 扩展名可能换（jpg/webp），按 base 扫一遍现有文件
+        // 不扫目录、不建目录：组合阶段的 peek() 只做几次存在性检查，避免主线程磁盘 IO。
         val base = hash(url)
-        dir.listFiles { f -> f.isFile && f.name.startsWith("$base.") }?.firstOrNull()?.let { return it }
+        for (ext in IMAGE_EXTS) {
+            val file = File(dir, "$base.$ext")
+            if (file.exists()) return file
+        }
         return File(dir, "$base.jpg")
     }
 
@@ -155,8 +157,9 @@ class CoverCache(context: Context) {
      */
     private fun hash(url: String): String {
         val normalized = normalize(url)
-        val digest = MessageDigest.getInstance("SHA-1").digest(normalized.toByteArray(Charsets.UTF_8))
-        return buildString { digest.forEach { append(String.format("%02x", it.toInt() and 0xFF)) } }
+        val md = sha1.get()!!
+        md.reset()
+        return md.digest(normalized.toByteArray(Charsets.UTF_8)).toHex()
     }
 
     /**
@@ -214,6 +217,10 @@ class CoverCache(context: Context) {
 
     private companion object {
         const val USER_AGENT = "AMMusic/0.6.41 (Android)"
+        val IMAGE_EXTS = arrayOf("jpg", "webp", "png", "gif")
+        val sha1: ThreadLocal<MessageDigest> = ThreadLocal.withInitial {
+            MessageDigest.getInstance("SHA-1")
+        }
 
         /** 会改变图片本体的参数：保留它们，同一张图不同尺寸才算两个文件。 */
         val KEEP_PARAMS = setOf("param", "w", "h", "width", "height", "quality", "type", "format")

@@ -1,6 +1,7 @@
 package com.am.music.data.account
 
 import android.content.Context
+import com.am.music.util.toHex
 import java.io.File
 import java.security.MessageDigest
 
@@ -75,7 +76,6 @@ class ResponseCache(context: Context) {
     private fun fileOf(key: String): File = File(File(root, scope), hash(key) + ".json")
 
     private fun hash(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8)).toHex()
     }
 }

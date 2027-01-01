@@ -745,6 +745,7 @@ class AccountApi(
         var conn: HttpURLConnection? = null
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
         var watchdog: Thread? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -791,6 +792,7 @@ class AccountApi(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            completed.set(true)
             if (code == 401) throw AccountUnauthorized(jsonMessageOrNull(text) ?: "登录已过期，请重新登录")
             if (code !in 200..299) {
                 throw AccountException(jsonMessageOrNull(text) ?: "服务异常（$code）")
@@ -810,7 +812,8 @@ class AccountApi(
         } finally {
             done.set(true)
             watchdog?.interrupt()
-            conn?.disconnect()
+            // 正常读完保留连接复用；只有异常 / 超时才主动断开。
+            if (!completed.get()) runCatching { conn?.disconnect() }
         }
     }
 

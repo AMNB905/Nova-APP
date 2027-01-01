@@ -62,47 +62,33 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     val securitySession = SecuritySession(context, MusicApi.BASE_URL)
 
     /** 影视（AniCh 番剧）客户端：与音乐接口共用设备签名与路径表，结果落盘缓存。 */
-    val anichApi = com.am.music.data.video.AnichApi(
-        MusicApi.BASE_URL,
-        securitySession,
-        java.io.File(context.applicationContext.filesDir, "video_cache"),
-    )
+    val anichApi by lazy { com.am.music.data.video.AnichApi(MusicApi.BASE_URL, securitySession, java.io.File(appContext.filesDir, "video_cache")) }
     /** 影视观看历史与断点续播记录。 */
-    val videoHistoryRepository = com.am.music.data.video.VideoHistoryRepository(context.applicationContext)
+    val videoHistoryRepository by lazy { com.am.music.data.video.VideoHistoryRepository(appContext) }
     /** 漫画小说客户端：对接后端 /mc/api，和影视客户端同一套签名、单飞与落盘缓存。 */
-    private val mcCacheDir = java.io.File(context.applicationContext.filesDir, "mc_cache")
+    private val mcCacheDir by lazy { java.io.File(appContext.filesDir, "mc_cache") }
     /** 小说预下载仓库：独立目录、不随缓存 TTL 过期，设置页可单独清理。 */
-    val mcPredownloadStore = com.am.music.data.mc.McPredownloadStore(
-        java.io.File(context.applicationContext.filesDir, "mc_predownload"),
-    )
-    val mcApi = com.am.music.data.mc.McApi(
-        MusicApi.BASE_URL,
-        securitySession,
-        mcCacheDir,
-        mcPredownloadStore,
-    )
+    val mcPredownloadStore by lazy { com.am.music.data.mc.McPredownloadStore(java.io.File(appContext.filesDir, "mc_predownload")) }
+    val mcApi by lazy { com.am.music.data.mc.McApi(MusicApi.BASE_URL, securitySession, mcCacheDir, mcPredownloadStore) }
     /** 小说预下载任务：进程级运行，离开详情页也继续下。 */
-    val mcPredownloadManager = com.am.music.data.mc.McPredownloadManager(
-        mcApi,
-        mcPredownloadStore,
-        appScope,
-    )
+    val mcPredownloadManager by lazy { com.am.music.data.mc.McPredownloadManager(mcApi, mcPredownloadStore, appScope) }
     /** 漫画专用图片加载器：独立磁盘缓存（filesDir/manga_cache），不与音乐封面混在一起。 */
-    private val mangaCacheDir = java.io.File(context.applicationContext.filesDir, "manga_cache")
-    val mangaImageLoader: ImageLoader = ImageLoader.Builder(context.applicationContext)
-        .diskCache {
-            coil.disk.DiskCache.Builder()
-                .directory(mangaCacheDir)
-                .maxSizeBytes(160L * 1024 * 1024)
-                .build()
-        }
-        .build()
+    val mangaImageLoader: ImageLoader by lazy {
+        ImageLoader.Builder(appContext)
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(java.io.File(appContext.filesDir, "manga_cache"))
+                    .maxSizeBytes(160L * 1024 * 1024)
+                    .build()
+            }
+            .build()
+    }
     /** 小说 / 漫画阅读历史与断点续读记录。 */
-    val readingHistoryRepository = com.am.music.data.mc.ReadingHistoryRepository(context.applicationContext)
-    val announcementRepository = AnnouncementRepository(context)
+    val readingHistoryRepository by lazy { com.am.music.data.mc.ReadingHistoryRepository(appContext) }
+    val announcementRepository by lazy { AnnouncementRepository(appContext) }
 
     /** 云更新：启动拉一次 version.json，决定要不要弹、能不能跳过。 */
-    val updateChecker = UpdateChecker(context)
+    val updateChecker by lazy { UpdateChecker(appContext) }
 
     /** 榜单 / 每日推荐 / 推荐歌单的磁盘快照，口径是「每个进程启动只真正拉一次」。 */
     val feedCache = FeedCache(context)
@@ -111,25 +97,25 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     val downloadsRepository = DownloadsRepository(context, database.downloadsDao())
 
     /** 「保存到手机」：把歌写进公共 Music 目录并写标签（MP3/FLAC 内嵌，其余靠媒体库字段）。 */
-    val mediaExporter = com.am.music.data.download.MediaExporter(context, downloadsRepository)
+    val mediaExporter by lazy { com.am.music.data.download.MediaExporter(appContext, downloadsRepository) }
 
     /** 本机音乐的改名 / 删除（必要时拉起系统确认窗）。 */
-    val localAudioEditor = com.am.music.data.local.LocalAudioEditor(context)
+    val localAudioEditor by lazy { com.am.music.data.local.LocalAudioEditor(appContext) }
 
     /** 好友本地元数据：备注 / 置顶（好友页用）。 */
-    val friendMetaStore = com.am.music.data.account.FriendMetaStore(context)
+    val friendMetaStore by lazy { com.am.music.data.account.FriendMetaStore(appContext) }
 
     /** 好友列表秒开快照：上次拉到的列表落盘，进页先铺快照。 */
-    val friendsCache = com.am.music.data.account.FriendsCache(context)
+    val friendsCache by lazy { com.am.music.data.account.FriendsCache(appContext) }
 
     /** 好友头像本地缓存：列表只认本地文件，启动后后台批量补齐。 */
-    val avatarCache = com.am.music.data.account.AvatarCache(context)
+    val avatarCache by lazy { com.am.music.data.account.AvatarCache(appContext) }
 
     /** 主页本地快照：自己的 / 上次看过的，进页先用它铺首帧，网络回来再覆盖。 */
-    val profileSnapshot = com.am.music.data.account.ProfileSnapshotCache(context)
+    val profileSnapshot by lazy { com.am.music.data.account.ProfileSnapshotCache(appContext) }
 
     /** 「最近在听」列表快照：封面墙进页先摆上次那 40 张，网络回来再换新。 */
-    val historySnapshot = com.am.music.data.account.HistorySnapshotCache(context)
+    val historySnapshot by lazy { com.am.music.data.account.HistorySnapshotCache(appContext) }
 
     val onlineMusicRepository: OnlineMusicRepository =
         RemoteOnlineMusicRepository(
@@ -141,15 +127,15 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     val lyricsRepository = LyricsRepository(context)
 
     /** 封面落盘（filesDir，不随系统清缓存消失）：在线看一次，离线照样有图。 */
-    val coverCache = CoverCache(context)
+    val coverCache: CoverCache by lazy {
+        CoverCache(appContext).also { cache ->
+            // 省流模式：CoverCache 的联网下载由设置项统一闸住（Coil 侧另有全局拦截器）
+            cache.dataSaverEnabled = { settingsRepository.dataSaver.value }
+        }
+    }
 
     /** 主页封面视频缓存：第一次打开边下边存，之后直接读本地，避免每次进入主页都重下。 */
-    val bannerMediaCache = BannerMediaCache(context)
-
-    init {
-        // 省流模式：CoverCache 的联网下载由设置项统一闸住（Coil 侧另有全局拦截器）
-        coverCache.dataSaverEnabled = { settingsRepository.dataSaver.value }
-    }
+    val bannerMediaCache: BannerMediaCache by lazy { BannerMediaCache(appContext) }
     val lyricAligner = LyricAligner(onlineMusicRepository)
     val favoritesRepository = FavoritesRepository(database.favoritesDao(), context) {
         settingsRepository.favoritesNewestFirst.value
@@ -158,11 +144,11 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         settingsRepository.playlistNewestFirst.value
     })
     val recentlyPlayedRepository = RecentlyPlayedRepository(database.recentSongsDao())
-    val searchHistoryRepository = SearchHistoryRepository(context)
+    val searchHistoryRepository by lazy { SearchHistoryRepository(appContext) }
     val playbackManager = PlaybackManager(context, settingsRepository)
 
     /** 汽水整首解密管理器：起播前拉完密文解成明文 M4A，进度给播放页画等待动画。 */
-    val qishuiPrepare = com.am.music.playback.QishuiPrepareManager(context)
+    val qishuiPrepare by lazy { com.am.music.playback.QishuiPrepareManager(appContext) }
 
     init {
         onlineMusicRepository.qishuiFullDecrypt = { song, url, key ->
@@ -229,22 +215,10 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     )
 
     /** 定时关闭：到点让播放器走同一条 240ms 渐隐暂停曲线；另有系统闹钟兜底（见 SleepTimerReceiver）。 */
-    val sleepTimer = com.am.music.playback.SleepTimer(
-        context = context,
-        onExpire = { playbackManager.pauseForSleepTimer() },
-    )
-    val cacheRepository = AppCacheRepository(
-        context = context.applicationContext,
-        lyricsRepository = lyricsRepository,
-        imageLoader = imageLoader,
-        feedCache = feedCache,
-        coverCache = coverCache,
-        bannerMediaCache = bannerMediaCache,
-        mcApi = mcApi,
-        predownloadStore = mcPredownloadStore,
-        predownloadManager = mcPredownloadManager,
-        mangaImageLoader = mangaImageLoader,
-    )
+    val sleepTimer by lazy { com.am.music.playback.SleepTimer(context = appContext, onExpire = { playbackManager.pauseForSleepTimer() }) }
+    val cacheRepository by lazy {
+        AppCacheRepository(appContext, lyricsRepository, imageLoader, feedCache, coverCache, bannerMediaCache, mcApi, mcPredownloadStore, mcPredownloadManager, mangaImageLoader)
+    }
 
     init {
         // 播放中断时的自救通道：缓存残片 / 直链过期 / 断网，统一重新签一条直链续播

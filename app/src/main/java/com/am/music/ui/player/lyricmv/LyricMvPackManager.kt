@@ -1,5 +1,7 @@
 package com.am.music.ui.player.lyricmv
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import java.io.BufferedInputStream
 import java.io.File
@@ -293,7 +295,7 @@ internal class LyricMvPackManager(context: Context) {
                     output.fd.sync()
                 }
             }
-            val actualSha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
+            val actualSha = digest.digest().toHex()
             if (received != pack.size || actualSha != pack.sha256) {
                 throw IOException("分包校验失败")
             }

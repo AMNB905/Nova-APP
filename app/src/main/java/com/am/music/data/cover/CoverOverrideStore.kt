@@ -1,5 +1,7 @@
 package com.am.music.data.cover
 
+import com.am.music.util.toHex
+
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,6 +157,7 @@ class CoverOverrideStore private constructor(private val context: Context) {
 
     private fun hash(key: String): String {
         val bytes = MessageDigest.getInstance("MD5").digest(key.toByteArray())
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.toHex()
     }
 }
+

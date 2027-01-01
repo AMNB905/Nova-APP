@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import com.am.music.data.online.MusicApi
+import com.am.music.util.toHex
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -167,16 +168,15 @@ class SecuritySession(
     }
 
     private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+        sha256Digest.get()!!.let { md ->
+            md.reset()
+            md.digest(bytes).toHex()
+        }
 
     private fun hmac(secret: String, message: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
         return mac.doFinal(message.toByteArray(Charsets.UTF_8)).toHex()
-    }
-
-    private fun ByteArray.toHex(): String = buildString {
-        for (byte in this@toHex) append(String.format("%02x", byte.toInt() and 0xFF))
     }
 
     private fun newNonce(): String {
@@ -212,12 +212,17 @@ class SecuritySession(
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             code to stream?.bufferedReader()?.use { it.readText() }
-        } finally {
-            connection.disconnect()
+        } catch (e: Exception) {
+            runCatching { connection.disconnect() }
+            throw e
         }
     }
 
     private companion object {
+        val sha256Digest: ThreadLocal<MessageDigest> = ThreadLocal.withInitial {
+            MessageDigest.getInstance("SHA-256")
+        }
+
         /** keyId 与主密钥都在 [Secrets] 里加盐加密存放；服务端删掉该 keyId 即等于吊销这批客户端。 */
         val KEY_ID: String = Secrets.keyId
         val APP_SECRET: String = Secrets.appSecret

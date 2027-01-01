@@ -1,11 +1,9 @@
 package com.am.music.data.video
 
-import com.am.music.data.online.MusicHttp
+import com.am.music.data.cache.CachedJsonClient
 import com.am.music.data.online.apiPath
 import com.am.music.data.security.SecuritySession
 import java.io.File
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,108 +21,13 @@ class AnichApi(
     private val cacheDir: File? = null,
 ) {
 
-    private val http = MusicHttp(baseUrl, security)
-    private val memoryCache = ConcurrentHashMap<String, CacheEntry>()
-
-    private data class CacheEntry(val expiresAt: Long, val text: String)
+    private val client = CachedJsonClient(baseUrl, security, cacheDir)
 
     private suspend fun payload(
         path: String,
         params: Map<String, String> = emptyMap(),
         ttlMs: Long = TTL_DEFAULT,
-    ): Any? {
-        val key = cacheKey(path, params)
-        val now = System.currentTimeMillis()
-        val cached = readCache(key, now)
-        val text = if (cached != null) {
-            cached
-        } else {
-            http.request(path, params) ?: return null
-        }
-        val obj = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        if (obj.optInt("code", -1) != 0) return null
-        val data = obj.opt("data")
-        if (data == null || data == JSONObject.NULL) return null
-        if (cached == null && ttlMs > 0L) {
-            writeCache(key, text, now + ttlMs)
-        }
-        return data
-    }
-
-    private fun cacheKey(path: String, params: Map<String, String>): String {
-        val raw = buildString {
-            append(path)
-            params.toSortedMap().forEach { (k, v) ->
-                append('|').append(k).append('=').append(v)
-            }
-        }
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
-    private fun readCache(key: String, now: Long): String? {
-        memoryCache[key]?.let { entry ->
-            if (entry.expiresAt > now) return entry.text
-            memoryCache.remove(key)
-        }
-        val dir = cacheDir ?: return null
-        val file = File(dir, key)
-        if (!file.isFile) return null
-        val text = runCatching { file.readText() }.getOrNull() ?: return null
-        val split = text.indexOf('\n')
-        if (split <= 0) return null
-        val expiresAt = text.substring(0, split).toLongOrNull() ?: return null
-        val body = text.substring(split + 1)
-        if (expiresAt <= now) {
-            runCatching { file.delete() }
-            return null
-        }
-        memoryCache[key] = CacheEntry(expiresAt, body)
-        return body
-    }
-
-    private fun writeCache(key: String, text: String, expiresAt: Long) {
-        memoryCache[key] = CacheEntry(expiresAt, text)
-        // 控制内存缓存条目数量，避免长时间使用无限增长
-        if (memoryCache.size > 128) {
-            val now = System.currentTimeMillis()
-            val it = memoryCache.entries.iterator()
-            while (it.hasNext()) {
-                if (it.next().value.expiresAt <= now) it.remove()
-            }
-            var overflow = memoryCache.size - 128
-            val keys = memoryCache.keys.iterator()
-            while (overflow > 0 && keys.hasNext()) {
-                keys.next()
-                keys.remove()
-                overflow--
-            }
-        }
-        val dir = cacheDir ?: return
-        runCatching {
-            if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, key)
-            val tmp = File(dir, "$key.tmp")
-            tmp.writeText("$expiresAt\n$text")
-            if (!tmp.renameTo(file)) {
-                file.writeText("$expiresAt\n$text")
-                tmp.delete()
-            }
-            // 目录里文件太多时顺手清掉过期项
-            val all = dir.listFiles()
-            if (all != null && all.size > 200) {
-                val now = System.currentTimeMillis()
-                all.forEach { f ->
-                    if (f.name.endsWith(".tmp")) {
-                        f.delete()
-                    } else {
-                        val head = runCatching { f.readText().substringBefore('\n').toLongOrNull() }.getOrNull()
-                        if (head != null && head <= now) f.delete()
-                    }
-                }
-            }
-        }
-    }
+    ): Any? = client.data(path, params, ttlMs)
 
     /**
      * 列表类接口的 data 可能是裸数组（passthrough 的 tag），也可能是
