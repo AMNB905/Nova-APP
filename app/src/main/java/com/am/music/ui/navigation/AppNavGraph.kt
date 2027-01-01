@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -35,6 +37,7 @@ import com.am.music.ui.local.LocalMusicScreen
 import com.am.music.ui.mc.McDetailScreen
 import com.am.music.ui.mc.McHomeScreen
 import com.am.music.ui.mc.McReaderScreen
+import com.am.music.ui.mc.McSearchState
 import com.am.music.ui.online.OnlineMusicScreen
 import com.am.music.ui.playlists.AddSongsScreen
 import com.am.music.ui.playlists.PlaylistDetailScreen
@@ -56,6 +59,7 @@ import com.am.music.ui.theme.Motion
 import com.am.music.ui.video.VideoDetailScreen
 import com.am.music.ui.video.VideoHomeScreen
 import com.am.music.ui.video.VideoPlayerScreen
+import com.am.music.ui.video.VideoSearchState
 import com.am.music.util.CrashBreadcrumb
 
 /**
@@ -85,6 +89,10 @@ fun AppNavGraph(
         }
     }
     val sharedCoverFlight = LocalSharedCoverFlight.current
+    // 搜索会话提到 NavHost 之上持有：进详情/阅读器/播放器再返回时，首页仍停在原搜索结果页
+    val mcSearchState = remember { McSearchState() }
+    val videoSearchState = remember { VideoSearchState() }
+    val searchScope = rememberCoroutineScope()
     val musicRootRoutes = listOf(
         Screen.Online.route,
         Screen.Ranking.route,
@@ -397,6 +405,8 @@ fun AppNavGraph(
         composable(Screen.Video.route) {
             VideoHomeScreen(
                 container = container,
+                searchState = videoSearchState,
+                searchScope = searchScope,
                 selectedTab = videoTab,
                 onTabSelected = onVideoTabSelected,
                 onOpenBangumi = { id ->
@@ -443,6 +453,8 @@ fun AppNavGraph(
         composable(Screen.Reading.route) {
             McHomeScreen(
                 container = container,
+                searchState = mcSearchState,
+                searchScope = searchScope,
                 selectedTab = readingTab,
                 onTabSelected = onReadingTabSelected,
                 onOpenBook = { book ->

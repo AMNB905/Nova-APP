@@ -1,6 +1,7 @@
 package com.am.music.ui.mc
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -31,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +53,7 @@ import com.am.music.ui.components.SearchField
 import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.components.statusBarTopPadding
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -70,56 +71,52 @@ fun McHomeScreen(
     selectedTab: Int = 0,
     onTabSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
+    searchState: McSearchState = remember { McSearchState() },
+    searchScope: CoroutineScope = rememberCoroutineScope(),
 ) {
     val api = container.mcApi
-    val scope = rememberCoroutineScope()
     val tab = selectedTab.coerceIn(0, 3)
     val records by container.readingHistoryRepository.records.collectAsStateWithLifecycle()
 
-    // ---- 搜索 ----
-    var searchOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var searchKeyword by remember { mutableStateOf("") }
-    var searchItems by remember { mutableStateOf<List<McBook>?>(null) }
-    var searchLoading by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf(false) }
-    var searchKindFilter by remember { mutableIntStateOf(0) } // 0 全部 / 1 小说 / 2 漫画
+    // ---- 搜索会话由 AppNavGraph 持有，进详情/阅读器返回后仍停在搜索结果页 ----
+    val state = searchState
     val focusRequester = remember { FocusRequester() }
-    val searchActive = searchItems != null || searchLoading || searchError
 
     fun doSearch(keyword: String) {
         val kw = keyword.trim()
         if (kw.isEmpty()) return
-        searchKeyword = kw
-        searchItems = null
-        searchError = false
-        searchLoading = true
-        searchKindFilter = 0
-        scope.launch {
+        state.job?.cancel()
+        state.keyword = kw
+        state.items = null
+        state.error = false
+        state.loading = true
+        state.kindFilter = 0
+        state.job = searchScope.launch {
             val res = api.search(kw, limit = 30, totalLimit = 80)
+            if (state.keyword != kw) return@launch
             if (res == null) {
-                searchError = true
+                state.error = true
             } else {
-                searchItems = res.items
+                state.items = res.items
             }
-            searchLoading = false
+            state.loading = false
         }
     }
 
     fun closeSearch() {
-        searchOpen = false
-        query = ""
-        searchItems = null
-        searchError = false
-        searchLoading = false
-        searchKeyword = ""
+        state.reset()
     }
 
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
+    LaunchedEffect(state.open, state.pendingFocus) {
+        if (state.open && state.pendingFocus) {
             delay(160)
             runCatching { focusRequester.requestFocus() }
+            state.pendingFocus = false
         }
+    }
+
+    BackHandler(enabled = state.open || state.active) {
+        closeSearch()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -132,12 +129,19 @@ fun McHomeScreen(
                 val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                 if (!landscape) DrawerOpenButton(container)
                 MotionIconButton(
-                    onClick = { if (searchOpen) closeSearch() else searchOpen = true },
+                    onClick = {
+                        if (state.open) {
+                            closeSearch()
+                        } else {
+                            state.open = true
+                            state.pendingFocus = true
+                        }
+                    },
                     modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
-                        imageVector = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = if (searchOpen) "关闭搜索" else "搜索",
+                        imageVector = if (state.open) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (state.open) "关闭搜索" else "搜索",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp),
                     )
@@ -145,14 +149,14 @@ fun McHomeScreen(
             },
         )
 
-        AnimatedVisibility(visible = searchOpen) {
+        AnimatedVisibility(visible = state.open) {
             Column {
                 SearchField(
-                    query = query,
-                    onQueryChange = { query = it },
+                    query = state.query,
+                    onQueryChange = { state.query = it },
                     placeholder = "搜索小说、漫画、作者",
-                    onClear = { query = "" },
-                    onSearch = { doSearch(query) },
+                    onClear = { state.query = "" },
+                    onSearch = { doSearch(state.query) },
                     focusRequester = focusRequester,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -160,14 +164,14 @@ fun McHomeScreen(
             }
         }
 
-        if (searchActive) {
+        if (state.active) {
             SearchResults(
-                items = searchItems,
-                loading = searchLoading,
-                error = searchError,
-                kindFilter = searchKindFilter,
-                onKindFilter = { searchKindFilter = it },
-                onRetry = { doSearch(searchKeyword.ifEmpty { query }) },
+                items = state.items,
+                loading = state.loading,
+                error = state.error,
+                kindFilter = state.kindFilter,
+                onKindFilter = { state.kindFilter = it },
+                onRetry = { doSearch(state.keyword.ifEmpty { state.query }) },
                 onOpen = onOpenBook,
                 modifier = Modifier.weight(1f),
             )

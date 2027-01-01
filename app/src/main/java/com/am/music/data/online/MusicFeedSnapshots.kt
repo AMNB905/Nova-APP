@@ -42,6 +42,35 @@ internal class MusicFeedSnapshots(
     }
 
     /**
+     * 跨重启持久缓存：先读盘，命中健康快照就直接返回，不再发网络请求。
+     *
+     * 用于歌曲高潮点这类基本不变的数据：本地已有结果时秒出且离线可用，
+     * 只有盘上没有（或旧快照是坏壳）才真正请求并写回。
+     */
+    suspend fun persistent(
+        cacheKey: String,
+        path: String,
+        params: Map<String, String>,
+    ): String? = persistent(cacheKey) { http.request(path, params) }
+
+    suspend fun persistent(
+        cacheKey: String,
+        fetcher: suspend () -> String?,
+    ): String? {
+        val cache = feedCache
+        cache?.read(cacheKey)?.takeIf { isHealthy(it) }?.let { return it }
+        val body = fetcher()
+        if (body != null && body.isNotBlank() && isHealthy(body)) {
+            if (cache != null) {
+                cache.write(cacheKey, body)
+                cache.markFresh(cacheKey)
+            }
+            return body
+        }
+        return cache?.read(cacheKey) ?: body
+    }
+
+    /**
      * 只缓存「真拿到数据」的响应。
      *
      * 上游失败也可能以 HTTP 200 + `{"code":502,...}` 的形式回来（`sy/qq_toplist.php` 就是这样兜底的），

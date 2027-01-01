@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -80,6 +81,7 @@ import com.am.music.ui.components.statusBarTopPadding
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressScale
 import java.util.Calendar
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -111,6 +113,8 @@ fun VideoHomeScreen(
     selectedTab: Int = 0,
     onTabSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
+    searchState: VideoSearchState = remember { VideoSearchState() },
+    searchScope: CoroutineScope = rememberCoroutineScope(),
 ) {
     val api = container.anichApi
     val scope = rememberCoroutineScope()
@@ -118,52 +122,58 @@ fun VideoHomeScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     val historyRecords by container.videoHistoryRepository.records.collectAsStateWithLifecycle()
 
-    // ---- 搜索 ----
-    var searchOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var searchKeyword by remember { mutableStateOf("") }
-    var searchItems by remember { mutableStateOf<List<BangumiItem>?>(null) }
-    var searchLoading by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf(false) }
-    var searchHasMore by remember { mutableStateOf(false) }
-    var searchLoadingMore by remember { mutableStateOf(false) }
+    // ---- 搜索会话由 AppNavGraph 持有，进详情/播放器返回后仍停在搜索结果页 ----
+    val state = searchState
     val focusRequester = remember { FocusRequester() }
-    val searchActive = searchItems != null || searchLoading || searchError
 
     fun doSearch(keyword: String) {
         val kw = keyword.trim()
         if (kw.isEmpty()) return
-        searchKeyword = kw
-        searchItems = null
-        searchError = false
-        searchHasMore = false
-        searchLoading = true
-        scope.launch {
+        state.job?.cancel()
+        state.moreJob?.cancel()
+        state.keyword = kw
+        state.items = null
+        state.error = false
+        state.hasMore = false
+        state.loadingMore = false
+        state.loading = true
+        state.job = searchScope.launch {
             val res = api.search(kw, 0)
+            if (state.keyword != kw) return@launch
             if (res == null) {
-                searchError = true
+                state.error = true
             } else {
-                searchItems = res.items
-                searchHasMore = res.items.isNotEmpty()
+                state.items = res.items
+                state.hasMore = res.items.isNotEmpty()
             }
-            searchLoading = false
+            state.loading = false
         }
     }
 
     fun loadMoreSearch() {
-        if (searchLoadingMore || !searchHasMore) return
-        val last = searchItems?.lastOrNull()?.id ?: return
-        searchLoadingMore = true
-        scope.launch {
-            val res = api.search(searchKeyword, last)
+        if (state.loadingMore || !state.hasMore) return
+        val last = state.items?.lastOrNull()?.id ?: return
+        val kw = state.keyword
+        state.loadingMore = true
+        state.moreJob = searchScope.launch {
+            val res = api.search(kw, last)
+            if (state.keyword != kw) return@launch
             if (res != null) {
-                searchItems = (searchItems.orEmpty() + res.items).distinctBy { it.id }
-                searchHasMore = res.items.isNotEmpty()
+                state.items = (state.items.orEmpty() + res.items).distinctBy { it.id }
+                state.hasMore = res.items.isNotEmpty()
             } else {
-                searchHasMore = false
+                state.hasMore = false
             }
-            searchLoadingMore = false
+            state.loadingMore = false
         }
+    }
+
+    fun closeSearch() {
+        state.reset()
+    }
+
+    BackHandler(enabled = state.open || state.active) {
+        closeSearch()
     }
 
     // ---- 最近更新 ----
@@ -188,10 +198,11 @@ fun VideoHomeScreen(
     var indexHasMore by remember { mutableStateOf(false) }
     var indexLoadingMore by remember { mutableStateOf(false) }
 
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
+    LaunchedEffect(state.open, state.pendingFocus) {
+        if (state.open && state.pendingFocus) {
             delay(160)
             runCatching { focusRequester.requestFocus() }
+            state.pendingFocus = false
         }
     }
 
@@ -286,21 +297,18 @@ fun VideoHomeScreen(
                 if (!landscape) DrawerOpenButton(container)
                 MotionIconButton(
                     onClick = {
-                        if (searchOpen) {
-                            searchOpen = false
-                            query = ""
-                            searchItems = null
-                            searchError = false
-                            searchLoading = false
+                        if (state.open) {
+                            closeSearch()
                         } else {
-                            searchOpen = true
+                            state.open = true
+                            state.pendingFocus = true
                         }
                     },
                     modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
-                        imageVector = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = if (searchOpen) "关闭搜索" else "搜索",
+                        imageVector = if (state.open) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (state.open) "关闭搜索" else "搜索",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp),
                     )
@@ -308,14 +316,14 @@ fun VideoHomeScreen(
             },
         )
 
-        AnimatedVisibility(visible = searchOpen) {
+        AnimatedVisibility(visible = state.open) {
             Column {
                 SearchField(
-                    query = query,
-                    onQueryChange = { query = it },
+                    query = state.query,
+                    onQueryChange = { state.query = it },
                     placeholder = "搜索番剧",
-                    onClear = { query = "" },
-                    onSearch = { doSearch(query) },
+                    onClear = { state.query = "" },
+                    onSearch = { doSearch(state.query) },
                     focusRequester = focusRequester,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -323,15 +331,15 @@ fun VideoHomeScreen(
             }
         }
 
-        if (searchActive) {
+        if (state.active) {
             SearchResults(
-                items = searchItems,
-                keyword = searchKeyword,
-                loading = searchLoading,
-                error = searchError,
-                loadingMore = searchLoadingMore,
-                hasMore = searchHasMore && !searchLoading,
-                onRetry = { doSearch(if (searchKeyword.isNotEmpty()) searchKeyword else query) },
+                items = state.items,
+                keyword = state.keyword,
+                loading = state.loading,
+                error = state.error,
+                loadingMore = state.loadingMore,
+                hasMore = state.hasMore && !state.loading,
+                onRetry = { doSearch(state.keyword.ifEmpty { state.query }) },
                 onLoadMore = { loadMoreSearch() },
                 onOpen = onOpenBangumi,
                 modifier = Modifier.weight(1f),

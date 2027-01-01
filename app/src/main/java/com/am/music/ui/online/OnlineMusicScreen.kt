@@ -250,7 +250,7 @@ fun OnlineMusicScreen(
                 .mapNotNull { it.platform?.unified() }
                 .distinct()
             val featuredItems: List<CodaFeaturedItem> = when {
-                uiState.playlists.isNotEmpty() -> uiState.playlists.take(5).map { playlist ->
+                uiState.playlists.isNotEmpty() -> uiState.playlists.take(6).map { playlist ->
                     CodaFeaturedItem(
                         key = "playlist:${playlist.key}",
                         coverUrl = playlist.coverUrl,
@@ -264,7 +264,7 @@ fun OnlineMusicScreen(
                         onClick = { viewModel.openPlaylist(playlist) },
                     )
                 }
-                uiState.dailySongs.isNotEmpty() -> uiState.dailySongs.take(5).mapIndexed { index, song ->
+                uiState.dailySongs.isNotEmpty() -> uiState.dailySongs.take(6).mapIndexed { index, song ->
                     CodaFeaturedItem(
                         key = "song:${song.key}",
                         coverUrl = song.artworkUri?.toString() ?: song.coverUrl,
@@ -409,6 +409,46 @@ fun OnlineMusicScreen(
                     }
                 }
 
+                val currentTheme = RECOMMEND_THEMES.firstOrNull { it.tag == uiState.selectedTheme }
+                    ?: RECOMMEND_THEMES.first()
+                item(key = "theme-header") {
+                    Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                        CodaSectionHeader(
+                            title = "主题电台 · ${currentTheme.label}",
+                            platform = OnlinePlatform.KUGOU,
+                            actionLabel = "换一批",
+                            onAction = viewModel::refreshTheme,
+                        )
+                    }
+                }
+                item(key = "theme-chips") {
+                    Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                        CodaThemeChips(
+                            themes = RECOMMEND_THEMES,
+                            selectedTag = uiState.selectedTheme,
+                            onSelect = viewModel::selectTheme,
+                        )
+                    }
+                }
+                if (uiState.themeSongs.isNotEmpty()) {
+                    item(key = "theme-shelf") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSongShelf(
+                                songs = uiState.themeSongs,
+                                currentKey = currentSongKey,
+                                onPlayIndex = { index -> play(uiState.themeSongs, index) },
+                                onLongClick = { actionSong = it },
+                            )
+                        }
+                    }
+                } else if (uiState.isLoadingTheme) {
+                    item(key = "theme-skeleton") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaThemeSkeleton()
+                        }
+                    }
+                }
+
                 if (uiState.dailySongs.isNotEmpty()) {
                     item(key = "daily-header") {
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
@@ -468,6 +508,7 @@ fun OnlineMusicScreen(
                     uiState.dailySongs.isEmpty() &&
                     uiState.playlists.isEmpty() &&
                     uiState.personalizedSongs.isEmpty() &&
+                    uiState.themeSongs.isEmpty() &&
                     !uiState.isSearching &&
                     !uiState.isLoadingPersonalized &&
                     uiState.message == null

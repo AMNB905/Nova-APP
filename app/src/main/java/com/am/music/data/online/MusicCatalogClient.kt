@@ -100,6 +100,28 @@ internal class MusicCatalogClient(
         MusicParsing.personalizedFeed(body, platform.unified())
     }
 
+    /**
+     * 酷狗主题电台：按风格/语种/心情/场景标签（如 S14 华语流行、M5 放松）取一批可播歌曲，
+     * 返回结果与推荐流同结构，直接复用 [MusicParsing.personalizedFeed]。
+     */
+    suspend fun themeSongs(
+        tag: String,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = withContext(Dispatchers.IO) {
+        val params = buildMap {
+            put("tag", tag)
+            put("session", session.coerceAtLeast(1).toString())
+            put("n", limit.coerceIn(1, 12).toString())
+            if (played.isNotEmpty()) put("played", played.joinToString(","))
+        }
+        val body = kugou.withFallback { edition ->
+            http.request(kugouThemePath(edition), params)
+        } ?: return@withContext null
+        MusicParsing.personalizedFeed(body, OnlinePlatform.KUGOU)
+    }
+
     suspend fun streamUrl(song: Song, quality: String = "auto"): String? =
         withContext(Dispatchers.IO) {
             val platform = song.platform ?: return@withContext null
@@ -411,7 +433,7 @@ internal class MusicCatalogClient(
      * 本地歌曲用「歌名 + 歌手 + 时长」走 QQ 接口里同一条酷狗严格匹配兜底。
      *
      * 返回 null 表示这首没有可用高潮信息（接口失败 / 上游没有），进度条按普通形态绘制。
-     * 结果走 [MusicFeedSnapshots] 的会话内新鲜 + 磁盘快照，同一首歌来回切不重复请求。
+     * 结果走 [MusicFeedSnapshots.persistent] 本地磁盘缓存：命中后跨重启也直接读盘，不再请求网络。
      */
     suspend fun climax(song: Song): SongChorus? =
         withContext(Dispatchers.IO) {
@@ -423,16 +445,14 @@ internal class MusicCatalogClient(
             val platform = song.platform
             val cacheKey = if (platform == null) "climax-local-${song.key}" else "climax-${song.key}"
             val body = when (platform) {
-                OnlinePlatform.QQ -> snapshots.cached(
+                OnlinePlatform.QQ -> snapshots.persistent(
                     cacheKey = cacheKey,
-                    forceRefresh = false,
                     path = apiPath("p96"),
                     params = mapOf("mid" to song.id) + meta,
                 )
 
-                OnlinePlatform.NETEASE -> snapshots.cached(
+                OnlinePlatform.NETEASE -> snapshots.persistent(
                     cacheKey = cacheKey,
-                    forceRefresh = false,
                     path = apiPath("p97"),
                     params = mapOf("id" to song.id),
                 )
@@ -440,7 +460,7 @@ internal class MusicCatalogClient(
                 OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
                     val hash = KugouTrackCodec.decode(song.id)?.hash.orEmpty()
                     if (hash.isBlank()) return@withContext null
-                    snapshots.cached(cacheKey = cacheKey, forceRefresh = false) {
+                    snapshots.persistent(cacheKey = cacheKey) {
                         val edition = kugou.pick()
                         http.request(
                             kugouClimaxPath(edition),
@@ -449,16 +469,14 @@ internal class MusicCatalogClient(
                     }
                 }
 
-                OnlinePlatform.BODIAN -> snapshots.cached(
+                OnlinePlatform.BODIAN -> snapshots.persistent(
                     cacheKey = cacheKey,
-                    forceRefresh = false,
                     path = apiPath("p100"),
                     params = mapOf("musicId" to song.id) + meta,
                 )
 
-                OnlinePlatform.QISHUI -> snapshots.cached(
+                OnlinePlatform.QISHUI -> snapshots.persistent(
                     cacheKey = cacheKey,
-                    forceRefresh = false,
                     path = apiPath("p101"),
                     params = mapOf("id" to song.id) + meta,
                 )
@@ -467,9 +485,8 @@ internal class MusicCatalogClient(
                 null -> if (song.title.isBlank() || song.artist.isBlank()) {
                     null
                 } else {
-                    snapshots.cached(
+                    snapshots.persistent(
                         cacheKey = cacheKey,
-                        forceRefresh = false,
                         path = apiPath("p96"),
                         params = meta,
                     )

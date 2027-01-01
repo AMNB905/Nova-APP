@@ -31,10 +31,10 @@ internal object UnifiedDiscover {
     )
     val feedSources: List<OnlinePlatform> get() = OnlinePlatform.primaryEntries
 
-    private const val HOT_LIMIT = 14
-    private const val PLAYLIST_LIMIT = 16
-    private const val DAILY_LIMIT = 36
-    internal const val FEED_MERGE_LIMIT = 36
+    private const val HOT_LIMIT = 20
+    private const val PLAYLIST_LIMIT = 24
+    private const val DAILY_LIMIT = 48
+    internal const val FEED_MERGE_LIMIT = 54
 
     fun merge(
         hotBySource: Map<OnlinePlatform, List<String>>,

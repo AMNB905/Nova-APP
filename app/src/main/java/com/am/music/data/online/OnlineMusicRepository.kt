@@ -76,6 +76,14 @@ interface OnlineMusicRepository {
         limit: Int,
     ): PersonalizedFeedPage?
 
+    /** 酷狗主题电台：按主题标签取一页可播放歌曲。 */
+    suspend fun themeSongs(
+        tag: String,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage?
+
     suspend fun playlists(platform: OnlinePlatform, limit: Int = 12, forceRefresh: Boolean = false): List<OnlinePlaylist>
 
     suspend fun playlistSongs(
@@ -409,6 +417,13 @@ class RemoteOnlineMusicRepository(
         played: List<String>,
         limit: Int,
     ): PersonalizedFeedPage? = api.personalizedFeed(platform, session, played, limit)
+
+    override suspend fun themeSongs(
+        tag: String,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = api.themeSongs(tag, session, played, limit)
 
     override suspend fun playlists(
         platform: OnlinePlatform,
@@ -992,6 +1007,6 @@ class RemoteOnlineMusicRepository(
         const val SHORT_SCAN_CALLS = 4
 
         /** 首页推荐歌单一次取 12 张（两列六行）。 */
-        const val PLAYLISTS_LIMIT = 12
+        const val PLAYLISTS_LIMIT = 24
     }
 }

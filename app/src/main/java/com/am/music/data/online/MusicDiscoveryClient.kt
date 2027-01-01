@@ -107,13 +107,22 @@ internal class MusicDiscoveryClient(
                 } ?: return@withContext emptyList()
                 return@withContext KugouRecommendParsing.playlists(body, platform).take(limit)
             }
-            val body = snapshots.cached(
+            // 网易云：常规推荐歌单 + 推荐流瀑布流歌单合并去重，扩充推荐歌单池
+            val regularBody = snapshots.cached(
                 cacheKey = playlistsKey(platform, limit),
                 forceRefresh = forceRefresh,
                 path = apiPath("p09"),
                 params = mapOf("limit" to limit.toString()),
-            ) ?: return@withContext emptyList()
-            parsePlaylists(body)
+            )
+            val feedBody = snapshots.cached(
+                cacheKey = feedPlaylistsKey(limit),
+                forceRefresh = forceRefresh,
+                path = apiPath("p107"),
+                params = mapOf("limit" to limit.coerceIn(1, 20).toString()),
+            )
+            val regular = regularBody?.let { parsePlaylists(it) }.orEmpty()
+            val feed = feedBody?.let { parseFeedPlaylists(it) }.orEmpty()
+            return@withContext (feed + regular).distinctBy { it.id }.take(limit)
         }
 
     /** 只读磁盘快照（不发网络）：冷启动先把它画出来，页面不必对着骨架等接口。 */
@@ -122,6 +131,15 @@ internal class MusicDiscoveryClient(
         limit: Int = 12,
     ): List<OnlinePlaylist>? =
         withContext(Dispatchers.IO) {
+            if (platform == OnlinePlatform.NETEASE) {
+                val feed = snapshots.snapshot(feedPlaylistsKey(limit))
+                    ?.let { parseFeedPlaylists(it) }.orEmpty()
+                val regular = snapshots.snapshot(playlistsKey(platform, limit))
+                    ?.let { parsePlaylists(it) }.orEmpty()
+                return@withContext (feed + regular).distinctBy { it.id }
+                    .take(limit)
+                    .takeIf { it.isNotEmpty() }
+            }
             val body = snapshots.snapshot(playlistsKey(platform, limit)) ?: return@withContext null
             val list = if (platform.isKugou) {
                 KugouRecommendParsing.playlists(body, platform)
@@ -133,6 +151,34 @@ internal class MusicDiscoveryClient(
 
     private fun playlistsKey(platform: OnlinePlatform, limit: Int): String =
         if (platform.isKugou) "playlists-${platform.key}-$limit" else "playlists-netease-$limit"
+
+    private fun feedPlaylistsKey(limit: Int): String = "playlists-netease-feed-$limit"
+
+    /** 网易云推荐流（/wy/api/recommend/feed）的 blocks[].entries 转成推荐歌单。 */
+    private fun parseFeedPlaylists(body: String): List<OnlinePlaylist> = runCatching {
+        val blocks = JSONObject(body).optJSONObject("data")?.optJSONArray("blocks")
+            ?: return@runCatching emptyList()
+        val out = mutableListOf<OnlinePlaylist>()
+        for (b in 0 until blocks.length()) {
+            val entries = blocks.optJSONObject(b)?.optJSONArray("entries") ?: continue
+            for (i in 0 until entries.length()) {
+                val e = entries.optJSONObject(i) ?: continue
+                val id = e.optString("id").trim()
+                val name = e.optString("name").trim()
+                if (id.isEmpty() || name.isEmpty()) continue
+                out += OnlinePlaylist(
+                    id = id,
+                    name = name,
+                    coverUrl = e.optString("cover").takeIf { it.isNotBlank() },
+                    playCount = e.optLong("play_count", 0L),
+                    trackCount = e.optInt("track_count", 0),
+                    creator = e.optString("artist_name").ifBlank { e.optString("copywriter") },
+                    platform = OnlinePlatform.NETEASE,
+                )
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
 
     private fun parsePlaylists(body: String): List<OnlinePlaylist> = runCatching {
         val json = JSONObject(body)

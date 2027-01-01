@@ -408,6 +408,74 @@ internal fun CodaSectionHeader(
 }
 
 @Composable
+internal fun CodaThemeChips(
+    themes: List<RecommendTheme>,
+    selectedTag: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = PageInset)
+            .padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        themes.forEach { theme ->
+            val selected = theme.tag == selectedTag
+            val foreground = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            val background = if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            }
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(background)
+                    .pressScale(0.94f)
+                    .clickable {
+                        if (!selected) onSelect(theme.tag)
+                    }
+                    .padding(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = theme.label,
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = foreground,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CodaThemeSkeleton(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = PageInset),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            SkeletonBlock(
+                modifier = Modifier.width(116.dp).height(116.dp),
+                corner = CodaCoverRadius,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun CodaFeaturedShelf(
     items: List<CodaFeaturedItem>,
     modifier: Modifier = Modifier,

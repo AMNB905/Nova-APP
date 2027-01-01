@@ -36,6 +36,27 @@ data class SearchColumn(
     val status: SearchColumnStatus = SearchColumnStatus.Idle,
 )
 
+/** 推荐页「主题电台」的标签：与酷狗主题推荐接口的 tagids 一一对应。 */
+data class RecommendTheme(val tag: String, val label: String)
+
+val RECOMMEND_THEMES: List<RecommendTheme> = listOf(
+    RecommendTheme("S14", "华语流行"),
+    RecommendTheme("S18", "英文流行"),
+    RecommendTheme("S17", "日系流行"),
+    RecommendTheme("S16", "韩流热歌"),
+    RecommendTheme("S15", "粤语经典"),
+    RecommendTheme("S2", "国风"),
+    RecommendTheme("S3", "电子"),
+    RecommendTheme("S4", "说唱"),
+    RecommendTheme("S5", "民谣"),
+    RecommendTheme("S7", "R&B"),
+    RecommendTheme("S11", "摇滚"),
+    RecommendTheme("M4", "欢快"),
+    RecommendTheme("M5", "放松"),
+    RecommendTheme("C1", "哄睡"),
+    RecommendTheme("C8", "跑步"),
+)
+
 data class OnlineUiState(
     val query: String = "",
     val hotKeywords: List<String> = emptyList(),
@@ -44,6 +65,10 @@ data class OnlineUiState(
     val dailySongs: List<Song> = emptyList(),
     /** 五个音源刷歌推荐流合并出的「猜你喜欢」。 */
     val personalizedSongs: List<Song> = emptyList(),
+    /** 主题电台当前选中的标签与歌曲。 */
+    val selectedTheme: String = RECOMMEND_THEMES.first().tag,
+    val themeSongs: List<Song> = emptyList(),
+    val isLoadingTheme: Boolean = false,
     val openedPlaylist: OnlinePlaylist? = null,
     /**
      * 搜索各音源（QQ / 网易 / 汽水 / 波点 / 酷狗），顺序固定：列不随切音源跳动。
@@ -100,6 +125,12 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     /** 推荐页基础数据（热词 / 歌单 / 每日）和猜你喜欢的请求，各自取消旧任务。 */
     private var discoverJob: Job? = null
     private var feedJob: Job? = null
+    private var themeJob: Job? = null
+
+    /** 主题电台按标签缓存，切回看过的标签不重新请求。 */
+    private val themeCache = mutableMapOf<String, List<Song>>()
+    private val themeSession = mutableMapOf<String, Int>()
+    private val themePlayed = mutableMapOf<String, LinkedHashSet<String>>()
 
     private val _uiState = MutableStateFlow(
         OnlineUiState(searchHistory = container.searchHistoryRepository.recent())
@@ -109,6 +140,66 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     init {
         loadUnifiedDiscover()
         loadPersonalizedInitial()
+        loadTheme(RECOMMEND_THEMES.first().tag, refresh = false)
+    }
+
+    fun selectTheme(tag: String) {
+        val cached = themeCache[tag].orEmpty()
+        if (!cached.isEmpty()) {
+            themeJob?.cancel()
+            _uiState.update {
+                it.copy(selectedTheme = tag, themeSongs = cached, isLoadingTheme = false)
+            }
+            return
+        }
+        loadTheme(tag, refresh = false)
+    }
+
+    fun refreshTheme() {
+        loadTheme(_uiState.value.selectedTheme, refresh = true)
+    }
+
+    private fun loadTheme(tag: String, refresh: Boolean) {
+        val cached = themeCache[tag].orEmpty()
+        if (!refresh && cached.isNotEmpty()) {
+            _uiState.update { it.copy(selectedTheme = tag, themeSongs = cached, isLoadingTheme = false) }
+            return
+        }
+        themeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedTheme = tag,
+                themeSongs = if (refresh) it.themeSongs else emptyList(),
+                isLoadingTheme = true,
+            )
+        }
+        themeJob = viewModelScope.launch {
+            val session = if (refresh) (themeSession[tag] ?: 1) + 1 else (themeSession[tag] ?: 1)
+            val played = themePlayed[tag]?.toList().orEmpty()
+            val page = runCatching {
+                repository.themeSongs(tag, session, played, THEME_PAGE_SIZE)
+            }.getOrNull()
+            if (_uiState.value.selectedTheme != tag) return@launch
+            val tracks = page?.tracks.orEmpty().distinctBy { it.key }
+            if (tracks.isNotEmpty()) {
+                themeSession[tag] = page?.nextSession?.coerceAtLeast(session + 1) ?: (session + 1)
+                val playedSet = themePlayed.getOrPut(tag) { LinkedHashSet() }
+                tracks.map { it.id }.filter { it.isNotBlank() }.forEach { playedSet.add(it) }
+                while (playedSet.size > MAX_PLAYED_IDS) {
+                    val first = playedSet.firstOrNull() ?: break
+                    playedSet.remove(first)
+                }
+                themeCache[tag] = tracks
+                _uiState.update { it.copy(themeSongs = tracks, isLoadingTheme = false) }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        themeSongs = if (refresh) it.themeSongs else cached,
+                        isLoadingTheme = false,
+                    )
+                }
+            }
+        }
     }
 
     fun onQueryChange(value: String) {
@@ -304,10 +395,11 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.update { it.copy(openedPlaylist = null, songs = emptyList(), message = null) }
     }
 
-    /** 用户手动刷新（推荐歌单那一行的「刷新」）：基础推荐与猜你喜欢一起重来。 */
+    /** 用户手动刷新（推荐歌单那一行的「刷新」）：基础推荐、猜你喜欢、主题电台一起重来。 */
     fun refreshDiscover() {
         loadUnifiedDiscover(forceRefresh = true, showSkeleton = false)
         refreshPersonalized()
+        refreshTheme()
     }
 
     /** 「猜你喜欢」换一批：带上各源游标和已展示 id，五源并发取下一批。 */
@@ -534,11 +626,14 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         if (!reachable) "音源暂时挂了，稍后再试" else "推荐内容暂时取不到，稍后再试"
 
     private companion object {
-        /** 每日推荐一次每源要 30 首，合并后再截断。 */
-        const val DAILY_LIMIT = 30
+        /** 每日推荐一次每源要 40 首，合并后再截断。 */
+        const val DAILY_LIMIT = 40
 
-        /** 每条推荐流一页 6 首，五源交错后约 30 首。 */
-        const val FEED_PAGE_SIZE = 6
+        /** 每条推荐流一页 10 首，五源交错后最多 54 首。 */
+        const val FEED_PAGE_SIZE = 10
+
+        /** 主题电台一次取 10 首。 */
+        const val THEME_PAGE_SIZE = 10
 
         /** 每个音源最多记住最近 300 个已展示 id，避免 played 参数无限增长。 */
         const val MAX_PLAYED_IDS = 300

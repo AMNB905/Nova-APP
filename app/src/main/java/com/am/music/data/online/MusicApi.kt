@@ -163,6 +163,14 @@ class MusicApi(
         limit: Int,
     ): PersonalizedFeedPage? = catalog.personalizedFeed(platform, session, played, limit)
 
+    /** 酷狗主题电台：按主题标签取一批可播歌曲。 */
+    suspend fun themeSongs(
+        tag: String,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = catalog.themeSongs(tag, session, played, limit)
+
     // ---------------------------------------------------------------- 歌单
 
     /**
