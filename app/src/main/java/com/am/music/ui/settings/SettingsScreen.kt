@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,16 +29,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,11 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.am.music.ui.theme.pressScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
@@ -66,7 +72,6 @@ import com.am.music.playback.PlaybackNotice
 import com.am.music.ui.components.FadingImage
 import com.am.music.ui.components.SectionSwitchBarHeight
 import com.am.music.ui.components.AmAlertDialog
-import com.am.music.ui.components.Chip
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.UpdateDialog
 import com.am.music.ui.components.bottomBarInset
@@ -75,13 +80,11 @@ import com.am.music.util.formatBytes
 import kotlinx.coroutines.launch
 
 /**
- * 设置页。
+ * 设置页（Apple 分组卡片风格）。
  *
- * 归类收纳的口径：**四组**——播放（音质）/ 外观（主题）/ 存储与缓存 / 关于，
- * 组标题是可点的收起展开条，标题右侧永远显示「这一组的现状」（音质档位、主题、总占用、版本），
- * 收起后也不会失去信息。原来的一长串行平铺在页面上，滑两屏还找不到「检查更新」。
- *
- * 视觉沿用全局约定：0.5dp 分隔线、24dp 页边距、2dp 圆角，没有卡片、没有阴影。
+ * 归类口径保持不变：播放 / 外观与界面 / 存储与缓存 / 关于（另含灵动岛、悬浮歌词）。
+ * 每组做成 iOS 设置式圆角分组卡片：分组标题在卡片外侧，行高更从容，点击整行/右侧动作；
+ * 分组仍可收起，标题右侧保留这一组的现状摘要（音质、主题、总占用、版本）。
  */
 @Composable
 fun SettingsScreen(
@@ -109,6 +112,7 @@ fun SettingsScreen(
     // 手动「检查更新」查到新版本后，用同一套应用内更新弹窗（不跳浏览器）
     var manualUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
+    val readingRecords by container.readingHistoryRepository.records.collectAsStateWithLifecycle()
 
     // 进设置页时取一次真实占用；每次清理完再取一次，行内数字跟着变。
     LaunchedEffect(Unit) {
@@ -126,23 +130,25 @@ fun SettingsScreen(
     Column(
         modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(statusBarTopPadding() + SectionSwitchBarHeight))
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp),
         ) {
-            Text(text = "设置", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "设置",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.8).sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
-
-        HorizontalDivider(
-            modifier = Modifier.padding(top = 20.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
 
         PlaybackSettingsGroup(
             container = container,
@@ -156,8 +162,11 @@ fun SettingsScreen(
 
         AppearanceSettingsGroup(container)
 
-        // 存储默认收起：四行清理按钮 + 一键清理不需要一直占着屏幕，标题上已经写了总占用
-        SettingGroup(title = "存储与缓存", summary = storageSummary, initiallyExpanded = false) {
+        SettingGroup(
+            title = "存储与缓存",
+            summary = storageSummary,
+            initiallyExpanded = true,
+        ) {
             ActionRow(
                 title = "音频缓存",
                 subtitle = when {
@@ -221,6 +230,77 @@ fun SettingsScreen(
                 },
             )
             ActionRow(
+                title = "阅读缓存",
+                subtitle = when {
+                    clearing == "阅读缓存" -> "正在清理…"
+                    !snapshotReady -> "正在统计占用…"
+                    cacheSnapshot.readingBytes <= 0L -> "暂无"
+                    else -> formatBytes(cacheSnapshot.readingBytes)
+                },
+                action = "清理",
+                onAction = {
+                    scope.launch {
+                        clearing = "阅读缓存"
+                        container.cacheRepository.clearReadingCache()
+                        cacheSnapshot = container.cacheRepository.snapshot()
+                        clearing = null
+                    }
+                },
+            )
+            ActionRow(
+                title = "漫画图片缓存",
+                subtitle = when {
+                    clearing == "漫画图片缓存" -> "正在清理…"
+                    !snapshotReady -> "正在统计占用…"
+                    cacheSnapshot.mangaImageBytes <= 0L -> "暂无"
+                    else -> formatBytes(cacheSnapshot.mangaImageBytes)
+                },
+                action = "清理",
+                onAction = {
+                    scope.launch {
+                        clearing = "漫画图片缓存"
+                        container.cacheRepository.clearMangaImages()
+                        cacheSnapshot = container.cacheRepository.snapshot()
+                        clearing = null
+                    }
+                },
+            )
+            ActionRow(
+                title = "小说预下载",
+                subtitle = when {
+                    clearing == "小说预下载" -> "正在清理…"
+                    !snapshotReady -> "正在统计占用…"
+                    cacheSnapshot.predownloadBytes <= 0L -> "暂无"
+                    else -> formatBytes(cacheSnapshot.predownloadBytes)
+                },
+                action = "清理",
+                onAction = {
+                    pendingClear = ConfirmClear(
+                        title = "清理小说预下载？",
+                        message = "会删除已预下载的全部小说章节（共 ${formatBytes(cacheSnapshot.predownloadBytes)}），需要时可重新预下载。",
+                    ) {
+                        clearing = "小说预下载"
+                        container.cacheRepository.clearPredownload()
+                        cacheSnapshot = container.cacheRepository.snapshot()
+                        clearing = null
+                    }
+                },
+            )
+            ActionRow(
+                title = "阅读记录",
+                subtitle = if (readingRecords.isEmpty()) "暂无" else "${readingRecords.size} 本",
+                action = "清空",
+                onAction = {
+                    pendingClear = ConfirmClear(
+                        title = "清空阅读记录？",
+                        message = "会清空全部小说和漫画的阅读历史与断点进度，已预下载的小说不受影响。",
+                        confirmLabel = "清空",
+                    ) {
+                        container.readingHistoryRepository.clear()
+                    }
+                },
+            )
+            ActionRow(
                 title = "已下载",
                 subtitle = when {
                     clearing == "已下载" -> "正在清理…"
@@ -265,13 +345,17 @@ fun SettingsScreen(
                 subtitle = when {
                     clearing == "一键清理" -> "正在清理…"
                     !snapshotReady -> "正在统计占用…"
-                    else -> formatBytes(cacheSnapshot.totalBytes)
+                    else -> formatBytes(
+                        cacheSnapshot.audioBytes + cacheSnapshot.imageBytes +
+                            cacheSnapshot.lyricsBytes + cacheSnapshot.resourceBytes +
+                            cacheSnapshot.readingBytes + cacheSnapshot.mangaImageBytes
+                    )
                 },
                 action = "全清",
                 onAction = {
                     pendingClear = ConfirmClear(
                         title = "一键清理缓存？",
-                        message = "会清掉音频、封面、歌词、资源缓存和榜单快照（共 ${formatBytes(cacheSnapshot.totalBytes)}），已下载的歌曲不受影响。",
+                        message = "会清掉音频、封面、歌词、资源缓存、阅读缓存和漫画图片缓存，小说预下载、阅读记录和已下载的歌曲不受影响。",
                     ) {
                         clearing = "一键清理"
                         container.cacheRepository.clearAll()
@@ -288,6 +372,7 @@ fun SettingsScreen(
                     container.onlineMusicRepository.clearStreamCache()
                     cacheCleared = true
                 },
+                showDivider = false,
             )
         }
 
@@ -296,6 +381,7 @@ fun SettingsScreen(
             SettingGroup(
                 title = "下载诊断",
                 summary = "有 1 条失败记录",
+                initiallyExpanded = true,
             ) {
                 InfoRow("最近一次失败", failure.first)
                 InfoRow("发生在", if (failure.second > 0L) formatClock(failure.second) else "未知时间")
@@ -303,14 +389,15 @@ fun SettingsScreen(
                     title = "清掉这条记录",
                     action = "清除",
                     onAction = { container.downloadsRepository.clearLastFailure() },
+                    showDivider = false,
                 )
             }
         }
 
-        SettingGroup(title = "关于", summary = versionName, initiallyExpanded = false) {
+        SettingGroup(title = "关于", summary = versionName, initiallyExpanded = true) {
             AuthorRow()
             HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
@@ -339,7 +426,7 @@ fun SettingsScreen(
                 },
             )
             // 不再把接口地址摆出来：普通用户用不到，逆向的人倒是一眼就能抄走
-            InfoRow("版本", versionName.ifBlank { "0.6.27" })
+            InfoRow("版本", versionName.ifBlank { "0.6.27" }, showDivider = false)
         }
 
         if (showSleepDialog) {
@@ -363,7 +450,7 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(Modifier.height(24.dp + bottomBarInset()))
+        Spacer(Modifier.height(28.dp + bottomBarInset()))
     }
 
     pendingClear?.let { pending ->
@@ -375,7 +462,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     pendingClear = null
                     scope.launch { pending.run() }
-                }) { Text("清理") }
+                }) { Text(pending.confirmLabel) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingClear = null }) { Text("取消") }
@@ -388,92 +475,95 @@ fun SettingsScreen(
 private data class ConfirmClear(
     val title: String,
     val message: String,
+    val confirmLabel: String = "清理",
     val run: suspend () -> Unit,
 )
 
 /**
- * 一个可收起的分组。
- *
- * **默认一律收起**：设置页要的是「一眼看到有哪些组」，不是把所有选项一次摊开；
- * 点标题才展开，展开状态跟着标题一起记住（rememberSaveable，滚出屏幕再回来不会自己合上）。
- *
- * 标题行永远是「标题 + 这一组的现状」，所以收起也不丢信息；展开/收起用 200ms 的
- * 高度动画，不用弹簧，避免长列表里出现回弹。
+ * iOS 设置式分组卡片：分组标题在卡片外侧，左侧是分组名、右侧是现状摘要与折叠箭头；
+ * 展开后的内容装进 22dp 圆角的分组卡片里。点标题仍可收起，展开状态跟着标题记住。
  */
 @Composable
 internal fun SettingGroup(
     title: String,
     summary: String? = null,
-    initiallyExpanded: Boolean = false,
+    initiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
-
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline,
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = Motion.settle(),
+        label = "groupChevron",
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressScale(0.985f)
-            .clickable { expanded = !expanded }
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        if (summary != null && summary.isNotBlank()) {
-            // 摘要会变（「统计中…」→ 真实占用、音质档位、主题名）：淡换而不是跳字
-            AnimatedContent(
-                targetState = summary,
-                transitionSpec = {
-                    fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))
-                },
-                label = "groupSummary",
-            ) { text ->
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-        }
-        // ＋/－ 也不是原地换字：展开时 ＋ 缩着退出、－ 弹出来
-        AnimatedContent(
-            targetState = expanded,
-            transitionSpec = {
-                (fadeIn(tween(Motion.FAST, delayMillis = 20)) +
-                    scaleIn(spring(dampingRatio = 0.45f, stiffness = 560f), initialScale = 0.5f)) togetherWith
-                    fadeOut(tween(Motion.MICRO))
-            },
-            label = "groupSign",
-        ) { isExpanded ->
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressScale(0.985f)
+                .clickable { expanded = !expanded }
+                .padding(start = 20.dp, end = 18.dp, top = 20.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = if (isExpanded) "－" else "＋",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (summary != null && summary.isNotBlank()) {
+                // 摘要会变（「统计中…」→ 真实占用、音质档位、主题名）：淡换而不是跳字
+                AnimatedContent(
+                    targetState = summary,
+                    transitionSpec = {
+                        fadeIn(tween(Motion.EXIT, delayMillis = 20)) togetherWith fadeOut(tween(Motion.FAST))
+                    },
+                    label = "groupSummary",
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            Icon(
+                imageVector = Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(chevronRotation),
             )
         }
-    }
 
-    AnimatedVisibility(
-        visible = expanded,
-        enter = expandVertically(
-            animationSpec = tween(Motion.EXIT, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
-        ) + fadeIn(tween(Motion.FAST)),
-        exit = shrinkVertically(animationSpec = tween(Motion.EXIT)) + fadeOut(tween(Motion.FAST)),
-    ) {
-        Column(
-            modifier = Modifier.padding(bottom = 10.dp),
-            content = content,
-        )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = tween(Motion.EXIT, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+            ) + fadeIn(tween(Motion.FAST)),
+            exit = shrinkVertically(animationSpec = tween(Motion.EXIT)) + fadeOut(tween(Motion.FAST)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+                    .border(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(22.dp),
+                    )
+                    .padding(vertical = 4.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -488,18 +578,19 @@ private fun AuthorRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(Radius.Control))
+                .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             FadingImage(
                 model = AUTHOR_AVATAR_URL,
                 modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -509,7 +600,11 @@ private fun AuthorRow() {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(text = "AM", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = "AM",
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -525,56 +620,87 @@ internal fun ActionRow(
     subtitle: String? = null,
     action: String,
     onAction: () -> Unit,
+    showDivider: Boolean = true,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(end = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
+    Column(Modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(start = 24.dp),
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(start = 16.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            if (!subtitle.isNullOrBlank()) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .pressScale(0.94f)
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = action,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
-        TextButton(
-            onClick = onAction,
-            contentPadding = PaddingValues(horizontal = 8.dp),
-        ) {
-            Text(action, style = MaterialTheme.typography.labelLarge)
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
         }
     }
 }
 
 @Composable
-internal fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.width(76.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+internal fun InfoRow(label: String, value: String, showDivider: Boolean = true) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 46.dp)
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
     }
 }
 
@@ -590,7 +716,3 @@ private fun formatClock(millis: Long): String {
         }
     }
 }
-
-
-
-

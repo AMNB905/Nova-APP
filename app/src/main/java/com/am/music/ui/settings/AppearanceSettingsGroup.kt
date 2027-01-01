@@ -40,7 +40,7 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
 
     SettingGroup(title = "外观与界面", summary = themeMode.label) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ThemeMode.entries.forEach { mode ->
@@ -56,11 +56,11 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         Text(
             text = "主题色",
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -94,7 +94,7 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -102,10 +102,10 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         Text(
             text = "歌单页显示「最近播放」",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("显示", recentVisible) { container.settingsRepository.setRecentEntryVisible(true) }
@@ -113,7 +113,7 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -121,10 +121,10 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         Text(
             text = "播放页 3D 封面",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("开启", cover3D) { container.settingsRepository.setCover3D(true) }
@@ -132,4 +132,3 @@ internal fun AppearanceSettingsGroup(container: AppContainer) {
         }
     }
 }
-

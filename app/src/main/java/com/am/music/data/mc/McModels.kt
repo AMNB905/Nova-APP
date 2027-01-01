@@ -121,6 +121,44 @@ internal fun parseHotResult(o: JSONObject): McHotResult = McHotResult(
         .filter { it.sourceId.isNotEmpty() && it.id.isNotEmpty() && it.title.isNotEmpty() },
 )
 
+internal fun McChapter.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("title", title)
+    put("volume", volume)
+    put("number", number)
+    put("locked", locked)
+}
+
+internal fun McBook.toJson(): JSONObject = JSONObject().apply {
+    put("source_id", sourceId)
+    put("id", id)
+    put("kind", kind)
+    put("title", title)
+    put("author", author)
+    put("language", language)
+    put("description", description)
+    put("cover_url", coverUrl)
+    put("url", url)
+    put("status", status)
+    put("tags", JSONArray().apply { tags.forEach { put(it) } })
+    put("chapters", JSONArray().apply { chapters.forEach { put(it.toJson()) } })
+}
+
+internal fun McChapterContent.toJson(): JSONObject = JSONObject().apply {
+    chapter?.let { put("chapter", it.toJson()) }
+    put("text", text)
+    put("pages", JSONArray().apply {
+        pages.forEach { page ->
+            put(JSONObject().apply {
+                put("index", page.index)
+                put("url", page.url)
+                put("referer", page.referer)
+                put("filename", page.filename)
+            })
+        }
+    })
+}
+
 internal fun JSONArray?.objects(): List<JSONObject> {
     val arr = this ?: return emptyList()
     return buildList {

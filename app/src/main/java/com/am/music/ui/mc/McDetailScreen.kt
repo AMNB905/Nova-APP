@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,10 +43,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.mc.McBook
 import com.am.music.data.mc.McChapter
+import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.bottomBarInset
 import com.am.music.ui.theme.pressScale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /**
  * 书籍详情：封面资料、简介、标签、开始/继续阅读按钮与完整目录。
@@ -66,7 +70,9 @@ fun McDetailScreen(
     var loading by remember(sourceId, bookId) { mutableStateOf(true) }
     var error by remember(sourceId, bookId) { mutableStateOf(false) }
     var tick by remember(sourceId, bookId) { mutableIntStateOf(0) }
+    var showPredownloadDialog by remember(sourceId, bookId) { mutableStateOf(false) }
     val history by container.readingHistoryRepository.records.collectAsStateWithLifecycle()
+    val predownloadStates by container.mcPredownloadManager.states.collectAsStateWithLifecycle()
 
     LaunchedEffect(sourceId, bookId, tick) {
         loading = true
@@ -85,6 +91,31 @@ fun McDetailScreen(
 
     val current = book
     val record = history.firstOrNull { it.sourceId == sourceId && it.bookId == bookId }
+    val chapters = current?.chapters.orEmpty()
+    val downloadState = current?.let { predownloadStates[it.key] }
+    var cachedChapters by remember(sourceId, bookId) { mutableIntStateOf(0) }
+
+    // 重新进详情页（包括杀进程重开）时把本地已预下载的章节数读回来；下载中不反复扫盘。
+    LaunchedEffect(
+        sourceId,
+        bookId,
+        current?.key,
+        chapters.size,
+        downloadState?.active,
+        downloadState?.finished,
+    ) {
+        val b = current ?: return@LaunchedEffect
+        cachedChapters = if (b.isManga) {
+            0
+        } else {
+            withContext(Dispatchers.IO) {
+                chapters.count { chapter ->
+                    chapter.id.isNotBlank() && !chapter.locked &&
+                        container.mcPredownloadStore.hasChapter(b.sourceId, b.id, chapter.id)
+                }
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         McTopBar(
@@ -99,7 +130,6 @@ fun McDetailScreen(
                 onAction = { tick++ },
             )
             current != null -> {
-                val chapters = current.chapters
                 val resumeChapter = record?.let { rec ->
                     chapters.firstOrNull { it.id == rec.chapterId } ?: chapters.firstOrNull()
                 } ?: chapters.firstOrNull()
@@ -141,6 +171,106 @@ fun McDetailScreen(
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                             }
+                            if (!current.isManga) {
+                                if (downloadState?.active == true) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .pressScale(0.98f)
+                                                .clickable {
+                                                    container.mcPredownloadManager.cancel(current.key)
+                                                },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "取消预下载",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            Text(
+                                                text = "${downloadState.done + downloadState.failed}/${downloadState.total} 章",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(9.dp))
+                                        val progress = if (downloadState.total > 0) {
+                                            (downloadState.done + downloadState.failed).toFloat() /
+                                                downloadState.total.toFloat()
+                                        } else 0f
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(MaterialTheme.colorScheme.outlineVariant),
+                                        ) {
+                                            if (progress > 0f) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                                                        .height(3.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(MaterialTheme.colorScheme.primary),
+                                                )
+                                            }
+                                        }
+                                        if (downloadState.failed > 0) {
+                                            Text(
+                                                text = "${downloadState.failed} 章失败，完成后可重试",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 8.dp),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val cachedTotal = maxOf(downloadState?.done ?: 0, cachedChapters)
+                                    val buttonText = if (cachedTotal > 0) {
+                                        "继续预下载 · 已缓存 $cachedTotal 章"
+                                    } else {
+                                        "预下载后续章节"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .pressScale(0.97f)
+                                            .clickable { showPredownloadDialog = true }
+                                            .padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = buttonText,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    if (downloadState?.finished == true && downloadState.failed > 0) {
+                                        Text(
+                                            text = "已预下载 ${downloadState.done} 章，${downloadState.failed} 章失败，可再次点击重试",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     item {
@@ -172,6 +302,76 @@ fun McDetailScreen(
                             )
                         }
                     }
+                }
+                if (showPredownloadDialog) {
+                    val startIdx = record?.chapterId
+                        ?.let { id -> chapters.indexOfFirst { it.id == id } }
+                        ?.takeIf { it >= 0 } ?: 0
+                    val candidates = chapters.drop(startIdx).filter { it.id.isNotBlank() && !it.locked }
+                    val options = buildList {
+                        if (candidates.size > 30) add(30)
+                        if (candidates.size > 100) add(100)
+                        if (candidates.isNotEmpty()) add(candidates.size)
+                    }.distinct()
+                    AmAlertDialog(
+                        onDismissRequest = { showPredownloadDialog = false },
+                        title = {
+                            Text("预下载小说", style = MaterialTheme.typography.titleMedium)
+                        },
+                        text = {
+                            Column {
+                                Text(
+                                    text = if (candidates.isEmpty()) {
+                                        "没有可预下载的章节。"
+                                    } else {
+                                        val cachedTotal = maxOf(downloadState?.done ?: 0, cachedChapters)
+                                        if (cachedTotal > 0) {
+                                            "从第 ${startIdx + 1} 章开始，已缓存的 $cachedTotal 章会自动跳过。"
+                                        } else {
+                                            "从第 ${startIdx + 1} 章开始，已下载的章节会自动跳过。"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                options.forEach { count ->
+                                    val label = if (count == candidates.size) {
+                                        "全部剩余 $count 章"
+                                    } else {
+                                        "后续 $count 章"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .pressScale(0.98f)
+                                            .clickable {
+                                                container.mcPredownloadManager.start(
+                                                    current,
+                                                    candidates.take(count),
+                                                )
+                                                showPredownloadDialog = false
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showPredownloadDialog = false }) {
+                                Text("关闭")
+                            }
+                        },
+                    )
                 }
             }
         }

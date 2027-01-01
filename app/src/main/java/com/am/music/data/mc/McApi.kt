@@ -6,6 +6,8 @@ import com.am.music.data.security.SecuritySession
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,6 +22,7 @@ class McApi(
     baseUrl: String,
     security: SecuritySession?,
     private val cacheDir: File? = null,
+    private val predownloadStore: McPredownloadStore? = null,
 ) {
 
     private val http = MusicHttp(baseUrl, security)
@@ -157,6 +160,10 @@ class McApi(
 
     suspend fun book(sourceId: String, bookId: String): McBook? {
         if (sourceId.isBlank() || bookId.isBlank()) return null
+        val downloaded = withContext(Dispatchers.IO) {
+            predownloadStore?.readBook(sourceId, bookId)
+        }
+        downloaded?.let { return it }
         val params = mapOf("source" to sourceId, "book_id" to bookId)
         val obj = payload(apiPath("p93"), params, TTL_BOOK) as? JSONObject ?: return null
         return parseBook(obj).takeIf { it.id.isNotEmpty() }
@@ -169,6 +176,10 @@ class McApi(
         ttlMs: Long = TTL_DETAIL,
     ): McChapterContent? {
         if (sourceId.isBlank() || bookId.isBlank() || chapterId.isBlank()) return null
+        val downloaded = withContext(Dispatchers.IO) {
+            predownloadStore?.readChapter(sourceId, bookId, chapterId)
+        }
+        downloaded?.let { return it }
         val params = mapOf(
             "source" to sourceId,
             "book_id" to bookId,
@@ -181,6 +192,22 @@ class McApi(
             readTimeoutMs = CHAPTER_TIMEOUT_MS,
         ) as? JSONObject ?: return null
         return parseChapterContent(obj)
+    }
+
+    /** 阅读缓存（目录 / 章节 / 搜索）当前占用。 */
+    fun cacheBytes(): Long {
+        val dir = cacheDir ?: return 0L
+        if (!dir.isDirectory) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    /** 清空阅读缓存：内存与磁盘一起清，避免清完又命中旧数据。 */
+    fun clearCache() {
+        memoryCache.clear()
+        val dir = cacheDir ?: return
+        runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
     }
 
     private companion object {

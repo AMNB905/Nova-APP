@@ -117,7 +117,7 @@ internal fun IslandSettingsGroup() {
         initiallyExpanded = false,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("关闭", !enabled) {
@@ -143,12 +143,12 @@ internal fun IslandSettingsGroup() {
                 text = "缺悬浮窗权限，点「开启」去授权",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -156,10 +156,10 @@ internal fun IslandSettingsGroup() {
         Text(
             text = "外观",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IslandAppearance.entries.forEach { item ->
@@ -177,11 +177,11 @@ internal fun IslandSettingsGroup() {
                     text = name,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -198,7 +198,7 @@ internal fun IslandSettingsGroup() {
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -206,10 +206,10 @@ internal fun IslandSettingsGroup() {
         Text(
             text = "岛内配色",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -240,7 +240,7 @@ internal fun IslandSettingsGroup() {
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -248,7 +248,7 @@ internal fun IslandSettingsGroup() {
         Text(
             text = "位置与尺寸",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
         IslandSlider(
@@ -297,7 +297,7 @@ internal fun IslandSettingsGroup() {
         )
 
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("拖动定位", false) {
@@ -336,7 +336,7 @@ private fun IslandSlider(
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
 
-    Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -463,4 +463,3 @@ private fun requestOverlayPermission(context: Context) {
         Toast.makeText(context, "没授权页，去系统设置里手动开", Toast.LENGTH_LONG).show()
     }
 }
-

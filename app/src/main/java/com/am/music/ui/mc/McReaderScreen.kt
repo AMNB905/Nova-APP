@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.am.music.AppContainer
 import com.am.music.data.mc.McBook
 import com.am.music.data.mc.McChapterContent
@@ -42,6 +43,7 @@ fun McReaderScreen(
 ) {
     val api = container.mcApi
     val repo = container.readingHistoryRepository
+    val novelFontSize by container.settingsRepository.novelFontSize.collectAsStateWithLifecycle()
 
     var book by remember(sourceId, bookId) { mutableStateOf<McBook?>(null) }
     var bookLoading by remember(sourceId, bookId) { mutableStateOf(true) }
@@ -190,6 +192,7 @@ fun McReaderScreen(
                                         content = chapterContent,
                                         chapterIndex = idx,
                                         initialProgress = restoredProgress,
+                                        imageLoader = container.mangaImageLoader,
                                         onBack = onBack,
                                         onPrev = if (prevId != null) ({ chapterId = prevId }) else null,
                                         onNext = if (nextId != null) ({ chapterId = nextId }) else null,
@@ -203,6 +206,8 @@ fun McReaderScreen(
                                 content = chapterContent,
                                 chapterIndex = idx,
                                 initialProgress = restoredProgress,
+                                fontSize = novelFontSize,
+                                onFontSizeChange = { container.settingsRepository.setNovelFontSize(it) },
                                 onBack = onBack,
                                 onPrev = if (prevId != null) ({ chapterId = prevId }) else null,
                                 onNext = if (nextId != null) ({ chapterId = nextId }) else null,

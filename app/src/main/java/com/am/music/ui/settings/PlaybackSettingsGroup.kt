@@ -35,7 +35,7 @@ internal fun PlaybackSettingsGroup(
 
     SettingGroup(title = "播放", summary = quality.label) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AudioQuality.entries.forEach { level ->
@@ -53,7 +53,7 @@ internal fun PlaybackSettingsGroup(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -61,10 +61,10 @@ internal fun PlaybackSettingsGroup(
         Text(
             text = "与其他应用同时播放",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip(
@@ -80,7 +80,7 @@ internal fun PlaybackSettingsGroup(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -88,10 +88,10 @@ internal fun PlaybackSettingsGroup(
         Text(
             text = "系统媒体岛",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip(
@@ -107,7 +107,7 @@ internal fun PlaybackSettingsGroup(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -116,10 +116,10 @@ internal fun PlaybackSettingsGroup(
         Text(
             text = "省流模式",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip(
@@ -135,7 +135,7 @@ internal fun PlaybackSettingsGroup(
         }
 
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -156,6 +156,7 @@ internal fun PlaybackSettingsGroup(
                     onShowSleepDialog()
                 }
             },
+            showDivider = false,
         )
     }
 }

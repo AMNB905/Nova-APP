@@ -28,7 +28,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,6 +54,8 @@ fun McNovelReader(
     content: McChapterContent,
     chapterIndex: Int,
     initialProgress: Float,
+    fontSize: Float,
+    onFontSizeChange: (Float) -> Unit,
     onBack: () -> Unit,
     onPrev: (() -> Unit)?,
     onNext: (() -> Unit)?,
@@ -71,7 +72,6 @@ fun McNovelReader(
             .filter { it.isNotEmpty() }
     }
     val listState = rememberLazyListState()
-    var fontSize by rememberSaveable { mutableStateOf(18f) }
     val latestProgress = remember { mutableFloatStateOf(initialProgress.coerceIn(0f, 1f)) }
     val progressCallback by rememberUpdatedState(onProgress)
 
@@ -251,13 +251,13 @@ fun McNovelReader(
                 McChip(
                     text = "A−",
                     enabled = fontSize > 14f,
-                    onClick = { fontSize = (fontSize - 1.5f).coerceAtLeast(14f) },
+                    onClick = { onFontSizeChange((fontSize - 1.5f).coerceAtLeast(14f)) },
                 )
                 Spacer(Modifier.width(8.dp))
                 McChip(
                     text = "A+",
-                    enabled = fontSize < 26f,
-                    onClick = { fontSize = (fontSize + 1.5f).coerceAtMost(26f) },
+                    enabled = fontSize < 30f,
+                    onClick = { onFontSizeChange((fontSize + 1.5f).coerceAtMost(30f)) },
                 )
                 Spacer(Modifier.weight(1f))
                 McChip(

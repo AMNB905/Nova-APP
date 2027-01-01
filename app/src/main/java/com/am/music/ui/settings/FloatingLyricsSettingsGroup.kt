@@ -72,7 +72,7 @@ internal fun FloatingLyricsSettingsGroup() {
         initiallyExpanded = false,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("关闭", !enabled) {
@@ -98,12 +98,12 @@ internal fun FloatingLyricsSettingsGroup() {
                 text = "缺悬浮窗权限，点「开启」去授权",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
 
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Chip("可拖动", !locked) {
@@ -119,7 +119,7 @@ internal fun FloatingLyricsSettingsGroup() {
             }
         }
         HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
@@ -127,10 +127,10 @@ internal fun FloatingLyricsSettingsGroup() {
         Text(
             text = "字色",
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -171,4 +171,3 @@ private fun requestFloatingLyricsPermission(context: Context) {
         Toast.makeText(context, "没授权页，去系统设置里手动开", Toast.LENGTH_LONG).show()
     }
 }
-

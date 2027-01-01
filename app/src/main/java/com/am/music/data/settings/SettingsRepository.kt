@@ -109,6 +109,13 @@ class SettingsRepository(context: Context) {
     private val _cover3D = MutableStateFlow(prefs.getBoolean(KEY_COVER_3D, true))
     val cover3D: StateFlow<Boolean> = _cover3D.asStateFlow()
 
+    /** 小说正文阅读字号（sp）：记忆上次选择，进出章节、重开 App 都沿用。 */
+    private val _novelFontSize = MutableStateFlow(
+        prefs.getFloat(KEY_NOVEL_FONT_SIZE, DEFAULT_NOVEL_FONT_SIZE)
+            .coerceIn(MIN_NOVEL_FONT_SIZE, MAX_NOVEL_FONT_SIZE)
+    )
+    val novelFontSize: StateFlow<Float> = _novelFontSize.asStateFlow()
+
     /**
      * 歌单页「最近播放」入口是否显示。
      *
@@ -218,6 +225,13 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_RECENT_ENTRY, value).apply()
     }
 
+    fun setNovelFontSize(value: Float) {
+        val next = value.coerceIn(MIN_NOVEL_FONT_SIZE, MAX_NOVEL_FONT_SIZE)
+        if (_novelFontSize.value == next) return
+        _novelFontSize.value = next
+        prefs.edit().putFloat(KEY_NOVEL_FONT_SIZE, next).apply()
+    }
+
     fun setSoundEffect(profile: SoundEffectProfile) {
         if (_soundEffect.value == profile) return
         previewSoundEffect(profile)
@@ -256,5 +270,9 @@ class SettingsRepository(context: Context) {
         const val KEY_SOUND_CUSTOM = "sound_effect_custom"
         const val KEY_SOUND_BASS = "sound_effect_bass"
         const val KEY_DOWNLOAD_FOLDER = "download_folder"
+        const val KEY_NOVEL_FONT_SIZE = "novel_font_size"
+        const val DEFAULT_NOVEL_FONT_SIZE = 18f
+        const val MIN_NOVEL_FONT_SIZE = 14f
+        const val MAX_NOVEL_FONT_SIZE = 30f
     }
 }

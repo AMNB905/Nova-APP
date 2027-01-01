@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.ImageLoader
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
@@ -75,6 +76,7 @@ fun McMangaReader(
     content: McChapterContent,
     chapterIndex: Int,
     initialProgress: Float,
+    imageLoader: ImageLoader,
     onBack: () -> Unit,
     onPrev: (() -> Unit)?,
     onNext: (() -> Unit)?,
@@ -143,6 +145,7 @@ fun McMangaReader(
         ) { pageIndex ->
             ZoomablePage(
                 page = pages[pageIndex],
+                imageLoader = imageLoader,
                 onTap = { chromeVisible = !chromeVisible },
                 onZoomChanged = { isZoomed ->
                     if (pageIndex == pagerState.currentPage) zoomed = isZoomed
@@ -326,6 +329,7 @@ private fun MangaChip(
 @Composable
 private fun ZoomablePage(
     page: McPage,
+    imageLoader: ImageLoader,
     onTap: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
 ) {
@@ -397,6 +401,7 @@ private fun ZoomablePage(
         ) {
             SubcomposeAsyncImage(
                 model = request,
+                imageLoader = imageLoader,
                 contentDescription = "漫画第 ${page.index + 1} 页",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

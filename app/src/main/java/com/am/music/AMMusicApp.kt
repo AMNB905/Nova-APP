@@ -70,11 +70,33 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     /** 影视观看历史与断点续播记录。 */
     val videoHistoryRepository = com.am.music.data.video.VideoHistoryRepository(context.applicationContext)
     /** 漫画小说客户端：对接后端 /mc/api，和影视客户端同一套签名、单飞与落盘缓存。 */
+    private val mcCacheDir = java.io.File(context.applicationContext.filesDir, "mc_cache")
+    /** 小说预下载仓库：独立目录、不随缓存 TTL 过期，设置页可单独清理。 */
+    val mcPredownloadStore = com.am.music.data.mc.McPredownloadStore(
+        java.io.File(context.applicationContext.filesDir, "mc_predownload"),
+    )
     val mcApi = com.am.music.data.mc.McApi(
         MusicApi.BASE_URL,
         securitySession,
-        java.io.File(context.applicationContext.filesDir, "mc_cache"),
+        mcCacheDir,
+        mcPredownloadStore,
     )
+    /** 小说预下载任务：进程级运行，离开详情页也继续下。 */
+    val mcPredownloadManager = com.am.music.data.mc.McPredownloadManager(
+        mcApi,
+        mcPredownloadStore,
+        appScope,
+    )
+    /** 漫画专用图片加载器：独立磁盘缓存（filesDir/manga_cache），不与音乐封面混在一起。 */
+    private val mangaCacheDir = java.io.File(context.applicationContext.filesDir, "manga_cache")
+    val mangaImageLoader: ImageLoader = ImageLoader.Builder(context.applicationContext)
+        .diskCache {
+            coil.disk.DiskCache.Builder()
+                .directory(mangaCacheDir)
+                .maxSizeBytes(160L * 1024 * 1024)
+                .build()
+        }
+        .build()
     /** 小说 / 漫画阅读历史与断点续读记录。 */
     val readingHistoryRepository = com.am.music.data.mc.ReadingHistoryRepository(context.applicationContext)
     val announcementRepository = AnnouncementRepository(context)
@@ -211,6 +233,10 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         feedCache = feedCache,
         coverCache = coverCache,
         bannerMediaCache = bannerMediaCache,
+        mcApi = mcApi,
+        predownloadStore = mcPredownloadStore,
+        predownloadManager = mcPredownloadManager,
+        mangaImageLoader = mangaImageLoader,
     )
 
     init {
