@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -263,12 +264,13 @@ fun ArtistScreen(
 @Composable
 private fun ArtistHero(singer: Singer, hasSongs: Boolean, onPlay: () -> Unit) {
     val image = singer.cover ?: singer.avatar
+    val heroShape = RoundedCornerShape(32.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(288.dp)
-            .clip(RoundedCornerShape(Radius.Sheet))
+            .heightIn(min = 300.dp)
+            .clip(heroShape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         if (!image.isNullOrBlank()) {
@@ -276,7 +278,7 @@ private fun ArtistHero(singer: Singer, hasSongs: Boolean, onPlay: () -> Unit) {
                 model = image,
                 contentDescription = singer.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
             )
         } else {
             Icon(
@@ -290,62 +292,66 @@ private fun ArtistHero(singer: Singer, hasSongs: Boolean, onPlay: () -> Unit) {
         }
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0.38f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.76f),
+                        0f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.66f),
                     ),
                 ),
         )
-        Column(
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 20.dp, end = 84.dp, bottom = 18.dp),
+                .fillMaxWidth()
+                .padding(start = 20.dp, top = 56.dp, end = 16.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Text(
-                text = singer.name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (singer.alias.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = singer.alias,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.84f),
+                    text = singer.name,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (singer.alias.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = singer.alias,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = artistStats(singer.platform, singer.fansCount, singer.albumCount, singer.songCount),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.78f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = artistStats(singer.platform, singer.fansCount, singer.albumCount, singer.songCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.82f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (hasSongs) {
-            IconButton(
-                onClick = onPlay,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp)
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-            ) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = "播放热门歌曲",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(30.dp),
-                )
+            if (hasSongs) {
+                Spacer(Modifier.width(12.dp))
+                IconButton(
+                    onClick = onPlay,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "播放热门歌曲",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
             }
         }
     }
@@ -365,7 +371,7 @@ private fun ArtistWorkTabs(
             .padding(horizontal = 24.dp, vertical = 6.dp)
             .height(40.dp)
             .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtistWorkTab(
@@ -397,12 +403,12 @@ private fun ArtistWorkTab(
     modifier: Modifier = Modifier,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
         animationSpec = tween(Motion.SWAP),
         label = "artistTabBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(Motion.SWAP),
         label = "artistTabFg",
     )
@@ -441,7 +447,7 @@ private fun ArtistAlbumRow(album: SingerAlbum) {
             Box(
                 modifier = Modifier
                     .size(58.dp)
-                    .clip(RoundedCornerShape(Radius.Card))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -552,8 +558,8 @@ private fun ArtistHeroSkeleton() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(288.dp)
-                .clip(RoundedCornerShape(Radius.Sheet)),
+                .height(300.dp)
+                .clip(RoundedCornerShape(32.dp)),
         ) {
             SkeletonBlock(Modifier.fillMaxSize())
         }

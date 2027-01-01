@@ -311,18 +311,18 @@ private fun EncyclopediaHero(info: SongEncyclopedia) {
 @Composable
 private fun EncyclopediaDetailSection(info: SongEncyclopedia) {
     val rows = buildList {
-        if (info.genres.isNotEmpty()) add("曲风" to info.genres.joinToString(" / "))
-        if (info.language.isNotBlank()) add("语种" to info.language)
-        info.bpm?.let { add("节奏" to "$it BPM") }
         if (info.album.isNotBlank()) add("专辑" to info.album)
         if (info.publishDate.isNotBlank()) add("发行时间" to info.publishDate)
         if (info.company.isNotBlank()) add("发行公司" to info.company)
+        if (info.genres.isNotEmpty()) add("曲风" to info.genres.joinToString(" / "))
+        if (info.language.isNotBlank()) add("语种" to info.language)
+        info.bpm?.let { add("节奏" to "$it BPM") }
         if (info.durationMs > 0L) add("时长" to formatDuration(info.durationMs))
     }
     if (rows.isEmpty()) return
     var expanded by remember(info.id) { mutableStateOf(false) }
-    val showExpand = rows.size > 4
-    val visible = if (expanded) rows else rows.take(4)
+    val showExpand = rows.size > 10
+    val visible = if (expanded) rows else rows.take(10)
     EncyclopediaSection(title = "歌曲详情", icon = Icons.Outlined.Info) {
         visible.forEach { (label, value) -> EncyclopediaRow(label, value) }
         if (showExpand) {
@@ -488,10 +488,10 @@ private fun EncyclopediaSongRow(index: Int, song: Song, isCurrent: Boolean, onCl
             text = index.toString(),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(24.dp),
+            modifier = Modifier.width(32.dp),
         )
-        AsyncImageOrIcon(song.coverUrl, size = 42.dp)
-        Spacer(Modifier.width(10.dp))
+        AsyncImageOrIcon(song.coverUrl, size = 48.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = song.title,
@@ -532,13 +532,13 @@ private fun EncyclopediaPlaylistSection(
             items(playlists, key = { "${it.platform.key}:${it.id}" }) { item ->
                 Column(
                     modifier = Modifier
-                        .width(124.dp)
+                        .width(132.dp)
                         .clip(RoundedCornerShape(Radius.Control))
                         .clickable { onOpen(item) },
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(124.dp)
+                            .size(132.dp)
                             .clip(RoundedCornerShape(Radius.Card))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     ) {
