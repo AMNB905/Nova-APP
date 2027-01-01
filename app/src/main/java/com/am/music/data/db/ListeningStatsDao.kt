@@ -13,8 +13,14 @@ abstract class ListeningStatsDao {
     @Query("SELECT * FROM listen_stats")
     abstract fun observeAll(): Flow<List<ListenStatEntity>>
 
+    @Query("SELECT * FROM listen_stats")
+    abstract suspend fun getAll(): List<ListenStatEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insert(entity: ListenStatEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertAll(entities: List<ListenStatEntity>)
 
     /** 命中已有桶就累加；返回 0 表示这个「日期 + 小时 + 歌曲」还没落过库。 */
     @Query(

@@ -130,6 +130,10 @@ interface OnlineMusicRepository {
     /** 拉取线上歌词（LRC 文本，已归一化行级时间轴）。 */
     suspend fun lyrics(song: Song): String?
 
+    /** 拉取结构化歌词：原词 + 翻译/罗马音（旧实现默认退化为只有原词）。 */
+    suspend fun lyricsBundle(song: Song): com.am.music.data.model.OnlineLyrics? =
+        lyrics(song)?.let { com.am.music.data.model.OnlineLyrics(it) }
+
     /**
      * 只解析一首歌（点击播放时先走这条，立刻出声，其余曲目由播放队列按需补）。
      * 解析失败返回 null。
@@ -416,6 +420,9 @@ class RemoteOnlineMusicRepository(
     }
 
     override suspend fun lyrics(song: Song): String? = api.lyrics(song)
+
+    override suspend fun lyricsBundle(song: Song): com.am.music.data.model.OnlineLyrics? =
+        api.lyricsBundle(song)
 
     override suspend fun resolve(song: Song): Song? {
         // 下载过的一律走本地文件：离线首选，也免得白解析一条迟早过期的直链

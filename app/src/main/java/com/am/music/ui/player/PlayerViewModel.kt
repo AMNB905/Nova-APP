@@ -239,14 +239,15 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
      */
     private suspend fun onlineLines(song: Song): List<LyricLine>? {
         if (!song.isOnline) return null
-        var raw: String? = null
+        var bundle: com.am.music.data.model.OnlineLyrics? = null
         for (attempt in 0 until 2) {
-            raw = runCatching { container.onlineMusicRepository.lyrics(song) }.getOrNull()
-            if (!raw.isNullOrBlank()) break
+            bundle = runCatching { container.onlineMusicRepository.lyricsBundle(song) }.getOrNull()
+            if (!bundle?.lrc.isNullOrBlank()) break
             if (attempt == 0) delay(350L)
+            bundle = null
         }
-        val text = raw?.takeIf { it.isNotBlank() } ?: return null
-        return LrcParser.parse(text).takeIf { it.isNotEmpty() }
+        val online = bundle?.takeIf { it.lrc.isNotBlank() } ?: return null
+        return LrcParser.parseOnline(online).takeIf { it.isNotEmpty() }
     }
 
     private fun publishLines() {

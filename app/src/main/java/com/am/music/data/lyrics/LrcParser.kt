@@ -2,6 +2,7 @@ package com.am.music.data.lyrics
 
 import com.am.music.data.model.LyricLine
 import com.am.music.data.model.LyricWord
+import com.am.music.data.model.OnlineLyrics
 import java.util.Locale
 
 /**
@@ -46,6 +47,99 @@ object LrcParser {
     private val TITLE_LINE = Regex("\\s[-–—]\\s")
 
     private val PLACEHOLDER = listOf("纯音乐", "请欣赏", "暂无歌词", "没有填词", "该歌曲无歌词")
+
+    /**
+     * 把翻译/罗马音 LRC 按时间挂到原词每一行上，作为歌词副行（默认仅在副行区显示，不改变主行版式）。
+     *
+     * 优先用翻译；整首没有翻译时才退回罗马音，避免同一首歌一半中文翻译一半罗马音混排。
+     * 原词会被合并成多段长句时，按各分段原始时间分别取副行再拼接。
+     */
+    fun attachTranslations(
+        lines: List<LyricLine>,
+        translationLrc: String?,
+        romanLrc: String? = null,
+    ): List<LyricLine> {
+        if (lines.isEmpty()) return lines
+        val map = parseAnnotationMap(translationLrc.orEmpty()).ifEmpty {
+            parseAnnotationMap(romanLrc.orEmpty())
+        }
+        if (map.isEmpty()) return lines
+        val used = HashSet<Long>()
+        fun lookup(timeMs: Long): String? {
+            map[timeMs]?.takeIf { it.isNotBlank() }?.let { text ->
+                used += timeMs
+                return text.trim()
+            }
+            val candidate = map.entries
+                .asSequence()
+                .filter { it.key !in used && kotlin.math.abs(it.key - timeMs) <= ANNOTATION_TOLERANCE_MS }
+                .minByOrNull { kotlin.math.abs(it.key - timeMs) }
+                ?: return null
+            used += candidate.key
+            return candidate.value.trim().takeIf { it.isNotEmpty() }
+        }
+        return lines.map { line ->
+            val translated = if (line.parts.size >= 2) {
+                val pieces = line.parts.mapNotNull { part -> lookup(part.timeMs) }.distinct()
+                if (pieces.isNotEmpty()) pieces.joinToString(" ") else lookup(line.timeMs).orEmpty()
+            } else {
+                lookup(line.timeMs).orEmpty()
+            }
+            val clean = translated.trim()
+            if (clean.isNotEmpty() && clean != line.text.trim()) line.copy(translation = clean) else line
+        }
+    }
+
+    /** 只把带副行的行按主行时间写成简单 LRC，供缓存旁路文件落盘。 */
+    fun serializeTranslations(lines: List<LyricLine>): String = lines.mapNotNull { line ->
+        val translated = line.translation.trim()
+        if (translated.isEmpty()) return@mapNotNull null
+        timeTag(line.timeMs) + translated.replace('\n', ' ').replace('\r', ' ')
+    }.joinToString("\n")
+
+    private fun parseAnnotationMap(content: String): Map<Long, String> {
+        if (content.isBlank()) return emptyMap()
+        var offset = 0L
+        val result = LinkedHashMap<Long, String>()
+        content.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty()) return@forEach
+            OFFSET_TAG.find(line)?.let {
+                offset = it.groupValues[1].toLongOrNull() ?: 0L
+                return@forEach
+            }
+            if (METADATA_TAG.matches(line)) return@forEach
+            val tags = TIME_TAG.findAll(line).toList()
+            if (tags.isEmpty()) return@forEach
+            val segments = tags.indices.map { i ->
+                val from = tags[i].range.last + 1
+                val to = if (i + 1 < tags.size) tags[i + 1].range.first else line.length
+                line.substring(from, to)
+            }
+            val wordMode = tags.size >= 2 && segments.take(tags.size - 1).any { it.isNotBlank() }
+            if (wordMode) {
+                val text = segments.joinToString("").trim()
+                if (text.isNotEmpty()) {
+                    result[(toMillis(tags[0]) - offset).coerceAtLeast(0L)] = text
+                }
+            } else {
+                val text = segments.last().trim()
+                if (text.isNotEmpty()) {
+                    for (tag in tags) {
+                        result[(toMillis(tag) - offset).coerceAtLeast(0L)] = text
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /** 解析在线歌词包：主歌词解析后挂上翻译/罗马音副行。 */
+    fun parseOnline(online: OnlineLyrics): List<LyricLine> {
+        val lines = parse(online.lrc)
+        if (lines.isEmpty()) return lines
+        return attachTranslations(lines, online.translationLrc, online.romanLrc)
+    }
 
     fun parse(content: String): List<LyricLine> {
         var offset = 0L
@@ -227,6 +321,7 @@ object LrcParser {
     }
 
     private const val SENTENCE_END = "。！？.!?，,；;：:"
+    private const val ANNOTATION_TOLERANCE_MS = 600L
 
     /** 至少含一个汉字、且不含拉丁字母——用来判断「这是被切碎的中文短句」。 */
     private fun isCjkFragment(text: String): Boolean =

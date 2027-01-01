@@ -97,6 +97,7 @@ fun PlayerScreen(
     viewModel: PlayerViewModel = viewModel { PlayerViewModel(container) },
 ) {
     val cover3D by container.settingsRepository.cover3D.collectAsStateWithLifecycle()
+    val showLyricTranslation by container.settingsRepository.showLyricTranslation.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val sharedCoverFlight = LocalSharedCoverFlight.current
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
@@ -431,6 +432,10 @@ Box(
                     speed = state.speed,
                     sleepRemainingSeconds = sleepRemaining,
                     soundEffectOn = soundProfile.enabled,
+                    showLyricTranslation = showLyricTranslation,
+                    onToggleLyricTranslation = {
+                        container.settingsRepository.setShowLyricTranslation(!showLyricTranslation)
+                    },
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
                     threeD = cover3D,
@@ -488,6 +493,10 @@ Box(
                 speed = state.speed,
                 sleepRemainingSeconds = sleepRemaining,
                 soundEffectOn = soundProfile.enabled,
+                showTranslation = showLyricTranslation,
+                onToggleTranslation = {
+                    container.settingsRepository.setShowLyricTranslation(!showLyricTranslation)
+                },
                 onSeek = viewModel::seekTo,
                 onImportLyrics = { importLauncher.launch(arrayOf("*/*")) },
                 onBackToCover = { onShowLyricsChange(false) },

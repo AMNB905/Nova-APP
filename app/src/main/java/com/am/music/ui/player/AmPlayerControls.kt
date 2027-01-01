@@ -109,6 +109,8 @@ internal fun AmPlayerHeader(
     onShareToFriend: () -> Unit,
     onOpenLyricMv: () -> Unit,
     onOpenLyricCard: () -> Unit,
+    showLyricTranslation: Boolean,
+    onToggleLyricTranslation: () -> Unit,
     /** 一镜到底期间隐藏头部小封面；图片仍保持组合与加载，落位时切回无空帧。 */
     hideCover: () -> Boolean = { false },
     onCoverBounds: (Rect) -> Unit = {},
@@ -289,6 +291,30 @@ internal fun AmPlayerHeader(
                     onClick = {
                         menuExpanded = false
                         onOpenLyricCard()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (showLyricTranslation) "显示翻译 · 已开" else "显示翻译") },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "译",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (showLyricTranslation) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleLyricTranslation()
                     },
                 )
                 DropdownMenuItem(

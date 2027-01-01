@@ -225,14 +225,15 @@ private suspend fun loadLyricCardLines(
     runCatching { container.lyricsRepository.readCache(song.key) }.getOrNull()?.let { return it }
     if (!song.isOnline) return emptyList()
 
-    var raw: String? = null
+    var online: com.am.music.data.model.OnlineLyrics? = null
     for (attempt in 0 until 2) {
-        raw = runCatching { container.onlineMusicRepository.lyrics(song) }.getOrNull()
-        if (!raw.isNullOrBlank()) break
+        online = runCatching { container.onlineMusicRepository.lyricsBundle(song) }.getOrNull()
+        if (!online?.lrc.isNullOrBlank()) break
         if (attempt == 0) delay(350L)
+        online = null
     }
-    val text = raw?.takeIf { it.isNotBlank() } ?: return emptyList()
-    val lines = runCatching { LrcParser.parse(text) }
+    val bundle = online?.takeIf { it.lrc.isNotBlank() } ?: return emptyList()
+    val lines = runCatching { LrcParser.parseOnline(bundle) }
         .getOrNull()
         .orEmpty()
         .filter { it.text.isNotBlank() }

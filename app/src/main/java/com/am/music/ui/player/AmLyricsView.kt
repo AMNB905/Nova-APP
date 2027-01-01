@@ -56,6 +56,8 @@ internal fun AmLyricsView(
     onSeek: (Long) -> Unit,
     onBackToCover: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 是否显示翻译副行（有翻译时才出现，关闭后版式与原版主歌词完全一致）。 */
+    showTranslation: Boolean = true,
     /** 逐帧读取的实时播放位置；提供后歌词高亮直接跟音频时钟走，不再依赖 500ms 状态刷新。 */
     livePosition: (() -> Long)? = null,
 ) {
@@ -109,7 +111,7 @@ internal fun AmLyricsView(
                 view.wordLeadMs = 50L
                 view.setLightweightMode(false)
                 view.setDistanceBlur(true, 0)
-                view.showAnnotations(false, false)
+                view.showAnnotations(showTranslation, false)
                 if (heightPx > 0) {
                     view.setViewport(null, LyricLayoutTypography, (heightPx * TOP_INSET_FRACTION).roundToInt())
                 }
@@ -204,7 +206,11 @@ internal fun toLyricSong(lines: List<LyricLine>, durationMs: Long): LyricSong {
         io.github.zennmn.lyrickt.LyricLine(
             begin = begin,
             end = end,
-            main = LyricVoice(text = line.text, tokens = tokens),
+            main = LyricVoice(
+                text = line.text,
+                tokens = tokens,
+                translation = line.translation,
+            ),
         )
     }
     val lastEnd = converted.lastOrNull()?.end ?: 0L

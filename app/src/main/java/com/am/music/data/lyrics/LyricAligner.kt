@@ -113,8 +113,8 @@ class LyricAligner(private val online: OnlineMusicRepository) {
             .filter { song.durationMs <= 0L || abs(it.durationMs - song.durationMs) <= MATCH_DURATION_MS }
             .minByOrNull { abs(it.durationMs - song.durationMs) }
             ?: return lines
-        val raw = runCatching { online.lyrics(best) }.getOrNull() ?: return lines
-        val other = LrcParser.parse(raw)
+        val bundle = runCatching { online.lyricsBundle(best) }.getOrNull() ?: return lines
+        val other = LrcParser.parseOnline(bundle)
         val wordLines = other.filter { it.hasWords }
         if (wordLines.size < 3) return lines
 
@@ -164,8 +164,8 @@ class LyricAligner(private val online: OnlineMusicRepository) {
             .filter { baseTitle(it.title) == base }
             .minByOrNull { abs(it.durationMs - durationMs) }
             ?: return null
-        val raw = online.lyrics(best) ?: return null
-        return LrcParser.parse(raw).takeIf { it.isNotEmpty() }
+        val online = runCatching { online.lyricsBundle(best) }.getOrNull() ?: return null
+        return LrcParser.parseOnline(online).takeIf { it.isNotEmpty() }
     }
 
     /** 「晴天 (原唱 周杰伦)」→「晴天」，跨平台匹配只看正题。 */

@@ -643,6 +643,63 @@ class AccountApi(
         return postJson("$ENDPOINT?action=history-record", body, token)
     }
 
+    /** 云端听歌统计明细（重装/换机登录后恢复）。 */
+    suspend fun listeningStats(token: String): List<com.am.music.data.stats.CloudListenStat> {
+        val json = getJson("$ENDPOINT?action=listen-stats", token)
+        val arr = json.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val dayKey = o.optString("dayKey")
+                val songKey = o.optString("songKey")
+                val hour = o.optInt("hour", -1)
+                val durationMs = o.optLong("durationMs", 0L)
+                if (dayKey.isBlank() || songKey.isBlank() || hour !in 0..23 || durationMs <= 0L) continue
+                add(
+                    com.am.music.data.stats.CloudListenStat(
+                        dayKey = dayKey,
+                        hour = hour,
+                        songKey = songKey,
+                        title = o.optString("title"),
+                        artist = o.optString("artist"),
+                        album = o.optString("album"),
+                        coverUrl = o.optString("coverUrl").takeIf { it.isNotBlank() },
+                        durationMs = durationMs,
+                        lastPlayedAt = o.optLong("lastPlayedAt", 0L),
+                    )
+                )
+            }
+        }
+    }
+
+    /** 上传本地听歌统计桶（服务端按桶取较大时长合并，重复上传幂等）。 */
+    suspend fun uploadListeningStats(
+        token: String,
+        items: List<com.am.music.data.stats.CloudListenStat>,
+    ): Int {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("dayKey", item.dayKey)
+                    .put("hour", item.hour)
+                    .put("songKey", item.songKey)
+                    .put("title", item.title)
+                    .put("artist", item.artist)
+                    .put("album", item.album)
+                    .put("coverUrl", item.coverUrl.orEmpty())
+                    .put("durationMs", item.durationMs)
+                    .put("lastPlayedAt", item.lastPlayedAt)
+            )
+        }
+        val json = postJson(
+            "$ENDPOINT?action=listen-stats-upload",
+            JSONObject().put("items", arr),
+            token,
+        )
+        return json.optInt("count", 0)
+    }
+
     // ── 一起听房内聊天 ──────────────────────────────────────
 
     suspend fun sendRoomChat(token: String, code: String, text: String): RoomChatMessage {

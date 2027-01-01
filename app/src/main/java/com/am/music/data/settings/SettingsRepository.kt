@@ -109,6 +109,10 @@ class SettingsRepository(context: Context) {
     private val _cover3D = MutableStateFlow(prefs.getBoolean(KEY_COVER_3D, true))
     val cover3D: StateFlow<Boolean> = _cover3D.asStateFlow()
 
+    /** 歌词页是否显示翻译副行（有翻译时才有内容，默认开启；关掉不改变主歌词版式）。 */
+    private val _showLyricTranslation = MutableStateFlow(prefs.getBoolean(KEY_LYRIC_TRANSLATION, true))
+    val showLyricTranslation: StateFlow<Boolean> = _showLyricTranslation.asStateFlow()
+
     /** 小说正文阅读字号（sp）：记忆上次选择，进出章节、重开 App 都沿用。 */
     private val _novelFontSize = MutableStateFlow(
         prefs.getFloat(KEY_NOVEL_FONT_SIZE, DEFAULT_NOVEL_FONT_SIZE)
@@ -205,6 +209,12 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }
 
+    fun setShowLyricTranslation(value: Boolean) {
+        if (_showLyricTranslation.value == value) return
+        _showLyricTranslation.value = value
+        prefs.edit().putBoolean(KEY_LYRIC_TRANSLATION, value).apply()
+    }
+
     /** 传 null 恢复默认顺序（新歌单在前）。 */
     fun setPlaylistOrder(ids: List<Long>?) {
         val next = ids.orEmpty()
@@ -264,6 +274,7 @@ class SettingsRepository(context: Context) {
         const val KEY_ACCENT = "theme_accent"
         const val KEY_PLAYLIST_ORDER = "library_playlist_order"
         const val KEY_COVER_3D = "player_cover_3d"
+        const val KEY_LYRIC_TRANSLATION = "lyric_translation_visible"
         const val KEY_RECENT_ENTRY = "recent_entry_visible"
         const val KEY_SOUND_ON = "sound_effect_enabled"
         const val KEY_SOUND_PRESET = "sound_effect_preset"

@@ -26,6 +26,8 @@ data class LyricLine(
      * 后面那段明明还没唱。这里把每段连同它的时间一起留下来。
      */
     val parts: List<LyricWord> = emptyList(),
+    /** 这句歌词对应的翻译（没有翻译时为空，界面可隐藏副行保持原版视觉）。 */
+    val translation: String = "",
 ) {
     /** 真正可用的逐字数据（至少要两个词，否则和整句没区别）。 */
     val hasWords: Boolean get() = words.size >= 2

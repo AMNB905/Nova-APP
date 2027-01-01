@@ -1,5 +1,6 @@
 package com.am.music.data.online
 
+import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongFacts
@@ -319,7 +320,9 @@ internal object MusicParsing {
      * 新接口原始响应还带一份 `lrcx`（`[mm:ss.xxx]<偏移,时长>字` 格式），
      * 作为 `originalLrc` / `lrc` 都缺失时的整句兜底，避免把有词的歌当无词。
      */
-    fun bodianLyrics(body: String): String? = runCatching {
+    fun bodianLyrics(body: String): String? = bodianLyricBundle(body)?.lrc
+
+    fun bodianLyricBundle(body: String): OnlineLyrics? = runCatching {
         val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
         val word = data.optString("wordTimedLyrics")
         val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
@@ -328,7 +331,12 @@ internal object MusicParsing {
             data.optString("lrc"),
             lrcxToLrc(data.optString("lrcx")),
         ).firstOrNull { it.isNotBlank() }.orEmpty()
-        preferCompleteLyric(converted, plain)
+        val original = preferCompleteLyric(converted, plain) ?: return@runCatching null
+        OnlineLyrics(
+            lrc = original,
+            translationLrc = data.optString("translationLrc").takeIf { it.isNotBlank() },
+            romanLrc = data.optString("romanLrc").takeIf { it.isNotBlank() },
+        )
     }.getOrNull()
 
     // ------------------------------------------------------------------
@@ -496,11 +504,19 @@ internal object MusicParsing {
     }
 
     /** `/kugou/api/lyrics`、`/kg/api/lyrics` → 逐字 LRC，没有逐字（或逐字残缺）时退回整句 LRC。 */
-    fun kugouLyrics(body: String): String? = runCatching {
+    fun kugouLyrics(body: String): String? = kugouLyricBundle(body)?.lrc
+
+    fun kugouLyricBundle(body: String): OnlineLyrics? = runCatching {
         val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
         val word = data.optString("wordTimedLyrics")
         val converted = if (word.isNotBlank()) kugouWordToLrc(word) else ""
-        preferCompleteLyric(converted, data.optString("originalLrc"))
+        val original = preferCompleteLyric(converted, data.optString("originalLrc"))
+            ?: return@runCatching null
+        OnlineLyrics(
+            lrc = original,
+            translationLrc = data.optString("translationLrc").takeIf { it.isNotBlank() },
+            romanLrc = data.optString("romanLrc").takeIf { it.isNotBlank() },
+        )
     }.getOrNull()
 
     // ------------------------------------------------------------------
@@ -611,15 +627,23 @@ internal object MusicParsing {
      * 有逐字就用转换后的逐字 LRC，没有就退回上游整句 LRC（`has_word=false` 是常态，
      * 老歌、纯音乐都可能没有）。两者都空时返回 null，让调用方回落旧接口。
      */
-    fun neteaseLyricFull(body: String): String? = runCatching {
-        val data = JSONObject(body).optJSONObject("data") ?: return null
+    fun neteaseLyricFull(body: String): String? = neteaseLyricBundle(body)?.lrc
+
+    fun neteaseLyricBundle(body: String): OnlineLyrics? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
         val lrc = data.optString("lrc")
         val yrc = data.optString("yrc")
-        if (data.optBoolean("has_word") && yrc.isNotBlank()) {
+        val original = if (data.optBoolean("has_word") && yrc.isNotBlank()) {
             val converted = yrcToWordLrc(yrc)
-            preferCompleteLyric(converted, lrc)?.let { return it }
-        }
-        lrc.takeIf { it.isNotBlank() }
+            preferCompleteLyric(converted, lrc)
+        } else {
+            lrc.takeIf { it.isNotBlank() }
+        } ?: return@runCatching null
+        OnlineLyrics(
+            lrc = original,
+            translationLrc = data.optString("tlyric").takeIf { it.isNotBlank() },
+            romanLrc = data.optString("romalrc").takeIf { it.isNotBlank() },
+        )
     }.getOrNull()
 
     /** `/wy/api/recommend/daily` → Song：data 就是 trackOut 数组，与搜索结果同一口径。 */

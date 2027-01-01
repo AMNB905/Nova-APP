@@ -2,6 +2,7 @@ package com.am.music.data.online
 
 import com.am.music.data.cover.CoverUrls
 import com.am.music.data.model.ClipParse
+import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.data.model.SongFacts
@@ -156,29 +157,57 @@ internal class MusicCatalogClient(
         MusicParsing.qualityReport(body)
     }
 
-    suspend fun lyrics(song: Song): String? = withContext(Dispatchers.IO) {
+    suspend fun lyrics(song: Song): String? = lyricsBundle(song)?.lrc
+
+    /**
+     * 结构化在线歌词：主歌词 + 翻译 + 罗马音。
+     *
+     * QQ 由后端把原词/翻译/罗马音拆成三个字段（data / translationLrc / romanLrc）；
+     * 网易云 `/wy/api/lyric/full` 自带 lrc / tlyric / romalrc；酷狗带 originalLrc / translationLrc；
+     * 旧后端只回 data 时翻译字段缺失，自动退化为只有主歌词。
+     */
+    suspend fun lyricsBundle(song: Song): OnlineLyrics? = withContext(Dispatchers.IO) {
         val platform = song.platform ?: return@withContext null
-        val raw = when (platform) {
+        val bundle: OnlineLyrics? = when (platform) {
             OnlinePlatform.QQ -> http.request(apiPath("p05"), mapOf("mid" to song.id))
-                ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+                ?.let { body ->
+                    runCatching {
+                        val json = JSONObject(body)
+                        val original = json.optString("data")
+                        if (original.isBlank()) return@runCatching null
+                        OnlineLyrics(
+                            lrc = original,
+                            translationLrc = json.optString("translationLrc").takeIf { it.isNotBlank() },
+                            romanLrc = json.optString("romanLrc").takeIf { it.isNotBlank() },
+                        )
+                    }.getOrNull()
+                }
             OnlinePlatform.NETEASE -> {
-                // 逐字优先：/wy/api/lyric/full 带回 yrc，转成逐字 LRC 后歌词页就能扫词；
-                // 这条路径不存在（旧后端 404）或没有 yrc 时，退回 /wy/api/lyric 的整句歌词。
+                // 逐字优先：/wy/api/lyric/full 带回 yrc / tlyric / romalrc；
+                // 这条路径不存在（旧后端 404）或无原词时，退回 /wy/api/lyric 的整句歌词。
                 val full = http.request(apiPath("p37"), mapOf("id" to song.id, "word" to "1"))
-                    ?.let { MusicParsing.neteaseLyricFull(it) }
+                    ?.let { MusicParsing.neteaseLyricBundle(it) }
                 full ?: http.request(apiPath("p06"), mapOf("id" to song.id))
-                    ?.let { runCatching { JSONObject(it).optString("data") }.getOrNull() }
+                    ?.let { body ->
+                        runCatching { JSONObject(body).optString("data") }.getOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { text -> OnlineLyrics(text) }
+                    }
             }
             // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成了逐字 LRC，data 是对象取 content
             OnlinePlatform.QISHUI -> http.request(apiPath("p29"), mapOf("id" to song.id))
-                ?.let { runCatching { JSONObject(it).optJSONObject("data")?.optString("content").orEmpty() }.getOrNull() }
+                ?.let { body ->
+                    runCatching {
+                        JSONObject(body).optJSONObject("data")?.optString("content").orEmpty()
+                    }.getOrNull()?.takeIf { it.isNotBlank() }?.let { text -> OnlineLyrics(text) }
+                }
             // 波点：优先用新接口的 wordTimedLyrics（KRC）转逐字 LRC，再退回 originalLrc / lrc
             OnlinePlatform.BODIAN -> {
                 val body = http.request(
                     apiPath("p34"),
                     mapOf("musicId" to song.id, "name" to song.title, "artist" to song.artist),
                 ) ?: return@withContext null
-                MusicParsing.bodianLyrics(body)
+                MusicParsing.bodianLyricBundle(body)
             }
             // 酷狗：统一路由，优先把 wordTimedLyrics 转成逐字 LRC，没有逐字就退回 originalLrc
             OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
@@ -189,12 +218,23 @@ internal class MusicCatalogClient(
                         mapOf("hash" to track.hash),
                     )?.takeIf { MusicParsing.kugouLyrics(it)?.isNotBlank() == true }
                 } ?: return@withContext null
-                MusicParsing.kugouLyrics(body)
+                MusicParsing.kugouLyricBundle(body)
             }
         } ?: return@withContext null
+        val resolved = bundle ?: return@withContext null
         runCatching {
-            normalizeLrc(raw)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+            val original = normalizeLrc(resolved.lrc)
+            if (original.isBlank()) return@runCatching null
+            OnlineLyrics(
+                lrc = original,
+                translationLrc = resolved.translationLrc
+                    ?.let(::normalizeLrc)
+                    ?.takeIf { it.isNotBlank() },
+                romanLrc = resolved.romanLrc
+                    ?.let(::normalizeLrc)
+                    ?.takeIf { it.isNotBlank() },
+            )
+        }.getOrNull()
     }
 
     /**

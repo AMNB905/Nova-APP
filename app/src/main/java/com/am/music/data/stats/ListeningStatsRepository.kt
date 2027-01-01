@@ -77,6 +77,57 @@ class ListeningStatsRepository(
         mutex.withLock { flushLocked() }
     }
 
+    /** 当前全部统计桶：云端同步时与服务器快照做比较和合并。 */
+    suspend fun allRecords(): List<ListenStatRecord> = dao.getAll().map { it.toRecord() }
+
+    /**
+     * 把云端快照合并进本地：同一个「日期 + 小时 + 歌曲」桶取较大的累计时长。
+     * 删除 App 重装后本地为空，云端记录会完整落回；重复同步不会重复累加。
+     */
+    suspend fun mergeRemote(remote: List<CloudListenStat>): Int {
+        if (remote.isEmpty()) return 0
+        return mutex.withLock {
+            flushLocked()
+            val local = dao.getAll().associateBy { Triple(it.dayKey, it.hour, it.songKey) }
+            val changed = ArrayList<ListenStatEntity>()
+            for (item in remote) {
+                if (item.durationMs <= 0L || item.songKey.isBlank()) continue
+                val key = item.key
+                val current = local[key]
+                if (current == null) {
+                    changed += ListenStatEntity(
+                        dayKey = item.dayKey,
+                        hour = item.hour,
+                        songKey = item.songKey,
+                        title = item.title.trim().ifBlank { "未知歌曲" },
+                        artist = item.artist.trim().ifBlank { "未知歌手" },
+                        album = item.album,
+                        coverUrl = item.coverUrl?.takeIf { it.isNotBlank() },
+                        uri = null,
+                        durationMs = item.durationMs,
+                        lastPlayedAt = item.lastPlayedAt,
+                    )
+                } else if (item.durationMs > current.durationMs) {
+                    val useRemoteMeta = item.lastPlayedAt >= current.lastPlayedAt
+                    changed += current.copy(
+                        durationMs = item.durationMs,
+                        title = if (useRemoteMeta) item.title.trim().ifBlank { current.title } else current.title,
+                        artist = if (useRemoteMeta) item.artist.trim().ifBlank { current.artist } else current.artist,
+                        album = if (useRemoteMeta) item.album else current.album,
+                        coverUrl = if (useRemoteMeta) {
+                            item.coverUrl?.takeIf { it.isNotBlank() } ?: current.coverUrl
+                        } else {
+                            current.coverUrl ?: item.coverUrl?.takeIf { it.isNotBlank() }
+                        },
+                        lastPlayedAt = maxOf(current.lastPlayedAt, item.lastPlayedAt),
+                    )
+                }
+            }
+            if (changed.isNotEmpty()) dao.insertAll(changed)
+            changed.size
+        }
+    }
+
     suspend fun clear() {
         mutex.withLock {
             pending.clear()

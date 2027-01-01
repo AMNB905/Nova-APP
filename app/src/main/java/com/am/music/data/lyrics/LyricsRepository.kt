@@ -82,7 +82,14 @@ class LyricsRepository(private val context: Context) {
         val file = cacheFile(songKey)
         if (!file.exists()) return@withContext null
         runCatching {
-            LrcParser.parse(String(file.readBytes(), Charsets.UTF_8)).takeIf { it.isNotEmpty() }
+            val lines = LrcParser.parse(String(file.readBytes(), Charsets.UTF_8))
+            val translated = translationFile(file)
+            val translationLrc = if (translated.exists()) {
+                String(translated.readBytes(), Charsets.UTF_8)
+            } else {
+                null
+            }
+            LrcParser.attachTranslations(lines, translationLrc).takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
@@ -101,6 +108,20 @@ class LyricsRepository(private val context: Context) {
             if (!tmp.renameTo(file)) {
                 file.writeBytes(tmp.readBytes())
                 tmp.delete()
+            }
+            // 翻译/罗马音副行走旁路文件，原词缓存格式保持不变，关闭开关不影响原词。
+            val transFile = translationFile(file)
+            val transText = LrcParser.serializeTranslations(lines)
+            if (transText.isNotEmpty()) {
+                val transTmp = File(file.parentFile, transFile.name + ".tmp")
+                transTmp.writeBytes(transText.toByteArray(Charsets.UTF_8))
+                if (transFile.exists()) transFile.delete()
+                if (!transTmp.renameTo(transFile)) {
+                    transFile.writeBytes(transTmp.readBytes())
+                    transTmp.delete()
+                }
+            } else if (transFile.exists()) {
+                transFile.delete()
             }
             // 顺手记下这首歌是谁：缓存文件名是 songKey 的哈希，不记就再也没法还原成歌名
             if (title != null) tagCache(songKey, title, artist.orEmpty())
@@ -123,7 +144,9 @@ class LyricsRepository(private val context: Context) {
      */
     suspend fun cachedEntries(): List<CachedLyric> = withContext(Dispatchers.IO) {
         val files = runCatching {
-            cacheDir().listFiles()?.filter { it.isFile && it.name.endsWith(".lrc") }
+            cacheDir().listFiles()?.filter {
+                it.isFile && it.name.endsWith(".lrc") && !it.name.endsWith(TRANS_SUFFIX)
+            }
         }.getOrNull().orEmpty()
         files.map { file ->
             val parts = prefs.getString(KEY_ENTRY + file.name, null)?.split(SEP)
@@ -153,7 +176,9 @@ class LyricsRepository(private val context: Context) {
     /** 删一首的歌词缓存：连「已对齐 / 已查过逐字」的标记一起清，下次是干净的一遍。 */
     suspend fun deleteCache(fileName: String) = withContext(Dispatchers.IO) {
         runCatching {
-            File(cacheDir(), fileName).delete()
+            val target = File(cacheDir(), fileName)
+            target.delete()
+            translationFile(target).delete()
             prefs.edit()
                 .remove(KEY_ENTRY + fileName)
                 .remove(KEY_ALIGNED + fileName)
@@ -169,7 +194,9 @@ class LyricsRepository(private val context: Context) {
             val dir = cacheDir()
             val edit = prefs.edit()
             fileNames.forEach { name ->
-                File(dir, name).delete()
+                val target = File(dir, name)
+                target.delete()
+                translationFile(target).delete()
                 edit.remove(KEY_ENTRY + name)
                 edit.remove(KEY_ALIGNED + name)
                 edit.remove(KEY_WORDS + name)
@@ -225,6 +252,9 @@ class LyricsRepository(private val context: Context) {
         if (!dir.exists()) dir.mkdirs()
         return File(dir, fileName(songKey))
     }
+
+    private fun translationFile(lrcFile: File): File =
+        File(lrcFile.parentFile, lrcFile.name.removeSuffix(".lrc") + TRANS_SUFFIX)
 
     private fun readImported(songId: String): List<LyricLine>? {
         val uriString = prefs.getString(songId, null) ?: return null
@@ -282,7 +312,8 @@ class LyricsRepository(private val context: Context) {
         /** 身份记录的字段分隔符：U+001F，歌名里不会出现。 */
         const val SEP = "\u001f"
 
-        /** 2 = 拼句行带分段时间（0.6.84）。 */
-        const val CACHE_FORMAT = 2
+        /** 3 = 原词 + 翻译旁路文件（0.9.18 多语歌词）。 */
+        const val CACHE_FORMAT = 3
+        const val TRANS_SUFFIX = ".trans.lrc"
     }
 }

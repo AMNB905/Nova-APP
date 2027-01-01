@@ -2,6 +2,7 @@ package com.am.music.data.online
 
 import com.am.music.data.cache.FeedCache
 import com.am.music.data.model.ClipParse
+import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.Song
@@ -66,6 +67,8 @@ class MusicApi(
     suspend fun probeQuality(song: Song): QualityReport? = catalog.probeQuality(song)
 
     suspend fun lyrics(song: Song): String? = catalog.lyrics(song)
+
+    suspend fun lyricsBundle(song: Song): OnlineLyrics? = catalog.lyricsBundle(song)
 
     // ---------------------------------------------------------------- 首页型数据
 

@@ -30,8 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.am.music.ui.theme.Radius
 import com.am.music.ui.theme.pressFeedback
 
@@ -77,6 +79,8 @@ internal fun PlayerMoreMenu(
     onToggleFavorite: () -> Unit,
     onOpenLyricMv: () -> Unit,
     onOpenLyricCard: () -> Unit,
+    showLyricTranslation: Boolean,
+    onToggleLyricTranslation: () -> Unit,
     speed: Float,
     sleepRemainingSeconds: Long,
     onOpenSpeedPicker: () -> Unit,
@@ -134,6 +138,30 @@ internal fun PlayerMoreMenu(
             onClick = {
                 onDismiss()
                 onOpenLyricCard()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(if (showLyricTranslation) "显示翻译 · 已开" else "显示翻译") },
+            leadingIcon = {
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "译",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (showLyricTranslation) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            },
+            onClick = {
+                onDismiss()
+                onToggleLyricTranslation()
             },
         )
         DropdownMenuItem(

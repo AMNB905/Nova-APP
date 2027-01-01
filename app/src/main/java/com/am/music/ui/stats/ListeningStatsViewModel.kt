@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 data class ListeningStatsUiState(
@@ -31,6 +32,13 @@ class ListeningStatsViewModel(container: AppContainer) : ViewModel() {
 
     private val period = MutableStateFlow(StatsPeriod.DAY)
     private val anchor = MutableStateFlow(LocalDate.now())
+
+    init {
+        // 进统计页顺手对一次云端：其他设备新听的时长/重装后恢复的数据会即时合并进来。
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.listeningStatsSync.syncIfStale() }
+        }
+    }
 
     val uiState: StateFlow<ListeningStatsUiState> = combine(
         container.listeningStatsRepository.records,

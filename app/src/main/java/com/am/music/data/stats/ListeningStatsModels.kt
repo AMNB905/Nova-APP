@@ -25,6 +25,49 @@ data class ListenStatRecord(
     val lastPlayedAt: Long,
 )
 
+/** 统计桶主键：日期 + 小时 + 歌曲。 */
+val ListenStatRecord.key: Triple<String, Int, String>
+    get() = Triple(dayKey, hour, songKey)
+
+/** 云端听歌统计桶：字段与本地 [ListenStatEntity] 对齐，仅去掉不参与统计的 uri。 */
+data class CloudListenStat(
+    val dayKey: String,
+    val hour: Int,
+    val songKey: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val coverUrl: String? = null,
+    val durationMs: Long,
+    val lastPlayedAt: Long,
+) {
+    val key: Triple<String, Int, String> get() = Triple(dayKey, hour, songKey)
+}
+
+fun ListenStatRecord.toCloud(): CloudListenStat = CloudListenStat(
+    dayKey = dayKey,
+    hour = hour,
+    songKey = songKey,
+    title = title,
+    artist = artist,
+    album = album,
+    coverUrl = coverUrl,
+    durationMs = durationMs,
+    lastPlayedAt = lastPlayedAt,
+)
+
+fun CloudListenStat.toRecord(): ListenStatRecord = ListenStatRecord(
+    dayKey = dayKey,
+    hour = hour,
+    songKey = songKey,
+    title = title,
+    artist = artist,
+    album = album,
+    coverUrl = coverUrl,
+    durationMs = durationMs,
+    lastPlayedAt = lastPlayedAt,
+)
+
 data class StatsDateRange(val start: LocalDate, val end: LocalDate)
 
 data class StatsRankItem(

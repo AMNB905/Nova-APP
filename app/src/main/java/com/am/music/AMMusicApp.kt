@@ -202,6 +202,13 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         repository = listeningStatsRepository,
         scope = appScope,
     )
+    /** 听歌统计云端备份：登录恢复 + 播放增量上传，重装/换机后数据不丢。 */
+    val listeningStatsSync = com.am.music.data.stats.ListeningStatsSync(
+        context = context.applicationContext,
+        accounts = accountManager,
+        repository = listeningStatsRepository,
+        scope = appScope,
+    )
 
     /**
      * 一起听同步内核（0.7.72）：进程级，只要在房间里就一直跟，
@@ -353,6 +360,7 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         // 在听状态 / 在线心跳 / 听歌时长三条上报：进程级常驻，播放状态一变就自己记账
         listeningReporter.start()
         listeningStatsTracker.start()
+        listeningStatsSync.start()
 
         // 私信 / 好友申请：本地轮询发现新消息就发系统通知 + 震动
         socialWatcher.start()
@@ -408,8 +416,9 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
     private suspend fun prewarmLyrics(song: Song) {
         if (!song.isOnline) return
         if (lyricsRepository.readCache(song.key) != null) return
-        val raw = runCatching { onlineMusicRepository.lyrics(song) }.getOrNull() ?: return
-        val lines = runCatching { LrcParser.parse(raw) }.getOrNull() ?: return
+        val online = runCatching { onlineMusicRepository.lyricsBundle(song) }.getOrNull() ?: return
+        if (online.lrc.isBlank()) return
+        val lines = runCatching { LrcParser.parseOnline(online) }.getOrNull() ?: return
         if (lines.isEmpty()) return
         lyricsRepository.writeCache(song.key, lines, song.title, song.artist)
     }

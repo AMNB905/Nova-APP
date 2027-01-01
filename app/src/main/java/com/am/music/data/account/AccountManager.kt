@@ -412,6 +412,15 @@ class AccountManager(
     /** 当前 token（未登录 null）。公开主页/游客浏览时要按有无登录走不同口径。 */
     fun currentToken(): String? = token()
 
+    // ── 听歌统计云端备份 ───────────────────────────────────
+
+    suspend fun fetchListeningStats(): Result<List<com.am.music.data.stats.CloudListenStat>> =
+        guarded { api.listeningStats(it) }
+
+    suspend fun uploadListeningStats(
+        items: List<com.am.music.data.stats.CloudListenStat>,
+    ): Result<Int> = guarded { api.uploadListeningStats(it, items) }
+
     /** 持久化的房间邀请（服务端 invites.json，跨设备可见）。 */
     suspend fun roomInvitations(): Result<List<RoomInvitation>> = guarded { api.roomInvitations(it) }
 
