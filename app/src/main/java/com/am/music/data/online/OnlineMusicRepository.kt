@@ -59,6 +59,23 @@ interface OnlineMusicRepository {
     /** 发现页磁盘快照（不发网络）：冷启动先把上一份画出来。 */
     suspend fun discoverSnapshot(platform: OnlinePlatform, dailyLimit: Int = 30): DiscoverFeed?
 
+    /**
+     * 五音源融合推荐页：热词（QQ + 网易）、歌单（网易 + 酷狗）、
+     * 每日推荐（QQ + 网易 + 酷狗 + 波点）一次合并好，每个分区内部按源交错去重。
+     */
+    suspend fun unifiedDiscover(dailyLimit: Int = 30, forceRefresh: Boolean = false): DiscoverFeed
+
+    /** 融合推荐页的磁盘快照：各分区都从各音源旧快照里合并。 */
+    suspend fun unifiedDiscoverSnapshot(dailyLimit: Int = 30): DiscoverFeed?
+
+    /** 单音源刷歌推荐流的一页（猜你喜欢用）。 */
+    suspend fun personalizedFeed(
+        platform: OnlinePlatform,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage?
+
     suspend fun playlists(platform: OnlinePlatform, limit: Int = 12, forceRefresh: Boolean = false): List<OnlinePlaylist>
 
     suspend fun playlistSongs(
@@ -303,6 +320,95 @@ class RemoteOnlineMusicRepository(
                 dailySongs = daily.await().orEmpty(),
             ).takeIf { !it.isEmpty }
         }
+
+    override suspend fun unifiedDiscover(
+        dailyLimit: Int,
+        forceRefresh: Boolean,
+    ): DiscoverFeed = coroutineScope {
+        val hotQq = async { runCatching { hotKeywords(OnlinePlatform.QQ, forceRefresh) }.getOrDefault(emptyList()) }
+        val hotWy = async { runCatching { hotKeywords(OnlinePlatform.NETEASE, forceRefresh) }.getOrDefault(emptyList()) }
+        val listsWy = async {
+            runCatching { playlists(OnlinePlatform.NETEASE, PLAYLISTS_LIMIT, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val listsKg = async {
+            runCatching { playlists(OnlinePlatform.KUGOU, PLAYLISTS_LIMIT, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val dailyQq = async {
+            runCatching { dailySongs(dailyLimit, OnlinePlatform.QQ, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val dailyWy = async {
+            runCatching { dailySongs(dailyLimit, OnlinePlatform.NETEASE, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val dailyKg = async {
+            runCatching { dailySongs(dailyLimit, OnlinePlatform.KUGOU, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val dailyBd = async {
+            runCatching { dailySongs(dailyLimit, OnlinePlatform.BODIAN, forceRefresh) }.getOrDefault(emptyList())
+        }
+        val health = listOf(
+            OnlinePlatform.QQ,
+            OnlinePlatform.NETEASE,
+            OnlinePlatform.KUGOU,
+            OnlinePlatform.BODIAN,
+            OnlinePlatform.QISHUI,
+        ).map { platform ->
+            async { runCatching { health(platform) }.getOrDefault(false) }
+        }
+        UnifiedDiscover.merge(
+            hotBySource = mapOf(OnlinePlatform.QQ to hotQq.await(), OnlinePlatform.NETEASE to hotWy.await()),
+            playlistsBySource = mapOf(OnlinePlatform.NETEASE to listsWy.await(), OnlinePlatform.KUGOU to listsKg.await()),
+            dailyBySource = mapOf(
+                OnlinePlatform.QQ to dailyQq.await(),
+                OnlinePlatform.NETEASE to dailyWy.await(),
+                OnlinePlatform.KUGOU to dailyKg.await(),
+                OnlinePlatform.BODIAN to dailyBd.await(),
+            ),
+            reachable = health.awaitAll().any { it },
+        )
+    }
+
+    override suspend fun unifiedDiscoverSnapshot(dailyLimit: Int): DiscoverFeed? = coroutineScope {
+        val hotQq = async { runCatching { api.hotKeywordsSnapshot(OnlinePlatform.QQ) }.getOrNull() }
+        val hotWy = async { runCatching { api.hotKeywordsSnapshot(OnlinePlatform.NETEASE) }.getOrNull() }
+        val listsWy = async {
+            runCatching { api.playlistsSnapshot(OnlinePlatform.NETEASE, PLAYLISTS_LIMIT) }.getOrNull()
+        }
+        val listsKg = async {
+            runCatching { api.playlistsSnapshot(OnlinePlatform.KUGOU, PLAYLISTS_LIMIT) }.getOrNull()
+        }
+        val dailyQq = async {
+            runCatching { api.dailySongsSnapshot(dailyLimit, OnlinePlatform.QQ) }.getOrNull()
+        }
+        val dailyWy = async {
+            runCatching { api.dailySongsSnapshot(dailyLimit, OnlinePlatform.NETEASE) }.getOrNull()
+        }
+        val dailyKg = async {
+            runCatching { api.dailySongsSnapshot(dailyLimit, OnlinePlatform.KUGOU) }.getOrNull()
+        }
+        val dailyBd = async {
+            runCatching { api.dailySongsSnapshot(dailyLimit, OnlinePlatform.BODIAN) }.getOrNull()
+        }
+        UnifiedDiscover.merge(
+            hotBySource = mapOf(OnlinePlatform.QQ to hotQq.await().orEmpty(), OnlinePlatform.NETEASE to hotWy.await().orEmpty()),
+            playlistsBySource = mapOf(
+                OnlinePlatform.NETEASE to listsWy.await().orEmpty(),
+                OnlinePlatform.KUGOU to listsKg.await().orEmpty(),
+            ),
+            dailyBySource = mapOf(
+                OnlinePlatform.QQ to dailyQq.await().orEmpty(),
+                OnlinePlatform.NETEASE to dailyWy.await().orEmpty(),
+                OnlinePlatform.KUGOU to dailyKg.await().orEmpty(),
+                OnlinePlatform.BODIAN to dailyBd.await().orEmpty(),
+            ),
+        ).takeIf { !it.isEmpty }
+    }
+
+    override suspend fun personalizedFeed(
+        platform: OnlinePlatform,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = api.personalizedFeed(platform, session, played, limit)
 
     override suspend fun playlists(
         platform: OnlinePlatform,

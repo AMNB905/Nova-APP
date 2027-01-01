@@ -203,7 +203,7 @@ fun OnlineMusicScreen(
                     selected = scope,
                     onSelect = { scope = it },
                 )
-                if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing) {
+                if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing || uiState.isLoadingPersonalized) {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -213,13 +213,14 @@ fun OnlineMusicScreen(
                         trackColor = MaterialTheme.colorScheme.surface,
                     )
                 }
-                if (uiState.platform.hasSingerApi) {
+                val artistPlatform = scope?.takeIf { it.hasSingerApi } ?: OnlinePlatform.QQ
+                if (artistPlatform.hasSingerApi) {
                     CodaArtistShortcut(
-                        platform = uiState.platform,
+                        platform = artistPlatform,
                         query = uiState.query,
                         onClick = {
                             keyboard?.hide()
-                            ArtistNavigator.open(uiState.platform, uiState.query)
+                            ArtistNavigator.open(artistPlatform, uiState.query)
                         },
                     )
                 }
@@ -239,7 +240,15 @@ fun OnlineMusicScreen(
                 )
             }
         } else {
-            val platform = uiState.platform.unified()
+            val dailyPlatforms = uiState.dailySongs
+                .mapNotNull { it.platform?.unified() }
+                .distinct()
+            val playlistPlatforms = uiState.playlists
+                .map { it.platform.unified() }
+                .distinct()
+            val personalizedPlatforms = uiState.personalizedSongs
+                .mapNotNull { it.platform?.unified() }
+                .distinct()
             val featuredItems: List<CodaFeaturedItem> = when {
                 uiState.playlists.isNotEmpty() -> uiState.playlists.take(5).map { playlist ->
                     CodaFeaturedItem(
@@ -264,7 +273,7 @@ fun OnlineMusicScreen(
                             .filter { it.isNotBlank() }
                             .joinToString(" · ")
                             .ifBlank { "每日推荐" },
-                        platform = song.platform ?: platform,
+                        platform = song.platform ?: OnlinePlatform.QQ,
                         onClick = { play(uiState.dailySongs, index) },
                     )
                 }
@@ -329,11 +338,7 @@ fun OnlineMusicScreen(
                                 )
                             }
                         }
-                        CodaPlatformSelector(
-                            selected = uiState.platform,
-                            onSelect = viewModel::switchPlatform,
-                        )
-                        if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing) {
+                        if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing || uiState.isLoadingPersonalized) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -381,10 +386,33 @@ fun OnlineMusicScreen(
                     }
                 }
 
+                if (uiState.personalizedSongs.isNotEmpty()) {
+                    item(key = "personalized-header") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSectionHeader(
+                                title = "猜你喜欢",
+                                platforms = personalizedPlatforms,
+                                actionLabel = "换一批",
+                                onAction = viewModel::refreshPersonalized,
+                            )
+                        }
+                    }
+                    item(key = "personalized-shelf") {
+                        Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
+                            CodaSongShelf(
+                                songs = uiState.personalizedSongs,
+                                currentKey = currentSongKey,
+                                onPlayIndex = { index -> play(uiState.personalizedSongs, index) },
+                                onLongClick = { actionSong = it },
+                            )
+                        }
+                    }
+                }
+
                 if (uiState.dailySongs.isNotEmpty()) {
                     item(key = "daily-header") {
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
-                            CodaSectionHeader(title = "每日推荐", platform = platform)
+                            CodaSectionHeader(title = "每日推荐", platforms = dailyPlatforms)
                         }
                     }
                     item(key = "daily-shelf") {
@@ -404,7 +432,7 @@ fun OnlineMusicScreen(
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.SWAP))) {
                             CodaSectionHeader(
                                 title = "推荐歌单",
-                                platform = platform,
+                                platforms = playlistPlatforms,
                                 actionLabel = "刷新",
                                 onAction = viewModel::refreshDiscover,
                             )
@@ -426,11 +454,11 @@ fun OnlineMusicScreen(
                     }
                 } else if (uiState.isSearching &&
                     uiState.dailySongs.isEmpty() &&
-                    platform != OnlinePlatform.BODIAN
+                    uiState.personalizedSongs.isEmpty()
                 ) {
                     item(key = "playlist-skeleton") {
                         Column(Modifier.animateItem(fadeOutSpec = tween(Motion.FAST))) {
-                            CodaSectionHeader(title = "推荐歌单", platform = platform)
+                            CodaSectionHeader(title = "推荐歌单")
                             CodaPlaylistSkeleton()
                         }
                     }
@@ -439,16 +467,14 @@ fun OnlineMusicScreen(
                 if (featuredItems.isEmpty() &&
                     uiState.dailySongs.isEmpty() &&
                     uiState.playlists.isEmpty() &&
+                    uiState.personalizedSongs.isEmpty() &&
                     !uiState.isSearching &&
+                    !uiState.isLoadingPersonalized &&
                     uiState.message == null
                 ) {
                     item(key = "empty") {
                         CodaEmptyState(
-                            message = if (platform == OnlinePlatform.QISHUI) {
-                                "汽水暂不支持推荐流，搜索想听的歌吧"
-                            } else {
-                                "暂时没有推荐内容，搜索想听的歌吧"
-                            },
+                            message = "暂时没有推荐内容，搜索想听的歌吧",
                             actionLabel = "去搜索",
                             onAction = {
                                 searchOpen = true
@@ -489,144 +515,6 @@ fun OnlineMusicScreen(
             container = container,
             onDismiss = { actionSong = null },
         )
-    }
-}
-
-/** 顶栏（标题 / 搜索框 / 音源切换 / 进度细线）：搜索态固定、发现态作为列表首项。 */
-@Composable
-private fun OnlineTopBar(
-    container: AppContainer,
-    uiState: OnlineUiState,
-    viewModel: OnlineMusicViewModel,
-    keyboard: SoftwareKeyboardController?,
-    onRecognize: () -> Unit,
-    searchFocus: FocusRequester? = null,
-) {
-    Column {
-        // ---------------------------------------------------------- 顶栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        uiState.openedPlaylist != null -> "歌单"
-                        uiState.query.isNotBlank() -> "搜索"
-                        else -> "推荐"
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                if (uiState.openedPlaylist == null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = uiState.platform.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (uiState.openedPlaylist == null) {
-                ConnectionStatus(reachable = uiState.reachable)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = "听歌识曲",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(Radius.Control))
-                        .pressFeedback(scale = 0.92f, haptic = true)
-                        .clickable(onClick = onRecognize)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
-            if (uiState.openedPlaylist == null) {
-                DrawerOpenButton(container)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        if (uiState.openedPlaylist == null) {
-            SearchField(
-                query = uiState.query,
-                onQueryChange = viewModel::onQueryChange,
-                onSearch = {
-                    keyboard?.hide()
-                    viewModel.search()
-                },
-                onClear = {
-                    keyboard?.hide()
-                    viewModel.resetSearch()
-                },
-                placeholder = "搜索歌曲、歌手",
-                focusRequester = searchFocus,
-                shape = RoundedCornerShape(22.dp),
-                horizontalPadding = 20.dp,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            val tabScroll = rememberScrollState()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(tabScroll)
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OnlinePlatform.primaryEntries.forEachIndexed { index, platform ->
-                    if (index > 0) Spacer(Modifier.width(22.dp))
-                    PlatformTab(
-                        label = platform.label,
-                        selected = uiState.platform.unified() == platform,
-                        onClick = { viewModel.switchPlatform(platform) },
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MotionIconButton(onClick = viewModel::closePlaylist) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                Text(
-                    text = "返回推荐首页",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline,
-        )
-
-        // 有内容时后台刷新不遮页面：只在顶栏下留一条 1.5dp 的细线表示「在动」
-        if (uiState.isSearching || uiState.isResolving || uiState.isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.5.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                trackColor = MaterialTheme.colorScheme.surface,
-            )
-        }
     }
 }
 

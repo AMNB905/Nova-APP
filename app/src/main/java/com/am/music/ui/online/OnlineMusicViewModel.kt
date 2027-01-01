@@ -7,8 +7,11 @@ import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
 import com.am.music.data.online.DiscoverFeed
 import com.am.music.data.online.OnlinePlaylist
+import com.am.music.data.online.UnifiedDiscover
 import com.am.music.ui.components.PlaybackPending
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,12 +37,13 @@ data class SearchColumn(
 )
 
 data class OnlineUiState(
-    val platform: OnlinePlatform = OnlinePlatform.QQ,
     val query: String = "",
     val hotKeywords: List<String> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val playlists: List<OnlinePlaylist> = emptyList(),
     val dailySongs: List<Song> = emptyList(),
+    /** 五个音源刷歌推荐流合并出的「猜你喜欢」。 */
+    val personalizedSongs: List<Song> = emptyList(),
     val openedPlaylist: OnlinePlaylist? = null,
     /**
      * 搜索各音源（QQ / 网易 / 汽水 / 波点 / 酷狗），顺序固定：列不随切音源跳动。
@@ -50,6 +54,8 @@ data class OnlineUiState(
     val isSearching: Boolean = false,
     /** 已经有内容在显示、后台还在刷新（此时不该盖骨架屏）。 */
     val isRefreshing: Boolean = false,
+    /** 猜你喜欢正在换一批或首屏加载中。 */
+    val isLoadingPersonalized: Boolean = false,
     val isResolving: Boolean = false,
     val reachable: Boolean? = null,
     val message: String? = null,
@@ -59,8 +65,31 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
 
     private val repository = container.onlineMusicRepository
 
-    /** 每个音源各自一份发现页数据：切回上一个音源时不重新等接口。 */
-    private val discoverByPlatform = mutableMapOf<OnlinePlatform, DiscoverFeed>()
+    /** 单音源的猜你喜欢游标：session 来自上一页，played 是已经展示过的曲目 id。 */
+    private data class FeedCursor(
+        var session: Int = 1,
+        val played: LinkedHashSet<String> = LinkedHashSet(),
+        var current: List<Song> = emptyList(),
+    ) {
+        fun reset() {
+            session = 1
+            played.clear()
+            current = emptyList()
+        }
+
+        fun accept(page: com.am.music.data.online.PersonalizedFeedPage) {
+            session = page.nextSession.coerceAtLeast(session + 1)
+            page.tracks.map { it.id }.filter { it.isNotBlank() }.forEach { played.add(it) }
+            while (played.size > MAX_PLAYED_IDS) {
+                val first = played.firstOrNull() ?: break
+                played.remove(first)
+            }
+            current = page.tracks
+        }
+    }
+
+    private val feedCursors: Map<OnlinePlatform, FeedCursor> =
+        OnlinePlatform.primaryEntries.associateWith { FeedCursor() }
 
     /** 关键词 → 各音源结果快照。同一个词再搜、或来回看结果，都不必重新请求。 */
     private val searchByKeyword = mutableMapOf<String, List<SearchColumn>>()
@@ -68,50 +97,22 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
     /** 正在跑的那次搜索；新搜索先取消它，避免旧结果回写。 */
     private var searchJob: Job? = null
 
+    /** 推荐页基础数据（热词 / 歌单 / 每日）和猜你喜欢的请求，各自取消旧任务。 */
+    private var discoverJob: Job? = null
+    private var feedJob: Job? = null
+
     private val _uiState = MutableStateFlow(
         OnlineUiState(searchHistory = container.searchHistoryRepository.recent())
     )
     val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
 
     init {
-        loadDiscover(OnlinePlatform.QQ)
+        loadUnifiedDiscover()
+        loadPersonalizedInitial()
     }
 
     fun onQueryChange(value: String) {
         _uiState.update { it.copy(query = value) }
-    }
-
-    /**
-     * 切音源：**先渲染，不等待**。
-     *
-     * 顺序是「内存里这个音源的那一份 → 磁盘快照 → 后台刷新」，三档都不发请求，
-     * 所以页签是按下去立刻换内容；网络刷新在后台悄悄进行，回来了再替换。
-     */
-    fun switchPlatform(platform: OnlinePlatform) {
-        if (platform == _uiState.value.platform) return
-        val cached = discoverByPlatform[platform]
-        _uiState.update {
-            it.copy(
-                platform = platform,
-                hotKeywords = cached?.hotKeywords ?: emptyList(),
-                playlists = cached?.playlists ?: emptyList(),
-                dailySongs = cached?.dailySongs ?: emptyList(),
-                reachable = cached?.reachable,
-                isRefreshing = true,
-                message = null,
-                // 搜索各源并排展示，列序固定、不随音源重排，也不重发请求
-            )
-        }
-        // 内存里没有这份，就先读盘（只读磁盘，不碰网络）
-        if (cached == null) {
-            viewModelScope.launch {
-                val snapshot = runCatching { repository.discoverSnapshot(platform, DAILY_LIMIT) }.getOrNull()
-                if (snapshot != null && _uiState.value.platform == platform && discoverByPlatform[platform] == null) {
-                    applyDiscover(platform, snapshot, refreshing = true)
-                }
-            }
-        }
-        loadDiscover(platform, forceRefresh = false, showSkeleton = false)
     }
 
     fun search() {
@@ -303,9 +304,114 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.update { it.copy(openedPlaylist = null, songs = emptyList(), message = null) }
     }
 
-    /** 用户手动刷新（推荐歌单那一行的「刷新」）：只有这里会强制打接口。 */
+    /** 用户手动刷新（推荐歌单那一行的「刷新」）：基础推荐与猜你喜欢一起重来。 */
     fun refreshDiscover() {
-        loadDiscover(_uiState.value.platform, forceRefresh = true, showSkeleton = false)
+        loadUnifiedDiscover(forceRefresh = true, showSkeleton = false)
+        refreshPersonalized()
+    }
+
+    /** 「猜你喜欢」换一批：带上各源游标和已展示 id，五源并发取下一批。 */
+    fun refreshPersonalized() {
+        if (_uiState.value.isLoadingPersonalized) return
+        feedJob?.cancel()
+        _uiState.update { it.copy(isLoadingPersonalized = true) }
+        feedJob = viewModelScope.launch {
+            val platforms = OnlinePlatform.primaryEntries
+            val previousCurrent = platforms.associateWith { feedCursors.getValue(it).current }
+            val results = coroutineScope {
+                platforms.map { platform ->
+                    async {
+                        val cursor = feedCursors.getValue(platform)
+                        platform to runCatching {
+                            repository.personalizedFeed(
+                                platform = platform,
+                                session = cursor.session,
+                                played = cursor.played.toList(),
+                                limit = FEED_PAGE_SIZE,
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+            var anySuccess = false
+            val nextCurrent = linkedMapOf<OnlinePlatform, List<Song>>()
+            for ((platform, result) in results) {
+                val cursor = feedCursors.getValue(platform)
+                val page = result.getOrNull()
+                if (page != null) {
+                    anySuccess = true
+                    cursor.accept(page)
+                    nextCurrent[platform] = page.tracks
+                } else {
+                    // 这一源这次没回来：这一批先不摆它的旧歌，避免「换一批」还是老面孔
+                    cursor.current = emptyList()
+                    nextCurrent[platform] = emptyList()
+                }
+            }
+            val merged = if (anySuccess) {
+                UnifiedDiscover.mergePersonalized(nextCurrent, UnifiedDiscover.FEED_MERGE_LIMIT)
+            } else {
+                emptyList()
+            }
+            if (merged.isEmpty()) {
+                // 全失败（或全空页）：保留旧的一批，恢复各源游标里的当前列表
+                platforms.forEach { platform ->
+                    feedCursors.getValue(platform).current = previousCurrent.getValue(platform)
+                }
+                _uiState.update { it.copy(isLoadingPersonalized = false) }
+                return@launch
+            }
+            _uiState.update { state ->
+                val hasBase = state.playlists.isNotEmpty() || state.dailySongs.isNotEmpty()
+                state.copy(
+                    personalizedSongs = merged,
+                    isLoadingPersonalized = false,
+                    message = if (hasBase || merged.isNotEmpty()) null else state.message,
+                )
+            }
+        }
+    }
+
+    /** 首屏猜你喜欢：五源各自回来就更新架子，最快的一源先出内容，不互相等。 */
+    private fun loadPersonalizedInitial() {
+        feedJob?.cancel()
+        feedCursors.values.forEach { it.reset() }
+        _uiState.update { it.copy(isLoadingPersonalized = true) }
+        feedJob = viewModelScope.launch {
+            val platforms = OnlinePlatform.primaryEntries
+            coroutineScope {
+                platforms.forEach { platform ->
+                    launch {
+                        val page = runCatching {
+                            repository.personalizedFeed(
+                                platform = platform,
+                                session = 1,
+                                played = emptyList(),
+                                limit = FEED_PAGE_SIZE,
+                            )
+                        }.getOrNull() ?: return@launch
+                        val cursor = feedCursors.getValue(platform)
+                        cursor.accept(page)
+                        publishPersonalized()
+                    }
+                }
+            }
+            _uiState.update { it.copy(isLoadingPersonalized = false) }
+        }
+    }
+
+    private fun publishPersonalized() {
+        val merged = UnifiedDiscover.mergePersonalized(
+            tracksBySource = feedCursors.mapValues { it.value.current },
+            limit = UnifiedDiscover.FEED_MERGE_LIMIT,
+        )
+        if (merged.isEmpty()) return
+        _uiState.update { state ->
+            state.copy(
+                personalizedSongs = merged,
+                message = if (state.playlists.isEmpty() && state.dailySongs.isEmpty()) null else state.message,
+            )
+        }
     }
 
     /**
@@ -346,107 +452,96 @@ class OnlineMusicViewModel(private val container: AppContainer) : ViewModel() {
         when {
             playlist != null -> openPlaylist(playlist)
             state.query.isNotBlank() -> search()
-            else -> loadDiscover(state.platform, forceRefresh = true)
+            else -> {
+                loadUnifiedDiscover(forceRefresh = true, showSkeleton = false)
+                if (state.personalizedSongs.isEmpty()) loadPersonalizedInitial() else refreshPersonalized()
+            }
         }
     }
 
     /**
-     * 发现页取数：**先盘后网**。
+     * 融合推荐页取数：**先盘后网**。
      *
-     * 1. 内存里这个音源的那一份（切回来的场景，零延迟）；
-     * 2. 磁盘快照（冷启动场景，读几十 KB 的 JSON，几十毫秒）；
-     * 3. 最后才发请求，而且每个进程只会真拉一次（接口层的「本进程已 fresh」）。
-     *
-     * 有内容时不显示骨架屏，只在顶部留一条细进度线，避免「明明有内容却闪一下空页」。
+     * 1. 各音源旧快照合并后先铺出来（冷启动几十毫秒）；
+     * 2. 后台把五个音源的热词 / 歌单 / 每日推荐并发拉一遍再合并；
+     * 3. 有内容时只在顶部留一条细进度线，不盖骨架屏。
      */
-    private fun loadDiscover(
-        platform: OnlinePlatform,
+    private fun loadUnifiedDiscover(
         forceRefresh: Boolean = false,
         showSkeleton: Boolean = true,
     ) {
-        val hasContent = discoverByPlatform[platform]?.isEmpty == false
+        discoverJob?.cancel()
+        val hasContent = _uiState.value.let {
+            it.playlists.isNotEmpty() || it.dailySongs.isNotEmpty() || it.hotKeywords.isNotEmpty()
+        }
         _uiState.update {
             it.copy(
-                platform = platform,
                 isSearching = showSkeleton && !hasContent,
-                isRefreshing = hasContent || it.playlists.isNotEmpty(),
+                isRefreshing = hasContent,
                 message = null,
             )
         }
-        viewModelScope.launch {
-            // 汽水只有搜索，没有榜单/每日/歌单这些发现页内容——探活即可，
-            // 不能因为「发现内容为空」误报「音源挂了」。波点有每日推荐，走正常发现页取数。
-            if (platform == OnlinePlatform.QISHUI) {
-                val reachable = runCatching { repository.health(platform) }.getOrDefault(false)
-                _uiState.update {
-                    if (it.platform == platform) {
-                        it.copy(reachable = reachable, isSearching = false, isRefreshing = false)
-                    } else {
-                        it
-                    }
-                }
-                discoverByPlatform[platform] = DiscoverFeed(reachable = reachable)
-                return@launch
-            }
+        discoverJob = viewModelScope.launch {
             if (!hasContent) {
-                val snapshot = runCatching { repository.discoverSnapshot(platform, DAILY_LIMIT) }.getOrNull()
-                if (snapshot != null && _uiState.value.platform == platform) {
-                    applyDiscover(platform, snapshot, refreshing = true)
+                val snapshot = runCatching { repository.unifiedDiscoverSnapshot(DAILY_LIMIT) }.getOrNull()
+                if (snapshot != null && !snapshot.isEmpty) {
+                    applyUnified(snapshot, refreshing = true)
                 }
             }
             val fresh = runCatching {
-                repository.discover(platform, DAILY_LIMIT, forceRefresh)
+                repository.unifiedDiscover(DAILY_LIMIT, forceRefresh)
             }.getOrNull()
             if (fresh == null || fresh.isEmpty) {
-                if (fresh != null) discoverByPlatform[platform] = fresh
-                val emptyMessage = discoverEmptyMessage(platform, fresh?.reachable == true)
-                _uiState.update {
-                    if (it.platform == platform && it.playlists.isEmpty() && it.dailySongs.isEmpty()) {
-                        it.copy(
-                            reachable = fresh?.reachable ?: it.reachable,
-                            isSearching = false,
-                            isRefreshing = false,
-                            message = emptyMessage,
-                        )
-                    } else {
-                        it.copy(isSearching = false, isRefreshing = false)
-                    }
+                _uiState.update { state ->
+                    val hasAny = state.playlists.isNotEmpty() ||
+                        state.dailySongs.isNotEmpty() ||
+                        state.personalizedSongs.isNotEmpty()
+                    state.copy(
+                        reachable = fresh?.reachable ?: state.reachable,
+                        isSearching = false,
+                        isRefreshing = false,
+                        message = if (hasAny) null else unifiedEmptyMessage(fresh?.reachable == true),
+                    )
                 }
                 return@launch
             }
-            discoverByPlatform[platform] = fresh
-            applyDiscover(platform, fresh, refreshing = false)
+            applyUnified(fresh, refreshing = false)
         }
     }
 
-    private fun applyDiscover(platform: OnlinePlatform, feed: DiscoverFeed, refreshing: Boolean) {
-        _uiState.update {
-            if (it.platform != platform) return@update it
-            it.copy(
+    private fun applyUnified(feed: DiscoverFeed, refreshing: Boolean) {
+        _uiState.update { state ->
+            val hasAny = feed.playlists.isNotEmpty() ||
+                feed.dailySongs.isNotEmpty() ||
+                state.personalizedSongs.isNotEmpty()
+            state.copy(
                 hotKeywords = feed.hotKeywords,
                 playlists = feed.playlists,
                 dailySongs = feed.dailySongs,
-                reachable = feed.reachable ?: it.reachable,
+                reachable = feed.reachable ?: state.reachable,
                 isSearching = false,
                 isRefreshing = refreshing,
-                message = if (feed.isEmpty) {
-                    discoverEmptyMessage(platform, feed.reachable == true)
-                } else null,
+                message = when {
+                    hasAny -> null
+                    refreshing -> state.message
+                    else -> unifiedEmptyMessage(feed.reachable == true)
+                },
             )
         }
     }
 
-    private fun discoverEmptyMessage(platform: OnlinePlatform, reachable: Boolean): String = when {
-        !reachable -> "音源暂时挂了，稍后再试"
-        platform == OnlinePlatform.KUGOU || platform == OnlinePlatform.KUGOU_CONCEPT -> "推荐内容暂时取不到，稍后再试"
-        platform == OnlinePlatform.BODIAN -> "今日推荐暂时取不到，稍后再试"
-        else -> "音源暂时挂了，稍后再试"
-    }
+    private fun unifiedEmptyMessage(reachable: Boolean): String =
+        if (!reachable) "音源暂时挂了，稍后再试" else "推荐内容暂时取不到，稍后再试"
 
     private companion object {
-        /** 每日推荐一次要 30 首，够铺 10 行三列封面。 */
+        /** 每日推荐一次每源要 30 首，合并后再截断。 */
         const val DAILY_LIMIT = 30
 
+        /** 每条推荐流一页 6 首，五源交错后约 30 首。 */
+        const val FEED_PAGE_SIZE = 6
+
+        /** 每个音源最多记住最近 300 个已展示 id，避免 played 参数无限增长。 */
+        const val MAX_PLAYED_IDS = 300
     }
 }
 

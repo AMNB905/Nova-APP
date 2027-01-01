@@ -68,6 +68,10 @@ internal fun kugouPath(edition: KugouEdition, endpoint: KugouEndpoint): String {
 internal fun kugouClimaxPath(edition: KugouEdition): String =
     apiPath(if (edition == KugouEdition.CONCEPT) "p99" else "p98")
 
+/** 酷狗刷歌推荐流：路径表 p104（标准版）/ p105（概念版）。 */
+internal fun kugouFeedPath(edition: KugouEdition): String =
+    apiPath(if (edition == KugouEdition.CONCEPT) "p105" else "p104")
+
 internal fun kugouArtistPathId(edition: KugouEdition, offset: Int): String {
     val base = if (edition == KugouEdition.CONCEPT) 64 else 60
     return String.format(Locale.US, "p%02d", base + offset)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -357,9 +359,13 @@ internal fun CodaSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     platform: OnlinePlatform? = null,
+    platforms: List<OnlinePlatform> = emptyList(),
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val marks = (if (platforms.isNotEmpty()) platforms else listOfNotNull(platform))
+        .map { it.unified() }
+        .distinct()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -367,8 +373,10 @@ internal fun CodaSectionHeader(
             .padding(top = 30.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (platform != null) {
-            CodaPlatformMark(platform = platform, size = 24.dp)
+        if (marks.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                marks.forEach { mark -> CodaPlatformMark(platform = mark, size = 20.dp) }
+            }
             Spacer(Modifier.width(9.dp))
         }
         Text(
@@ -549,9 +557,14 @@ internal fun CodaSongShelf(
     if (songs.isEmpty()) return
     val rowsPerColumn = 3
     val columns = songs.chunked(rowsPerColumn)
+    val listState = rememberLazyListState()
+    LaunchedEffect(songs.firstOrNull()?.key) {
+        listState.scrollToItem(0)
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columnWidth = (maxWidth - PageInset * 2 - 20.dp).coerceAtLeast(220.dp)
         LazyRow(
+            state = listState,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = PageInset),
             horizontalArrangement = Arrangement.spacedBy(CodaColumnGap),

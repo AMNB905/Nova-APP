@@ -317,6 +317,32 @@ internal object MusicParsing {
         bodianItems(body, arrayKey).mapNotNull { song(it, OnlinePlatform.BODIAN) }
 
     /**
+     * 各音源刷歌推荐流：`data.tracks`，字段统一成 Track（QQ/网易/汽水），
+     * 酷狗仍是 hash + platformData，波点是 `artworkUrl` + `title`。
+     * 全局 `code` 非 0/200 或没有 `tracks` 数组时返回 null，交给调用方跳过这一个音源。
+     */
+    fun personalizedFeed(body: String, platform: OnlinePlatform): PersonalizedFeedPage? = runCatching {
+        val root = JSONObject(body)
+        val code = if (root.has("code")) root.optInt("code", -1) else 200
+        if (code != 0 && code != 200) return@runCatching null
+        val data = root.optJSONObject("data") ?: return@runCatching null
+        val array = data.optJSONArray("tracks") ?: return@runCatching null
+        val tracks = (0 until array.length()).mapNotNull { index ->
+            val obj = array.optJSONObject(index) ?: return@mapNotNull null
+            when (platform) {
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> kugouSong(obj, platform)
+                else -> song(obj, platform)
+            }
+        }
+        val next = data.optInt("next_session", 0)
+        PersonalizedFeedPage(
+            tracks = tracks,
+            nextSession = if (next > 0) next else 1,
+            hasMore = data.optBoolean("has_more", tracks.isNotEmpty()),
+        )
+    }.getOrNull()
+
+    /**
      * `/bd/api/lyrics` → 逐字 LRC，没有逐字时退回整句 LRC。
      * 新波点的 `wordTimedLyrics` 与酷狗同为 KRC 行格式，复用 [kugouWordToLrc]；
      * 新接口原始响应还带一份 `lrcx`（`[mm:ss.xxx]<偏移,时长>字` 格式），
@@ -357,7 +383,7 @@ internal object MusicParsing {
         }
     }.getOrDefault(emptyList())
 
-    fun kugouSong(obj: JSONObject?, platform: OnlinePlatform): Song? {
+    internal fun kugouSongFields(obj: JSONObject?): SongFields? {
         obj ?: return null
         val platformData = obj.optJSONObject("platformData")
         val hash = obj.optString("remoteId").ifBlank { platformData?.optString("hash").orEmpty() }.trim()
@@ -368,18 +394,31 @@ internal object MusicParsing {
             .ifBlank { obj.optString("albumId").trim() }
         val cover = obj.optString("artworkUrl").ifBlank { obj.optString("cover") }
             .ifBlank { obj.optString("coverUrl") }
-        return Song(
+        return SongFields(
             id = KugouTrackCodec.encode(hash, albumAudioId, albumId),
             title = obj.optString("title").ifBlank { obj.optString("name") }.ifBlank { "未命名歌曲" },
             artist = obj.optString("artist").ifBlank { "未知艺术家" },
             album = obj.optString("album"),
             durationMs = obj.optLong("durationMs", 0L),
-            uri = android.net.Uri.EMPTY,
-            albumArtUri = url(cover)?.let { android.net.Uri.parse(it) },
-            source = SongSource.ONLINE,
-            platform = platform,
             coverUrl = url(cover),
             sourceId = hash,
+        )
+    }
+
+    fun kugouSong(obj: JSONObject?, platform: OnlinePlatform): Song? {
+        val fields = kugouSongFields(obj) ?: return null
+        return Song(
+            id = fields.id,
+            title = fields.title,
+            artist = fields.artist,
+            album = fields.album,
+            durationMs = fields.durationMs,
+            uri = android.net.Uri.EMPTY,
+            albumArtUri = fields.coverUrl?.let { android.net.Uri.parse(it) },
+            source = SongSource.ONLINE,
+            platform = platform,
+            coverUrl = fields.coverUrl,
+            sourceId = fields.sourceId,
         )
     }
 

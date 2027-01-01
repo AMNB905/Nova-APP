@@ -71,6 +71,35 @@ internal class MusicCatalogClient(
             }.getOrDefault(emptyList())
         }
 
+    /**
+     * 五源刷歌推荐流。`session` 是上一页返回的 next_session，`played` 是已经展示过的
+     * 曲目 id（后端按各自的 id 格式跳过，酷狗会从合成 id 里取 hash）。
+     * 不落 MusicFeedSnapshots：每次都要真正向后端要新一批。
+     */
+    suspend fun personalizedFeed(
+        platform: OnlinePlatform,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = withContext(Dispatchers.IO) {
+        val params = buildMap {
+            put("session", session.coerceAtLeast(1).toString())
+            put("n", limit.coerceIn(1, 15).toString())
+            if (played.isNotEmpty()) put("played", played.joinToString(","))
+        }
+        val body = when (platform.unified()) {
+            OnlinePlatform.QQ -> http.request(apiPath("p102"), params)
+            OnlinePlatform.NETEASE -> http.request(apiPath("p103"), params)
+            OnlinePlatform.KUGOU -> kugou.withFallback { edition ->
+                http.request(kugouFeedPath(edition), params)
+            }
+            OnlinePlatform.BODIAN -> http.request(apiPath("p106"), params)
+            OnlinePlatform.QISHUI -> http.request(apiPath("p31"), params)
+            OnlinePlatform.KUGOU_CONCEPT -> null
+        } ?: return@withContext null
+        MusicParsing.personalizedFeed(body, platform.unified())
+    }
+
     suspend fun streamUrl(song: Song, quality: String = "auto"): String? =
         withContext(Dispatchers.IO) {
             val platform = song.platform ?: return@withContext null

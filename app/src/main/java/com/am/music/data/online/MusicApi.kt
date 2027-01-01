@@ -155,6 +155,14 @@ class MusicApi(
     /** 歌曲高潮段（副歌）：后端各音源 `/api/climax` 已统一返回起点/终点，失败或没有则 null。 */
     suspend fun climax(song: Song): SongChorus? = catalog.climax(song)
 
+    /** 五个音源的刷歌推荐流：一页曲目 + 下一次的 session 游标。 */
+    suspend fun personalizedFeed(
+        platform: OnlinePlatform,
+        session: Int,
+        played: List<String>,
+        limit: Int,
+    ): PersonalizedFeedPage? = catalog.personalizedFeed(platform, session, played, limit)
+
     // ---------------------------------------------------------------- 歌单
 
     /**
