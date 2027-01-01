@@ -1,8 +1,10 @@
 package com.am.music.data.online
 
+import com.am.music.data.model.ChorusSpan
 import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.SongSource
 import org.json.JSONArray
@@ -755,5 +757,31 @@ internal object MusicParsing {
         val data = JSONObject(body).optJSONObject("data") ?: return null
         data.optJSONObject("extra")?.optString("song_id")?.takeIf { it.isNotBlank() }
             ?: data.optString("song_id").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    // ------------------------------------------------------------------
+    // 歌曲高潮点（/qq|wy|kg|bd|qs/api/climax）
+    // ------------------------------------------------------------------
+
+    /**
+     * 各音源统一返回 `{code:0|200, data:{startMs, endMs}}`。
+     * 汽水只有起唱点时 `endMs` 缺省，记成 tentative，由进度条按保守长度呈现；
+     * 其余没有合法起点或非 0/200 的响应一律当作没有高潮信息。
+     */
+    fun chorus(body: String): SongChorus? = runCatching {
+        val root = JSONObject(body)
+        val code = root.optInt("code", -1)
+        if (code != 0 && code != 200) return@runCatching null
+        val data = root.optJSONObject("data") ?: return@runCatching null
+        val startMs = data.optLong("startMs", 0L)
+        if (startMs <= 0L) return@runCatching null
+        val endMs = data.optLong("endMs", 0L)
+        SongChorus(
+            main = if (endMs > startMs) {
+                ChorusSpan(startMs = startMs, endMs = endMs)
+            } else {
+                ChorusSpan(startMs = startMs, tentative = true)
+            },
+        )
     }.getOrNull()
 }

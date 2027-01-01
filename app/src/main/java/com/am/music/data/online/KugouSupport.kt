@@ -64,6 +64,10 @@ internal fun kugouPath(edition: KugouEdition, endpoint: KugouEndpoint): String {
     return apiPath(String.format(Locale.US, "p%02d", base + endpoint.ordinal))
 }
 
+/** 酷狗高潮点端点：路径表 p98（标准版）/ p99（概念版），两版后端同一处理器。 */
+internal fun kugouClimaxPath(edition: KugouEdition): String =
+    apiPath(if (edition == KugouEdition.CONCEPT) "p99" else "p98")
+
 internal fun kugouArtistPathId(edition: KugouEdition, offset: Int): String {
     val base = if (edition == KugouEdition.CONCEPT) 64 else 60
     return String.format(Locale.US, "p%02d", base + offset)

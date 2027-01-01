@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.am.music.data.cover.CustomCover
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.playback.PlayMode
 import com.am.music.playback.QishuiPrepareManager
 import com.am.music.ui.artist.ArtistNames
@@ -89,6 +90,8 @@ internal fun AmPlayerCoverPage(
     onToggleLyricTranslation: () -> Unit,
     positionMs: Long,
     durationMs: Long,
+    chorus: SongChorus? = null,
+    chorusColors: List<Color> = emptyList(),
     threeD: Boolean,
     /** 飞行封面接管期间隐藏原位大封面与倒影；在图层里读取，避免逐帧重组整页。 */
     coverHidden: () -> Boolean = { false },
@@ -227,6 +230,9 @@ internal fun AmPlayerCoverPage(
                     durationMs = durationMs,
                     isPlaying = isPlaying,
                     onSeek = onSeek,
+                    chorus = chorus,
+                    songKey = song.key,
+                    chorusColors = chorusColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(progressHeight)

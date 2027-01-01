@@ -58,6 +58,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.am.music.data.cover.CustomCover
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.ui.components.rememberUriModel
 import com.am.music.ui.theme.Motion
 import com.am.music.ui.theme.Radius
@@ -84,6 +85,8 @@ internal fun AmPlayerLyricsPage(
     lyricsSnapshot: (String?) -> LyricsUiState,
     positionMs: Long,
     durationMs: Long,
+    chorus: SongChorus? = null,
+    chorusColors: List<Color> = emptyList(),
     isPlaying: Boolean,
     isFavorite: Boolean,
     speed: Float,
@@ -248,6 +251,9 @@ internal fun AmPlayerLyricsPage(
                             durationMs = durationMs,
                             isPlaying = isPlaying,
                             onSeek = onSeek,
+                            chorus = chorus,
+                            songKey = song.key,
+                            chorusColors = chorusColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(progressHeight)

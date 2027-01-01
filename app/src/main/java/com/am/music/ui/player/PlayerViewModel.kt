@@ -7,7 +7,9 @@ import com.am.music.AppContainer
 import com.am.music.data.lyrics.LrcParser
 import com.am.music.data.model.LyricLine
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.playback.PlaybackState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,9 @@ sealed interface LyricsUiState {
     data class Ready(val lines: List<LyricLine>) : LyricsUiState
 }
 
+/** 当前歌曲的高潮信息；带 songKey 防止切歌瞬间把上一首的高潮画到新歌进度条上。 */
+data class ChorusUiState(val songKey: String, val chorus: SongChorus?)
+
 class PlayerViewModel(private val container: AppContainer) : ViewModel() {
 
     private companion object {
@@ -39,6 +44,9 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _lyricsState = MutableStateFlow<LyricsUiState>(LyricsUiState.NotFound)
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+
+    private val _chorusState = MutableStateFlow<ChorusUiState?>(null)
+    val chorusState: StateFlow<ChorusUiState?> = _chorusState.asStateFlow()
 
     val isFavorite: StateFlow<Boolean> = combine(
         container.playbackManager.state,
@@ -79,6 +87,29 @@ class PlayerViewModel(private val container: AppContainer) : ViewModel() {
                         _lyricsState.value = LyricsUiState.NotFound
                     } else {
                         loadLyrics(song)
+                    }
+                }
+        }
+        // 高潮段与歌词并行加载：不挡歌词/播放，拿到后进度条自己做 900ms 涌起过渡
+        viewModelScope.launch {
+            container.playbackManager.state
+                .map { it.currentSong }
+                .distinctUntilChanged()
+                .collectLatest { song ->
+                    if (song == null) {
+                        _chorusState.value = null
+                        return@collectLatest
+                    }
+                    _chorusState.value = ChorusUiState(song.key, null)
+                    val chorus = try {
+                        container.onlineMusicRepository.climax(song)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (playbackState.value.currentSong?.key == song.key) {
+                        _chorusState.value = ChorusUiState(song.key, chorus)
                     }
                 }
         }

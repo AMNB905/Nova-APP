@@ -177,6 +177,9 @@ internal fun PlayerChromeFlightLayer(
     isFavorite: Boolean,
     positionMs: Long,
     durationMs: Long,
+    chorus: com.am.music.data.model.SongChorus? = null,
+    songKey: String? = null,
+    chorusColors: List<Color> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     // 过渡期间盖住整页，避免飞行中的控件或下页控件误触。
@@ -200,6 +203,9 @@ internal fun PlayerChromeFlightLayer(
                 isPlaying = isPlaying,
                 onSeek = {},
                 modifier = Modifier.fillMaxSize(),
+                chorus = chorus,
+                songKey = songKey,
+                chorusColors = chorusColors,
             )
         }
         ChromeReflowSlot(flight, PlayerChromeElement.Transport) {

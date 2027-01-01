@@ -62,6 +62,7 @@ import com.am.music.data.cover.CustomCover
 import com.am.music.playback.PlaybackNotice
 import com.am.music.playback.SoundEffects
 import com.am.music.ui.components.LocalSharedCoverFlight
+import com.am.music.ui.components.rememberUriModel
 import com.am.music.ui.components.SleepTimerDialog
 import com.am.music.ui.components.DownloadDialog
 import com.am.music.ui.components.AmAlertDialog
@@ -101,6 +102,7 @@ fun PlayerScreen(
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val sharedCoverFlight = LocalSharedCoverFlight.current
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val chorusUiState by viewModel.chorusState.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     // 定时剩余显示在 ⋯ 菜单里：设完不用再退回设置页确认它还在跑
     val sleepRemaining by container.sleepTimer.remainingSeconds.collectAsStateWithLifecycle()
@@ -340,6 +342,18 @@ Box(
         }
 
         val activeSong = song
+        val activeChorus = chorusUiState?.takeIf { it.songKey == activeSong?.key }?.chorus
+        // 封面情绪色：和背景取色同源，进度条高潮段按「入口 / 顶点 / 出口」三个角色渐变
+        val activeArtUri = remember(activeSong?.key, activeSong?.artworkUri, customCover?.path) {
+            activeSong?.let { resolveAmArtworkUri(it, customCover) }
+        }
+        val activeCoverModel = rememberUriModel(activeArtUri)
+        val activeCoverPalette = rememberCoverFlowPalette(activeCoverModel)
+        val activeChorusColors = remember(activeCoverPalette) {
+            activeCoverPalette?.colors?.takeIf { it.size >= 5 }?.let { c ->
+                listOf(Color(c[4]), Color(c[1]), Color(c[2]))
+            }.orEmpty()
+        }
         val transitioning = lyricsTransition.currentState != lyricsTransition.targetState
         val coverLayerVisible = !lyricsMode || !lyricsTransition.currentState
         val lyricsLayerVisible = (lyricsMode || lyricsTransition.currentState) && activeSong != null
@@ -438,6 +452,8 @@ Box(
                     },
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
+                    chorus = activeChorus,
+                    chorusColors = activeChorusColors,
                     threeD = cover3D,
                     coverHidden = hideCoverArtwork,
                     prepareState = prepareStates[activeSong.key],
@@ -488,6 +504,8 @@ Box(
                 lyricsSnapshot = viewModel::lyricsSnapshotOf,
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
+                chorus = activeChorus,
+                chorusColors = activeChorusColors,
                 isPlaying = state.isPlaying,
                 isFavorite = isFavorite,
                 speed = state.speed,
@@ -552,6 +570,9 @@ Box(
                 isFavorite = isFavorite,
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
+                chorus = activeChorus,
+                songKey = activeSong.key,
+                chorusColors = activeChorusColors,
                 modifier = Modifier.fillMaxSize(),
             )
         }

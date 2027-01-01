@@ -5,6 +5,7 @@ import com.am.music.data.model.ClipParse
 import com.am.music.data.model.OnlineLyrics
 import com.am.music.data.model.OnlinePlatform
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.SongSource
 import com.am.music.data.model.VideoClip
@@ -373,6 +374,79 @@ internal class MusicCatalogClient(
                     OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> null
                 }
             }.getOrNull()
+        }
+
+    /**
+     * 歌曲高潮段（副歌）。各音源都已在后端补齐 `/api/climax`，这里只负责按平台传参：
+     * QQ 传 songmid、网易传数字 id、酷狗传 hash、波点传 musicId、汽水传 id；
+     * 本地歌曲用「歌名 + 歌手 + 时长」走 QQ 接口里同一条酷狗严格匹配兜底。
+     *
+     * 返回 null 表示这首没有可用高潮信息（接口失败 / 上游没有），进度条按普通形态绘制。
+     * 结果走 [MusicFeedSnapshots] 的会话内新鲜 + 磁盘快照，同一首歌来回切不重复请求。
+     */
+    suspend fun climax(song: Song): SongChorus? =
+        withContext(Dispatchers.IO) {
+            val meta = buildMap {
+                put("name", song.title)
+                put("artist", song.artist)
+                if (song.durationMs > 0L) put("durationMs", song.durationMs.toString())
+            }
+            val platform = song.platform
+            val cacheKey = if (platform == null) "climax-local-${song.key}" else "climax-${song.key}"
+            val body = when (platform) {
+                OnlinePlatform.QQ -> snapshots.cached(
+                    cacheKey = cacheKey,
+                    forceRefresh = false,
+                    path = apiPath("p96"),
+                    params = mapOf("mid" to song.id) + meta,
+                )
+
+                OnlinePlatform.NETEASE -> snapshots.cached(
+                    cacheKey = cacheKey,
+                    forceRefresh = false,
+                    path = apiPath("p97"),
+                    params = mapOf("id" to song.id),
+                )
+
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
+                    val hash = KugouTrackCodec.decode(song.id)?.hash.orEmpty()
+                    if (hash.isBlank()) return@withContext null
+                    snapshots.cached(cacheKey = cacheKey, forceRefresh = false) {
+                        val edition = kugou.pick()
+                        http.request(
+                            kugouClimaxPath(edition),
+                            mapOf("hash" to hash) + meta,
+                        )
+                    }
+                }
+
+                OnlinePlatform.BODIAN -> snapshots.cached(
+                    cacheKey = cacheKey,
+                    forceRefresh = false,
+                    path = apiPath("p100"),
+                    params = mapOf("musicId" to song.id) + meta,
+                )
+
+                OnlinePlatform.QISHUI -> snapshots.cached(
+                    cacheKey = cacheKey,
+                    forceRefresh = false,
+                    path = apiPath("p101"),
+                    params = mapOf("id" to song.id) + meta,
+                )
+
+                // 本地歌曲没有在线音源 id：请求 QQ 接口的元数据匹配，后端会去酷狗做严格同名同歌手匹配
+                null -> if (song.title.isBlank() || song.artist.isBlank()) {
+                    null
+                } else {
+                    snapshots.cached(
+                        cacheKey = cacheKey,
+                        forceRefresh = false,
+                        path = apiPath("p96"),
+                        params = meta,
+                    )
+                }
+            } ?: return@withContext null
+            MusicParsing.chorus(body)
         }
 
     /** 识曲并发用作用域：两路在飞互不拖累，页面取消也不会把已经发出的公共请求打断。 */

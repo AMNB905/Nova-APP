@@ -16,6 +16,7 @@ import com.am.music.data.model.PlayableVariant
 import com.am.music.data.model.RankingBoard
 import com.am.music.data.model.RankingBoards
 import com.am.music.data.model.Song
+import com.am.music.data.model.SongChorus
 import com.am.music.data.model.SongFacts
 import com.am.music.data.model.VideoClip
 import com.am.music.data.settings.SettingsRepository
@@ -145,6 +146,9 @@ interface OnlineMusicRepository {
 
     /** 歌曲资料（百科）：上游没有这条就返回 null。 */
     suspend fun songFacts(song: Song, forceRefresh: Boolean = false): SongFacts?
+
+    /** 歌曲高潮段（副歌）：拿不到返回 null，播放进度条按普通形态显示。 */
+    suspend fun climax(song: Song): SongChorus? = null
 
     /** 真实音质探测：服务端逐档量体积算码率，失败返回 null（调用方自行降级）。 */
     suspend fun qualityReport(song: Song): QualityReport?
@@ -448,6 +452,8 @@ class RemoteOnlineMusicRepository(
 
     override suspend fun songFacts(song: Song, forceRefresh: Boolean): SongFacts? =
         api.songFacts(song, forceRefresh)
+
+    override suspend fun climax(song: Song): SongChorus? = api.climax(song)
 
     override suspend fun qualityReport(song: Song): QualityReport? = api.probeQuality(song)
 

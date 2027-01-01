@@ -55,7 +55,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.am.music.data.model.SongChorus
 import com.am.music.ui.components.coverArtDecodePx
 import com.am.music.ui.components.rememberCoverArtRequest
 import com.am.music.ui.components.rememberSmoothPosition
@@ -374,6 +377,7 @@ internal fun AmPlayerHeader(
 
 /**
  * 进度条：细胶囊轨道，按下变粗一点；拖动时左侧时间实时跟着走，松手才真正 seek。
+ * 有高潮信息时轨道在副歌区间自然隆起（NeriPlayer 同款），点按隆起跳到副歌起点。
  */
 @Composable
 internal fun AmProgressRow(
@@ -382,12 +386,35 @@ internal fun AmProgressRow(
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    chorus: SongChorus? = null,
+    songKey: String? = null,
+    chorusColors: List<Color> = emptyList(),
 ) {
     val smoothPosition = rememberSmoothPosition(positionMs, isPlaying)
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
     val total = durationMs.coerceAtLeast(0L)
     val displayMs = scrubFraction?.let { (it * total).toLong() } ?: smoothPosition.coerceIn(0L, maxOf(total, 0L))
     val fraction = if (total > 0L) (displayMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+    // 点按吸附用「真实播放进度」，不能用拖动预览值：正在副歌里时允许段内微调
+    val playbackFraction = if (total > 0L) {
+        (smoothPosition.coerceIn(0L, total).toFloat() / total).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    // 高潮配色优先跟当前封面走（和 NeriPlayer 的情绪色同一角色：入口 / 顶点 / 出口）；
+    // 取色不可用时退回主题强调色。播放页固定深色底，浅色主题的墨黑 primary 不能直接用。
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val fallbackAccent = if (themePrimary.luminance() < 0.25f) Color.White else themePrimary
+    val accents = remember(chorusColors, fallbackAccent) {
+        chorusColors.filter { it.alpha > 0f }.take(3).ifEmpty { listOf(fallbackAccent) }
+    }
+    val chorusAccent = rememberChorusAccent(
+        trackKey = songKey,
+        durationMs = total,
+        accents = accents,
+        chorus = chorus,
+        enabled = total > 0L,
+    )
     val timeColor by animateColorAsState(
         targetValue = if (scrubFraction != null) Color.White else Color.White.copy(alpha = 0.78f),
         animationSpec = tween(Motion.FAST),
@@ -406,6 +433,11 @@ internal fun AmProgressRow(
             onPreview = { f -> scrubFraction = f },
             onCommit = { f -> onSeek((f * total).toLong()) },
             modifier = Modifier.fillMaxWidth(),
+            chorusAccent = chorusAccent,
+            resolveTap = { downFraction ->
+                chorusAccent?.resolveTap(downFraction, playbackFraction) ?: downFraction
+            },
+            isPlaying = isPlaying,
         )
         Row(
             modifier = Modifier
@@ -466,6 +498,7 @@ internal fun AmTransportRow(
 /**
  * 通用胶囊滑条：细轨道 + 白色已播段；按下时轨道略微变粗。
  * 进度条使用这套手势：按下即预览，拖动持续回调，松手提交。
+ * 有 [chorusAccent] 时轨道在副歌区间隆起，并在松手时把「落点在高潮段里的点按」吸附到高潮起点。
  */
 @Composable
 internal fun AmCapsuleSlider(
@@ -475,6 +508,9 @@ internal fun AmCapsuleSlider(
     height: Dp = 26.dp,
     onPreview: ((Float?) -> Unit)? = null,
     onCommit: (Float) -> Unit,
+    chorusAccent: ChorusAccent? = null,
+    resolveTap: ((Float) -> Float)? = null,
+    isPlaying: Boolean = false,
 ) {
     var pressed by remember { mutableStateOf(false) }
     val thickness by animateDpAsState(
@@ -484,6 +520,10 @@ internal fun AmCapsuleSlider(
     )
     val latestPreview by rememberUpdatedState(onPreview)
     val latestCommit by rememberUpdatedState(onCommit)
+    val latestResolveTap by rememberUpdatedState(resolveTap)
+    val chorusPhase = rememberChorusPhase(isPlaying = isPlaying, active = chorusAccent != null)
+    val chorusBasePath = remember { Path() }
+    val chorusActivePath = remember { Path() }
     Canvas(
         modifier = modifier
             .height(height)
@@ -492,43 +532,72 @@ internal fun AmCapsuleSlider(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     pressed = true
-                    var f = (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val width = size.width.coerceAtLeast(1)
+                    val downFraction = (down.position.x / width).coerceIn(0f, 1f)
+                    var f = downFraction
+                    var dragged = false
+                    val slop = viewConfiguration.touchSlop
                     latestPreview?.invoke(f)
                     down.consume()
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        if (!dragged && (change.position - down.position).getDistance() > slop) {
+                            dragged = true
+                        }
+                        f = (change.position.x / width).coerceIn(0f, 1f)
                         latestPreview?.invoke(f)
                         change.consume()
                     }
                     pressed = false
                     latestPreview?.invoke(null)
-                    latestCommit(f)
+                    val resolver = latestResolveTap
+                    val commit = if (!dragged && resolver != null) resolver(downFraction) else f
+                    latestCommit(commit)
                 }
             },
     ) {
         val w = size.width
         val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
         val bar = thickness.toPx()
-        val cy = h / 2f
-        val radius = CornerRadius(bar / 2f, bar / 2f)
+        val half = bar / 2f
         val alpha = if (enabled) 1f else 0.35f
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.30f * alpha),
-            topLeft = Offset(0f, cy - bar / 2f),
-            size = Size(w, bar),
-            cornerRadius = radius,
+        val activeColor = Color.White.copy(alpha = 0.95f * alpha)
+        val inactiveColor = Color.White.copy(alpha = 0.30f * alpha)
+        val chorusInk = chorusAccent?.ink(
+            size = Size(w, h),
+            density = this,
+            ink = SeekTrackInk(active = activeColor, inactive = inactiveColor),
         )
-        val fill = w * fraction.coerceIn(0f, 1f)
-        if (fill > 0f) {
+        if (chorusInk != null) {
+            drawFlatChorusTrack(
+                progress = fraction,
+                phase = chorusPhase(),
+                half = half,
+                chorus = chorusInk,
+                basePath = chorusBasePath,
+                activePath = chorusActivePath,
+            )
+        } else {
+            val cy = h / 2f
+            val radius = CornerRadius(half, half)
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.95f * alpha),
-                topLeft = Offset(0f, cy - bar / 2f),
-                size = Size(fill, bar),
+                color = inactiveColor,
+                topLeft = Offset(0f, cy - half),
+                size = Size(w, bar),
                 cornerRadius = radius,
             )
+            val fill = w * fraction.coerceIn(0f, 1f)
+            if (fill > 0f) {
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset(0f, cy - half),
+                    size = Size(fill, bar),
+                    cornerRadius = radius,
+                )
+            }
         }
     }
 }
