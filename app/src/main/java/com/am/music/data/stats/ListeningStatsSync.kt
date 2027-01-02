@@ -31,7 +31,12 @@ class ListeningStatsSync(
     private val mutex = Mutex()
     private val started = AtomicBoolean(false)
     private val retryScheduled = AtomicBoolean(false)
-    private val remoteDurations = HashMap<Triple<String, Int, String>, Long>()
+    private data class RemoteState(
+        val durationMs: Long = 0L,
+        val playCount: Int = 0,
+        val firstPlayedAt: Long = 0L,
+    )
+    private val remoteStates = HashMap<Triple<String, Int, String>, RemoteState>()
     private var remoteOwner: String? = null
 
     @Volatile
@@ -48,7 +53,7 @@ class ListeningStatsSync(
                     if (uid.isBlank()) {
                         mutex.withLock {
                             remoteOwner = null
-                            remoteDurations.clear()
+                            remoteStates.clear()
                             lastFullSyncAt = 0L
                         }
                     } else {
@@ -83,9 +88,9 @@ class ListeningStatsSync(
             if (accounts.session.value?.id != uid) return@withLock
             repository.mergeRemote(remote)
 
-            remoteDurations.clear()
+            remoteStates.clear()
             for (item in remote) {
-                remoteDurations[item.key] = item.durationMs
+                remoteStates[item.key] = RemoteState(item.durationMs, item.playCount, item.firstPlayedAt)
             }
             remoteOwner = uid
             lastFullSyncAt = System.currentTimeMillis()
@@ -114,17 +119,33 @@ class ListeningStatsSync(
     /** 由调用方持锁调用。返回是否全部上传成功。 */
     private suspend fun uploadDiffLocked(uid: String, local: List<ListenStatRecord>): Boolean {
         val diff = local
-            .filter { it.durationMs > (remoteDurations[it.key] ?: 0L) }
+            .filter { item ->
+                val remote = remoteStates[item.key]
+                remote == null ||
+                    item.durationMs > remote.durationMs ||
+                    item.playCount > remote.playCount ||
+                    (item.firstPlayedAt > 0L && (remote.firstPlayedAt == 0L || item.firstPlayedAt < remote.firstPlayedAt))
+            }
             .map { it.toCloud() }
         if (diff.isEmpty()) return true
         for (chunk in diff.chunked(UPLOAD_BATCH_SIZE)) {
             val uploaded = accounts.uploadListeningStats(chunk).getOrNull() ?: return false
             if (accounts.session.value?.id != uid) return false
             if (uploaded <= 0) return false
-            // 服务端按 same key 取 GREATEST，成功即可把远端基准推进到当前值。
+            // 服务端按时长/次数取 GREATEST、首次播放取最早值，成功即可推进远端基准。
             for (item in chunk) {
-                val prev = remoteDurations[item.key] ?: 0L
-                if (item.durationMs > prev) remoteDurations[item.key] = item.durationMs
+                val prev = remoteStates[item.key]
+                val first = when {
+                    prev != null && prev.firstPlayedAt > 0L && item.firstPlayedAt > 0L ->
+                        minOf(prev.firstPlayedAt, item.firstPlayedAt)
+                    prev != null && prev.firstPlayedAt > 0L -> prev.firstPlayedAt
+                    else -> item.firstPlayedAt
+                }
+                remoteStates[item.key] = RemoteState(
+                    durationMs = maxOf(prev?.durationMs ?: 0L, item.durationMs),
+                    playCount = maxOf(prev?.playCount ?: 0, item.playCount),
+                    firstPlayedAt = first,
+                )
             }
         }
         return true
@@ -138,7 +159,7 @@ class ListeningStatsSync(
             repository.clear()
         }
         prefs.edit().putString(KEY_OWNER, uid).apply()
-        remoteDurations.clear()
+        remoteStates.clear()
         remoteOwner = null
         lastFullSyncAt = 0L
     }

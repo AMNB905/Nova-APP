@@ -35,6 +35,7 @@ class ListeningStatsTracker(
     }
 
     private suspend fun runLoop() {
+        var countedKey: String? = null
         while (currentCoroutineContext().isActive) {
             // 没在播就挂起，别再每秒醒一次空转耗电
             val started = playbackManager.state.first { state ->
@@ -42,6 +43,12 @@ class ListeningStatsTracker(
             }
             var song = started.currentSong ?: continue
             var lastAtElapsed = SystemClock.elapsedRealtime()
+            var lastPositionMs = started.positionMs
+            // 回忆坐标：换到一首新歌才计一次播放；暂停后继续同一首不重复计。
+            if (song.key != countedKey) {
+                countedKey = song.key
+                runCatching { repository.recordPlay(song) }
+            }
 
             while (currentCoroutineContext().isActive) {
                 // 等下一个 1 秒采样点，或者更早点被切歌/暂停叫醒
@@ -60,12 +67,31 @@ class ListeningStatsTracker(
                     runCatching { repository.record(song, wall, forceFlush = false) }
                 }
 
-                if (changed == null) continue
+                if (changed == null) {
+                    // 单曲循环 / 手动拖回开头：同一首歌从头再播一遍，再记一次播放。
+                    val now = playbackManager.state.value
+                    val position = now.positionMs
+                    if (now.currentSong?.key == song.key && now.isPlaying && now.playWhenReady &&
+                        lastPositionMs - position > 3_000L && position < 3_000L
+                    ) {
+                        runCatching { repository.recordPlay(song) }
+                    }
+                    lastPositionMs = position
+                    continue
+                }
 
                 runCatching { repository.flush() }
                 val nextSong = changed.currentSong
-                if (!changed.isPlaying || !changed.playWhenReady || nextSong == null) break
+                if (!changed.isPlaying || !changed.playWhenReady || nextSong == null) {
+                    if (nextSong == null) countedKey = null
+                    break
+                }
                 song = nextSong
+                lastPositionMs = changed.positionMs
+                if (nextSong.key != countedKey) {
+                    countedKey = nextSong.key
+                    runCatching { repository.recordPlay(nextSong) }
+                }
             }
         }
     }

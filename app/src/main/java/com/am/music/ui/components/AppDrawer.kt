@@ -203,6 +203,17 @@ fun AppDrawerContent(
             )
 
             DividerLine()
+            // 回忆坐标：优先展示当前歌曲，没有播放时由页面自动挑最常听的一首
+            DrawerEntryRow(
+                label = "回忆坐标",
+                subtitle = "这首歌和你的故事",
+                onClick = {
+                    // key 为空时页面会自动取当前播放歌曲，没在播放则挑最常听的一首
+                    onNavigate(Screen.MemoryCoordinates)
+                },
+            )
+
+            DividerLine()
             DrawerEntryRow(
                 label = "好友",
                 subtitle = user?.let { "${it.friendsCount} 位好友" },

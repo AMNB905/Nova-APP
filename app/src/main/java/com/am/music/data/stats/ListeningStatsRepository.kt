@@ -77,8 +77,56 @@ class ListeningStatsRepository(
         mutex.withLock { flushLocked() }
     }
 
+    /**
+     * 回忆坐标：一首歌开始播放时记一次播放。
+     * 只改当前小时的桶（新插入的桶时长先记 0，随后按秒采样再累加）。
+     */
+    suspend fun recordPlay(song: Song, atWallMs: Long = System.currentTimeMillis()) {
+        if (song.key.isBlank()) return
+        mutex.withLock {
+            val zoned = Instant.ofEpochMilli(atWallMs).atZone(zoneId)
+            dao.recordPlay(
+                dayKey = zoned.toLocalDate().toString(),
+                hour = zoned.hour,
+                songKey = song.key,
+                title = song.title.trim().ifBlank { "未知歌曲" },
+                artist = song.artist.trim().ifBlank { "未知歌手" },
+                album = song.album,
+                coverUrl = song.artworkUri?.toString(),
+                uri = song.uri.toString().takeIf { song.uri != Uri.EMPTY },
+                playedAt = atWallMs,
+            )
+        }
+    }
+
     /** 当前全部统计桶：云端同步时与服务器快照做比较和合并。 */
     suspend fun allRecords(): List<ListenStatRecord> = dao.getAll().map { it.toRecord() }
+
+    /**
+     * 单曲回忆坐标的本地明细（不含红心时间与全站对比，交给页面合并）。
+     * 没有任何记录返回 null。
+     */
+    suspend fun songMemory(songKey: String): SongMemory? {
+        if (songKey.isBlank()) return null
+        flush()
+        return SongMemoryCalculator.build(dao.getAll().map { it.toRecord() }, songKey, zoneId = zoneId)
+    }
+
+    /** 没有指定歌曲时，挑一首最值得看的：播放次数最多（旧数据按时长），再按最近播放。 */
+    suspend fun highlightSongKey(): String? {
+        flush()
+        val rows = dao.getAll().filter { it.songKey.isNotBlank() && (it.durationMs > 0 || it.playCount > 0) }
+        if (rows.isEmpty()) return null
+        return rows.groupBy { it.songKey }.maxWithOrNull(
+            compareBy<Map.Entry<String, List<ListenStatEntity>>> { entry ->
+                entry.value.sumOf { it.playCount.toLong() }
+            }.thenBy { entry ->
+                entry.value.sumOf { it.durationMs }
+            }.thenBy { entry ->
+                entry.value.maxOf { it.lastPlayedAt }
+            }
+        )?.key
+    }
 
     /**
      * 单曲本机收听摘要：先把内存里尚未落库的几秒刷进去，再按 songKey 聚合。
@@ -91,29 +139,43 @@ class ListeningStatsRepository(
         if (rows.isEmpty()) return null
         var total = 0L
         var last = 0L
-        var first = Long.MAX_VALUE
+        var preciseFirst = Long.MAX_VALUE
+        var fallbackFirst = Long.MAX_VALUE
+        var plays = 0
         for (row in rows) {
             total += row.durationMs
+            plays += row.playCount
             if (row.lastPlayedAt > last) last = row.lastPlayedAt
-            val start = runCatching {
-                java.time.LocalDate.parse(row.dayKey)
-                    .atTime(row.hour, 0)
-                    .atZone(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
-            }.getOrDefault(row.lastPlayedAt)
-            if (start < first) first = start
+            if (row.firstPlayedAt > 0L) {
+                if (row.firstPlayedAt < preciseFirst) preciseFirst = row.firstPlayedAt
+            } else {
+                val start = runCatching {
+                    java.time.LocalDate.parse(row.dayKey)
+                        .atTime(row.hour, 0)
+                        .atZone(zoneId)
+                        .toInstant()
+                        .toEpochMilli()
+                }.getOrDefault(row.lastPlayedAt)
+                if (start < fallbackFirst) fallbackFirst = start
+            }
         }
-        if (total <= 0L && first == Long.MAX_VALUE) return null
+        val first = when {
+            preciseFirst != Long.MAX_VALUE && fallbackFirst != Long.MAX_VALUE -> minOf(preciseFirst, fallbackFirst)
+            preciseFirst != Long.MAX_VALUE -> preciseFirst
+            fallbackFirst != Long.MAX_VALUE -> fallbackFirst
+            else -> last
+        }
+        if (total <= 0L && last <= 0L && plays <= 0) return null
         return SongListenSummary(
             totalListenMs = total,
-            firstPlayedAt = if (first == Long.MAX_VALUE) last else first,
+            firstPlayedAt = first,
             lastPlayedAt = last,
+            playCount = if (plays > 0) plays else if (total > 0L) 1 else 0,
         )
     }
 
     /**
-     * 把云端快照合并进本地：同一个「日期 + 小时 + 歌曲」桶取较大的累计时长。
+     * 把云端快照合并进本地：同一桶按时长、播放次数取较大值，首次播放取最早值。
      * 删除 App 重装后本地为空，云端记录会完整落回；重复同步不会重复累加。
      */
     suspend fun mergeRemote(remote: List<CloudListenStat>): Int {
@@ -123,7 +185,7 @@ class ListeningStatsRepository(
             val local = dao.getAll().associateBy { Triple(it.dayKey, it.hour, it.songKey) }
             val changed = ArrayList<ListenStatEntity>()
             for (item in remote) {
-                if (item.durationMs <= 0L || item.songKey.isBlank()) continue
+                if ((item.durationMs <= 0L && item.playCount <= 0) || item.songKey.isBlank()) continue
                 val key = item.key
                 val current = local[key]
                 if (current == null) {
@@ -136,23 +198,38 @@ class ListeningStatsRepository(
                         album = item.album,
                         coverUrl = item.coverUrl?.takeIf { it.isNotBlank() },
                         uri = null,
-                        durationMs = item.durationMs,
+                        durationMs = item.durationMs.coerceAtLeast(0L),
                         lastPlayedAt = item.lastPlayedAt,
+                        playCount = item.playCount.coerceAtLeast(0),
+                        firstPlayedAt = item.firstPlayedAt.coerceAtLeast(0L),
                     )
-                } else if (item.durationMs > current.durationMs) {
-                    val useRemoteMeta = item.lastPlayedAt >= current.lastPlayedAt
-                    changed += current.copy(
-                        durationMs = item.durationMs,
-                        title = if (useRemoteMeta) item.title.trim().ifBlank { current.title } else current.title,
-                        artist = if (useRemoteMeta) item.artist.trim().ifBlank { current.artist } else current.artist,
-                        album = if (useRemoteMeta) item.album else current.album,
-                        coverUrl = if (useRemoteMeta) {
-                            item.coverUrl?.takeIf { it.isNotBlank() } ?: current.coverUrl
-                        } else {
-                            current.coverUrl ?: item.coverUrl?.takeIf { it.isNotBlank() }
-                        },
+                } else {
+                    val mergedFirst = when {
+                        current.firstPlayedAt > 0L && item.firstPlayedAt > 0L -> minOf(current.firstPlayedAt, item.firstPlayedAt)
+                        current.firstPlayedAt > 0L -> current.firstPlayedAt
+                        else -> item.firstPlayedAt
+                    }
+                    val merged = current.copy(
+                        durationMs = maxOf(current.durationMs, item.durationMs),
+                        playCount = maxOf(current.playCount, item.playCount),
+                        firstPlayedAt = mergedFirst,
                         lastPlayedAt = maxOf(current.lastPlayedAt, item.lastPlayedAt),
                     )
+                    if (merged.durationMs != current.durationMs || merged.playCount != current.playCount) {
+                        val useRemoteMeta = item.lastPlayedAt >= current.lastPlayedAt
+                        changed += merged.copy(
+                            title = if (useRemoteMeta) item.title.trim().ifBlank { current.title } else current.title,
+                            artist = if (useRemoteMeta) item.artist.trim().ifBlank { current.artist } else current.artist,
+                            album = if (useRemoteMeta) item.album else current.album,
+                            coverUrl = if (useRemoteMeta) {
+                                item.coverUrl?.takeIf { it.isNotBlank() } ?: current.coverUrl
+                            } else {
+                                current.coverUrl ?: item.coverUrl?.takeIf { it.isNotBlank() }
+                            },
+                        )
+                    } else if (merged != current) {
+                        changed += merged
+                    }
                 }
             }
             if (changed.isNotEmpty()) dao.insertAll(changed)
@@ -225,4 +302,6 @@ internal fun ListenStatEntity.toRecord(): ListenStatRecord = ListenStatRecord(
     coverUrl = coverUrl,
     durationMs = durationMs,
     lastPlayedAt = lastPlayedAt,
+    playCount = playCount,
+    firstPlayedAt = firstPlayedAt,
 )

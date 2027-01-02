@@ -145,6 +145,10 @@ fun SongEncyclopediaDialog(
                                 container.openArtist(artist.platform, artist.id, artist.name)
                                 onDismiss()
                             },
+                            onOpenMemory = {
+                                container.openMemoryCoordinates(song.key)
+                                onDismiss()
+                            },
                             onOpenPlaylist = { item ->
                                 val target = OnlinePlaylist(
                                     id = item.id,
@@ -206,6 +210,7 @@ private fun SongEncyclopediaBody(
     onPlaySimilar: (Int, List<Song>) -> Unit,
     onOpenArtist: (EncyclopediaArtist) -> Unit,
     onOpenPlaylist: (EncyclopediaPlaylist) -> Unit,
+    onOpenMemory: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -215,7 +220,7 @@ private fun SongEncyclopediaBody(
         item(key = "hero") { EncyclopediaHero(info) }
         item(key = "detail") { EncyclopediaDetailSection(info) }
         listen?.let { summary ->
-            item(key = "listen") { EncyclopediaListeningSection(summary) }
+            item(key = "listen") { EncyclopediaListeningSection(summary, onOpenMemory) }
         }
         info.artist?.let { artist ->
             item(key = "artist") {
@@ -341,18 +346,45 @@ private fun EncyclopediaDetailSection(info: SongEncyclopedia) {
 }
 
 @Composable
-private fun EncyclopediaListeningSection(summary: SongListenSummary) {
-    if (summary.totalListenMs <= 0L) return
+private fun EncyclopediaListeningSection(summary: SongListenSummary, onOpenMemory: () -> Unit) {
+    if (summary.totalListenMs <= 0L && summary.playCount <= 0) return
     EncyclopediaSection(title = "听歌记录", icon = Icons.Outlined.Headphones) {
         EncyclopediaRow("首次聆听", formatListenDate(summary.firstPlayedAt))
+        EncyclopediaRow(
+            "累计播放",
+            if (summary.playCount > 0) "${summary.playCount} 次" else "—",
+        )
         EncyclopediaRow("累计收听", formatListenDuration(summary.totalListenMs))
         EncyclopediaRow("最近聆听", formatListenDate(summary.lastPlayedAt))
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "来自本机听歌统计",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Spacer(Modifier.height(10.dp))
+        // 回忆坐标入口：把这几个数字展开成「这首歌和你的故事」
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radius.Control))
+                .clickable(onClick = onOpenMemory)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "查看回忆坐标",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "来自听歌统计 · 云端同步",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

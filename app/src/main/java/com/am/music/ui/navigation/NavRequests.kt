@@ -9,4 +9,7 @@ sealed interface NavRequest {
         val artistId: String,
         val name: String,
     ) : NavRequest
+
+    /** 打开某首歌的回忆坐标；songKey 为空时由页面自动挑最近/最常听的一首。 */
+    data class Memory(val songKey: String) : NavRequest
 }

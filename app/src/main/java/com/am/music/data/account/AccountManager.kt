@@ -421,6 +421,10 @@ class AccountManager(
         items: List<com.am.music.data.stats.CloudListenStat>,
     ): Result<Int> = guarded { api.uploadListeningStats(it, items) }
 
+    /** 回忆坐标：云端单曲记录，登录且重装后用来恢复完整故事与全站对比。 */
+    suspend fun fetchSongMemory(songKey: String): Result<com.am.music.data.stats.CloudSongMemory> =
+        guarded { api.songMemory(it, songKey) }
+
     /** 持久化的房间邀请（服务端 invites.json，跨设备可见）。 */
     suspend fun roomInvitations(): Result<List<RoomInvitation>> = guarded { api.roomInvitations(it) }
 
@@ -905,7 +909,9 @@ class AccountManager(
         for (songJson in merged.favoriteSongs) {
             val song = CloudLibraryCodec.songFromJson(songJson) ?: continue
             if (song.key in existing) continue
-            favoritesRepository.addFavorite(song.toFavoriteEntity())
+            val addedAt = CloudLibraryCodec.favoriteAddedAt(songJson)
+            val entity = song.toFavoriteEntity()
+            favoritesRepository.addFavorite(if (addedAt > 0L) entity.copy(addedAt = addedAt) else entity)
             existing.add(song.key)
         }
         return imported

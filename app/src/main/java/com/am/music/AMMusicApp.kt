@@ -66,6 +66,10 @@ class AppContainer(context: Context, imageLoader: ImageLoader) {
         navRequests.tryEmit(com.am.music.ui.navigation.NavRequest.Artist(platform, artistId, name))
     }
 
+    fun openMemoryCoordinates(songKey: String) {
+        navRequests.tryEmit(com.am.music.ui.navigation.NavRequest.Memory(songKey))
+    }
+
     val localMusicRepository = LocalMusicRepository(context)
     val settingsRepository = SettingsRepository(context)
     val securitySession = SecuritySession(context, MusicApi.BASE_URL)

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DownloadEntity::class,
         ListenStatEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -131,6 +131,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 8 → 9：回忆坐标——听歌统计桶补播放次数与首次播放时刻，旧行默认 0。 */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `listen_stats` ADD COLUMN `playCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listen_stats` ADD COLUMN `firstPlayedAt` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "am_music.db")
                 .addMigrations(
@@ -141,6 +149,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

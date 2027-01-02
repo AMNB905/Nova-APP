@@ -654,7 +654,8 @@ class AccountApi(
                 val songKey = o.optString("songKey")
                 val hour = o.optInt("hour", -1)
                 val durationMs = o.optLong("durationMs", 0L)
-                if (dayKey.isBlank() || songKey.isBlank() || hour !in 0..23 || durationMs <= 0L) continue
+                val playCount = o.optInt("playCount", 0)
+                if (dayKey.isBlank() || songKey.isBlank() || hour !in 0..23 || (durationMs <= 0L && playCount <= 0)) continue
                 add(
                     com.am.music.data.stats.CloudListenStat(
                         dayKey = dayKey,
@@ -666,13 +667,15 @@ class AccountApi(
                         coverUrl = o.optString("coverUrl").takeIf { it.isNotBlank() },
                         durationMs = durationMs,
                         lastPlayedAt = o.optLong("lastPlayedAt", 0L),
+                        playCount = playCount,
+                        firstPlayedAt = o.optLong("firstPlayedAt", 0L),
                     )
                 )
             }
         }
     }
 
-    /** 上传本地听歌统计桶（服务端按桶取较大时长合并，重复上传幂等）。 */
+    /** 上传本地听歌统计桶（服务端按时长/播放次数取较大值合并，重复上传幂等）。 */
     suspend fun uploadListeningStats(
         token: String,
         items: List<com.am.music.data.stats.CloudListenStat>,
@@ -690,6 +693,8 @@ class AccountApi(
                     .put("coverUrl", item.coverUrl.orEmpty())
                     .put("durationMs", item.durationMs)
                     .put("lastPlayedAt", item.lastPlayedAt)
+                    .put("playCount", item.playCount)
+                    .put("firstPlayedAt", item.firstPlayedAt)
             )
         }
         val json = postJson(
@@ -698,6 +703,12 @@ class AccountApi(
             token,
         )
         return json.optInt("count", 0)
+    }
+
+    /** 回忆坐标：云端单曲记录（首次播放 / 累计次数 / 常听时段 / 红心时间 / 全站对比）。 */
+    suspend fun songMemory(token: String, songKey: String): com.am.music.data.stats.CloudSongMemory {
+        val json = getJson("$ENDPOINT?action=song-memory&songKey=${encode(songKey)}", token)
+        return com.am.music.data.stats.CloudSongMemory.fromJson(json)
     }
 
     // ── 一起听房内聊天 ──────────────────────────────────────

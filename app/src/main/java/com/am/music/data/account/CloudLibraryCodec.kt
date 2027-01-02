@@ -63,7 +63,12 @@ object CloudLibraryCodec {
         put("is_vip", false)
         put("is_invalid", false)
         put("source", entity.platform ?: LOCAL_SOURCE)
+        // 回忆坐标「红心时间」：跟着云库一起走，重装/换机后仍能还原最初收藏的时刻。
+        if (entity.addedAt > 0L) put("addedAt", entity.addedAt)
     }
+
+    /** 从云库收藏 JSON 还原最初收藏时间（老数据没有该字段返回 0）。 */
+    fun favoriteAddedAt(song: JSONObject): Long = song.optLong("addedAt", 0L).coerceAtLeast(0L)
 
     /** 歌单里的曲目行 → 服务端 song JSON。 */
     fun playlistSongToJson(entity: com.am.music.data.db.PlaylistSongEntity): JSONObject = JSONObject().apply {

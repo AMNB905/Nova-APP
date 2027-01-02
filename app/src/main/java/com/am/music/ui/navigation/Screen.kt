@@ -52,6 +52,12 @@ sealed class Screen(val route: String) {
     data object Favorites : Screen("favorites")
     data object Recent : Screen("recent")
     data object ListeningStats : Screen("listening-stats")
+    /** 回忆坐标：单曲的首次播放、累计次数、红心时间、常听时段等。 */
+    data object MemoryCoordinates : Screen("memory?key={key}") {
+        override val navRoute: String get() = routeFor()
+        fun routeFor(songKey: String = ""): String =
+            "memory?key=${android.net.Uri.encode(songKey)}"
+    }
     data object LyricsCache : Screen("lyrics-cache")
     data object PlaylistDetail : Screen("playlist/{playlistId}") {
         fun routeFor(playlistId: Long) = "playlist/$playlistId"

@@ -23,6 +23,8 @@ data class ListenStatRecord(
     val coverUrl: String? = null,
     val durationMs: Long,
     val lastPlayedAt: Long,
+    val playCount: Int = 0,
+    val firstPlayedAt: Long = 0,
 )
 
 /** 单曲本机听歌统计摘要（歌曲百科「听歌记录」用）。 */
@@ -30,6 +32,7 @@ data class SongListenSummary(
     val totalListenMs: Long,
     val firstPlayedAt: Long,
     val lastPlayedAt: Long,
+    val playCount: Int = 0,
 )
 
 /** 统计桶主键：日期 + 小时 + 歌曲。 */
@@ -47,6 +50,8 @@ data class CloudListenStat(
     val coverUrl: String? = null,
     val durationMs: Long,
     val lastPlayedAt: Long,
+    val playCount: Int = 0,
+    val firstPlayedAt: Long = 0,
 ) {
     val key: Triple<String, Int, String> get() = Triple(dayKey, hour, songKey)
 }
@@ -61,6 +66,8 @@ fun ListenStatRecord.toCloud(): CloudListenStat = CloudListenStat(
     coverUrl = coverUrl,
     durationMs = durationMs,
     lastPlayedAt = lastPlayedAt,
+    playCount = playCount,
+    firstPlayedAt = firstPlayedAt,
 )
 
 fun CloudListenStat.toRecord(): ListenStatRecord = ListenStatRecord(
@@ -73,6 +80,8 @@ fun CloudListenStat.toRecord(): ListenStatRecord = ListenStatRecord(
     coverUrl = coverUrl,
     durationMs = durationMs,
     lastPlayedAt = lastPlayedAt,
+    playCount = playCount,
+    firstPlayedAt = firstPlayedAt,
 )
 
 data class StatsDateRange(val start: LocalDate, val end: LocalDate)

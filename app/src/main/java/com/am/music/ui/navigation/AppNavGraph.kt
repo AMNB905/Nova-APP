@@ -50,6 +50,7 @@ import com.am.music.ui.ranking.RankingScreen
 import com.am.music.ui.recognize.RecognizeScreen
 import com.am.music.ui.recent.RecentScreen
 import com.am.music.ui.stats.ListeningStatsScreen
+import com.am.music.ui.stats.SongMemoryScreen
 import com.am.music.ui.social.ChatScreen
 import com.am.music.ui.social.MessagesScreen
 import com.am.music.ui.social.UserProfileScreen
@@ -94,6 +95,7 @@ fun AppNavGraph(
                 is NavRequest.Artist -> navController.navigate(
                     Screen.Artist.routeFor(request.platform.key, request.artistId, request.name),
                 )
+                is NavRequest.Memory -> navController.navigate(Screen.MemoryCoordinates.routeFor(request.songKey))
             }
         }
     }
@@ -271,6 +273,16 @@ fun AppNavGraph(
         composable(Screen.ListeningStats.route) {
             ListeningStatsScreen(
                 container = container,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(
+            route = Screen.MemoryCoordinates.route,
+            arguments = listOf(navArgument("key") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            SongMemoryScreen(
+                container = container,
+                songKey = entry.arguments?.getString("key").orEmpty(),
                 onBack = { navController.popBackStack() },
             )
         }
