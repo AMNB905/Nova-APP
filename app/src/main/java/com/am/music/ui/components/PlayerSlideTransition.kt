@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,12 +27,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.am.music.ui.player.CoverReflectionGap
 import com.am.music.ui.player.CoverReflectionHeightRatio
+import com.am.music.ui.player.FlyingCoverBitmapReflection
 import com.am.music.ui.player.coverReflectionAlpha
 import com.am.music.ui.theme.Motion
 import kotlinx.coroutines.coroutineScope
@@ -201,8 +201,6 @@ internal fun PlayerSlideTransition(
     val reflectionGapBasePx = with(density) { CoverReflectionGap.toPx() }
     val geometry = remember { SlideGeometry() }
     val coverPath = remember { Path() }
-    val reflectionPath = remember { Path() }
-    val latestShowReflection by rememberUpdatedState(showReflection)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -222,6 +220,53 @@ internal fun PlayerSlideTransition(
         ) {
             content()
         }
+        // 飞行倒影用和封面页倒影完全相同的 Compose 绘制阶段翻转，避免 Canvas 负缩放带来的方向差异。
+        // 放在封面飞行 Canvas 之前，保证倒影垫在封面主体下面。
+        if (showReflection) {
+            val shared = flight
+            if (shared != null) {
+                val bitmap = shared.linkedBitmap
+                val targetSidePx = shared.targetCoordinates
+                    ?.takeIf { it.isAttached }
+                    ?.size?.width
+                    ?.coerceAtLeast(1)
+                    ?: bitmap?.width?.coerceAtLeast(1)
+                    ?: 0
+                if (bitmap != null && targetSidePx > 0) {
+                    val baseSideDp = with(density) { targetSidePx.toDp() }
+                    Box(
+                        modifier = Modifier
+                            .width(baseSideDp)
+                            .height(baseSideDp * CoverReflectionHeightRatio)
+                            .graphicsLayer {
+                                val from = shared.miniCoverBounds?.translate(-geometry.origin)
+                                val to = geometry.pageCover(shared, pageProgress.value)
+                                val p = flightProgress.value.coerceIn(0f, 1f)
+                                if (from == null || to == null || !shared.linked || !shared.hidesCovers) {
+                                    alpha = 0f
+                                    return@graphicsLayer
+                                }
+                                val rect = lerp(from, to.bounds, p)
+                                val targetWidth = to.bounds.width.coerceAtLeast(1f)
+                                val scale = rect.width / targetSidePx.toFloat()
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = rect.left
+                                translationY = rect.bottom +
+                                    reflectionGapBasePx * (rect.width / targetWidth)
+                                alpha = coverReflectionAlpha(p)
+                            }
+                    ) {
+                        FlyingCoverBitmapReflection(
+                            bitmap = bitmap,
+                            baseSidePx = targetSidePx,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
             if (flight?.linked != true || !flight.hidesCovers) return@Canvas
             val p = flightProgress.value.coerceIn(0f, 1f)
@@ -237,13 +282,8 @@ internal fun PlayerSlideTransition(
                 rect = rect,
                 cornerPx = corner,
                 smoothing = smoothing,
-                showReflection = latestShowReflection,
-                progress = p,
-                gapBasePx = reflectionGapBasePx,
-                targetWidth = to.bounds.width.coerceAtLeast(1f),
                 turn = to.turn * p,
                 coverPath = coverPath,
-                reflectionPath = reflectionPath,
             )
         }
     }
@@ -288,56 +328,9 @@ private fun DrawScope.drawFlightArtwork(
     rect: Rect,
     cornerPx: Float,
     smoothing: Float,
-    showReflection: Boolean,
-    progress: Float,
-    gapBasePx: Float,
-    targetWidth: Float,
     turn: Float,
     coverPath: Path,
-    reflectionPath: Path,
 ) {
-    if (showReflection) {
-        val alpha = coverReflectionAlpha(progress)
-        if (alpha > 0f) {
-            val side = minOf(rect.width, rect.height)
-            val reflectionHeight = side * CoverReflectionHeightRatio
-            val reflectionTop = rect.bottom + gapBasePx * (rect.width / targetWidth)
-            if (reflectionHeight > 1f && reflectionTop < size.height) {
-                val corner = cornerPx.coerceIn(0f, reflectionHeight * 0.5f)
-                reflectionPath.reset()
-                reflectionPath.addRoundRect(
-                    RoundRect(
-                        rect = Rect(0f, 0f, rect.width, reflectionHeight),
-                        topLeft = CornerRadius(corner),
-                        topRight = CornerRadius(corner),
-                    )
-                )
-                val canvas = drawContext.canvas
-                canvas.saveLayer(
-                    Rect(rect.left, reflectionTop, rect.right, reflectionTop + reflectionHeight),
-                    Paint()
-                )
-                translate(rect.left, reflectionTop) {
-                    clipPath(reflectionPath) {
-                        scale(scaleX = 1f, scaleY = -1f, pivot = Offset(rect.width / 2f, side / 2f)) {
-                            drawBitmapCropped(bitmap, Rect(0f, 0f, rect.width, side))
-                        }
-                    }
-                }
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.30f * alpha),
-                        0.40f to Color.Black.copy(alpha = 0.10f * alpha),
-                        1f to Color.Transparent,
-                    ),
-                    topLeft = Offset(rect.left, reflectionTop),
-                    size = Size(rect.width, reflectionHeight),
-                    blendMode = BlendMode.DstIn,
-                )
-                canvas.restore()
-            }
-        }
-    }
     coverPath.reset()
     coverPath.addSmoothedRoundRect(rect.width, rect.height, cornerPx, smoothing)
     translate(rect.left, rect.top) {
@@ -366,21 +359,6 @@ private fun DrawScope.drawFlightArtwork(
             }
         }
     }
-}
-
-private fun DrawScope.drawBitmapCropped(bitmap: ImageBitmap, dst: Rect) {
-    if (dst.width <= 1f || dst.height <= 1f) return
-    val (srcOffset, srcSize) = centerCrop(bitmap, dst.size)
-    drawImage(
-        image = bitmap,
-        srcOffset = srcOffset,
-        srcSize = srcSize,
-        dstOffset = IntOffset(dst.left.roundToInt(), dst.top.roundToInt()),
-        dstSize = IntSize(
-            dst.width.roundToInt().coerceAtLeast(1),
-            dst.height.roundToInt().coerceAtLeast(1),
-        )
-    )
 }
 
 // ---- 改自 NeriPlayer ContinuousRoundedCornerShape.kt，供 Canvas 飞行封面画连续圆角 ----

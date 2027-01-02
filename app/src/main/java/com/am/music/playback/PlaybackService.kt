@@ -160,7 +160,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         // 系统/耳机按键的「上一首/下一首」必须走 App 自己的队列逻辑：
-        // 裸 player 只会按窗口切，窗口尾部没有下一首时毫无反应，也绕过了「3 秒内按上一首=重放」。
+        // 裸 player 只会按窗口切，窗口尾部没有下一首时毫无反应，也绕过了 App 自己的队列切歌逻辑。
         val managerProvider: () -> PlaybackManager = {
             (application as AMMusicApp).container.playbackManager
         }

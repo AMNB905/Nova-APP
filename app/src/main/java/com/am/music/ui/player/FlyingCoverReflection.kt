@@ -1,5 +1,6 @@
 package com.am.music.ui.player
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
@@ -133,6 +135,70 @@ internal fun FlyingCoverReflectionArt(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 跨页共享封面飞行时的倒影：和封面页里的 [Reflection] 使用同一套绘制阶段翻转、
+ * Offscreen 遮罩和顶部对齐裁剪，只是素材换成已经解码好的共享位图。
+ *
+ * 调用方按「大封面边长 × 30%」给它固定约束，再通过 graphicsLayer 的缩放/位移
+ * 跟随飞行封面逐帧移动，倒影方向和落位后完全一致。
+ */
+@Composable
+internal fun FlyingCoverBitmapReflection(
+    bitmap: ImageBitmap,
+    baseSidePx: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (baseSidePx <= 0) return
+    val density = LocalDensity.current
+    val baseSideDp = with(density) { baseSidePx.toDp() }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.30f),
+                        0.40f to Color.Black.copy(alpha = 0.10f),
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            modifier = Modifier
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .requiredSize(baseSideDp)
+                // 与封面页倒影一致：绘制阶段同步翻转，避免首帧图层变换未生效时先露出原图。
+                .drawWithContent {
+                    val content = { drawContent() }
+                    withTransform({
+                        scale(
+                            scaleX = 1f,
+                            scaleY = -1f,
+                            pivot = Offset(size.width / 2f, size.height / 2f),
+                        )
+                    }) {
+                        content()
+                    }
+                },
+        ) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(shape),
+            )
         }
     }
 }

@@ -130,14 +130,8 @@ internal class PlaybackStarter(
     }
 
     fun previous() {
-        val connected = host.starterController ?: return
-        // 放了一会儿再按上一首 = 重放这一首（各家播放器的老规矩）
-        if (connected.currentPosition > 3_000L) {
-            connected.seekTo(0L)
-            host.starterSyncState()
-            return
-        }
         if (queue.virtual.isEmpty()) return
+        // 「上一首」始终切到上一首，不在播放超过 3 秒时改成重播当前歌
         jumpTo(if (queue.index > 0) queue.index - 1 else queue.virtual.lastIndex)
     }
 
