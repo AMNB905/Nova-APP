@@ -189,10 +189,9 @@ internal class MusicDiscoveryClient(
     }.getOrDefault(emptyList())
 
     /**
-     * 榜单：网易云走 `sy/netease_toplist.php`，QQ 走 `sy/qq_toplist.php`（topid），
-     * 酷狗走 `/kugou/api/rank/song`（rankid，返回上游榜内曲目原始字段）。
-     *
-     * 结果按 `feedCache` 口径缓存：本次进程没拉过才发请求，[forceRefresh] 用于用户手动刷新。
+     * 榜单歌曲：统一走各平台 `/api/rank/songs`（带榜单名次与涨跌），酷狗走
+     * `/kugou/api/rank/song`（rankid）。结果按 `feedCache` 口径缓存：
+     * 本次进程没拉过才发请求，[forceRefresh] 用于用户手动刷新。
      */
     suspend fun toplistSongs(
         boardId: String,
@@ -200,10 +199,6 @@ internal class MusicDiscoveryClient(
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
         forceRefresh: Boolean = false,
     ): List<Song> = withContext(Dispatchers.IO) {
-        // 汽水/波点没有榜单体系，不该走到这里；兜底返回空，别错拿网易的路径
-        if (platform == OnlinePlatform.QISHUI || platform == OnlinePlatform.BODIAN) {
-            return@withContext emptyList()
-        }
         if (platform.isKugou) {
             val body = snapshots.cached(
                 cacheKey = toplistKey(boardId, limit, platform),
@@ -220,16 +215,31 @@ internal class MusicDiscoveryClient(
                     )
                 }
             } ?: return@withContext emptyList()
-            return@withContext KugouRankParsing.songs(body, platform)
+            return@withContext rankText(KugouRankParsing.songs(body, platform))
         }
-        val path = if (platform == OnlinePlatform.QQ) apiPath("p10") else apiPath("p11")
+        val p = platform.unified()
+        val pathKey = rankSongsPathKey(p) ?: return@withContext emptyList()
         val body = snapshots.cached(
-            cacheKey = toplistKey(boardId, limit, platform),
+            cacheKey = toplistKey(boardId, limit, p),
             forceRefresh = forceRefresh,
-            path = path,
+            path = apiPath(pathKey),
+            params = mapOf("id" to boardId, "limit" to limit.toString()),
+        )
+        val songs = body?.let { RankingParsing.songs(it, p) }.orEmpty()
+        if (songs.isNotEmpty()) return@withContext songs
+        // 后端尚未升级时回退旧榜单接口（仅 QQ/网易云保留旧接口）
+        val legacyKey = when (p) {
+            OnlinePlatform.QQ -> "p10"
+            OnlinePlatform.NETEASE -> "p11"
+            else -> return@withContext emptyList()
+        }
+        val legacyBody = snapshots.cached(
+            cacheKey = toplistLegacyKey(boardId, limit, p),
+            forceRefresh = forceRefresh,
+            path = apiPath(legacyKey),
             params = mapOf("id" to boardId, "limit" to limit.toString()),
         ) ?: return@withContext emptyList()
-        parseToplist(body, platform)
+        RankingParsing.songs(legacyBody, p)
     }
 
     /** 榜单的磁盘快照（冷启动直接出内容，不等网络）。 */
@@ -240,13 +250,44 @@ internal class MusicDiscoveryClient(
     ): List<Song>? = withContext(Dispatchers.IO) {
         if (platform.isKugou) {
             return@withContext snapshots.snapshot(toplistKey(boardId, limit, platform))
-                ?.let { KugouRankParsing.songs(it, platform) }
+                ?.let { rankText(KugouRankParsing.songs(it, platform)) }
                 ?.takeIf { it.isNotEmpty() }
         }
-        snapshots.snapshot(toplistKey(boardId, limit, platform))
-            ?.let { parseToplist(it, platform) }
+        val p = platform.unified()
+        snapshots.snapshot(toplistKey(boardId, limit, p))
+            ?.let { RankingParsing.songs(it, p) }
             ?.takeIf { it.isNotEmpty() }
     }
+
+    /**
+     * 榜单目录：QQ / 网易云 / 汽水 / 波点走统一目录接口，酷狗走 `/kugou/api/rank/list`。
+     * 完整目录带分类、封面、描述、更新频率与播放量等元信息。
+     */
+    suspend fun rankingBoards(
+        platform: OnlinePlatform,
+        forceRefresh: Boolean = false,
+    ): List<RankingBoard> = withContext(Dispatchers.IO) {
+        val p = platform.unified()
+        if (p.isKugou) return@withContext kugouRankBoards(forceRefresh)
+        val pathKey = rankBoardsPathKey(p) ?: return@withContext emptyList()
+        val body = snapshots.cached(
+            cacheKey = rankBoardsKey(p),
+            forceRefresh = forceRefresh,
+            path = apiPath(pathKey),
+            params = emptyMap(),
+        ) ?: return@withContext emptyList()
+        RankingParsing.boards(body, p)
+    }
+
+    /** 榜单目录的磁盘快照（冷启动先画出来，再后台刷新）。 */
+    suspend fun rankingBoardsSnapshot(platform: OnlinePlatform): List<RankingBoard>? =
+        withContext(Dispatchers.IO) {
+            val p = platform.unified()
+            if (p.isKugou) return@withContext kugouRankBoardsSnapshot()
+            snapshots.snapshot(rankBoardsKey(p))
+                ?.let { RankingParsing.boards(it, p) }
+                ?.takeIf { it.isNotEmpty() }
+        }
 
     /** 酷狗榜单目录（`/kugou/api/rank/list`）：58 个榜，带分类码与分类名。 */
     suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard> =
@@ -273,15 +314,33 @@ internal class MusicDiscoveryClient(
     }
 
     private fun toplistKey(boardId: String, limit: Int, platform: OnlinePlatform): String =
-        "toplist-${platform.key}-$boardId-$limit"
+        "toplist-${platform.unified().key}-$boardId-$limit"
 
-    private fun parseToplist(body: String, platform: OnlinePlatform): List<Song> = runCatching {
-        val array = JSONObject(body).optJSONArray("items") ?: JSONArray()
-        (0 until array.length()).mapNotNull { index ->
-            parseSong(array.optJSONObject(index), platform)
-        }
-        // 榜单行用 song.key 当 LazyColumn 的行 key，上游若返回同一首两次会直接崩
-    }.getOrDefault(emptyList()).distinctBy { it.key }
+    private fun toplistLegacyKey(boardId: String, limit: Int, platform: OnlinePlatform): String =
+        "toplist-legacy-${platform.unified().key}-$boardId-$limit"
+
+    private fun rankBoardsKey(platform: OnlinePlatform): String =
+        "rank-boards-${platform.unified().key}"
+
+    private fun rankBoardsPathKey(platform: OnlinePlatform): String? = when (platform.unified()) {
+        OnlinePlatform.QQ -> "p121"
+        OnlinePlatform.NETEASE -> "p123"
+        OnlinePlatform.QISHUI -> "p125"
+        OnlinePlatform.BODIAN -> "p127"
+        else -> null
+    }
+
+    private fun rankSongsPathKey(platform: OnlinePlatform): String? = when (platform.unified()) {
+        OnlinePlatform.QQ -> "p122"
+        OnlinePlatform.NETEASE -> "p124"
+        OnlinePlatform.QISHUI -> "p126"
+        OnlinePlatform.BODIAN -> "p128"
+        else -> null
+    }
+
+    /** 酷狗榜单按顺序补上名次（上游不提供涨跌数据）。 */
+    private fun rankText(songs: List<Song>): List<Song> =
+        songs.mapIndexed { index, song -> song.copy(rank = index + 1) }
 
     /**
      * 每日推荐：网易云 `sy/netease_daily_songs.php`，QQ `qq/api/daily`（每日30首官方歌单）。

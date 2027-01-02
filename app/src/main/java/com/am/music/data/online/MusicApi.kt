@@ -116,6 +116,16 @@ class MusicApi(
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>? = discovery.toplistSongsSnapshot(boardId, limit, platform)
 
+    /** 全平台榜单目录（QQ / 网易云 / 酷狗 / 汽水 / 波点）。 */
+    suspend fun rankingBoards(
+        platform: OnlinePlatform,
+        forceRefresh: Boolean = false,
+    ): List<RankingBoard> = discovery.rankingBoards(platform, forceRefresh)
+
+    /** 全平台榜单目录的磁盘快照。 */
+    suspend fun rankingBoardsSnapshot(platform: OnlinePlatform): List<RankingBoard>? =
+        discovery.rankingBoardsSnapshot(platform)
+
     /** 酷狗榜单目录（`/kugou/api/rank/list`）：动态返回全部榜单及分类。 */
     suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard> =
         discovery.kugouRankBoards(forceRefresh)

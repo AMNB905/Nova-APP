@@ -127,6 +127,14 @@ interface OnlineMusicRepository {
         platform: OnlinePlatform = OnlinePlatform.NETEASE,
     ): List<Song>?
 
+    /** 全平台榜单目录（动态返回全部榜单与分类，带磁盘快照）。 */
+    suspend fun rankingBoards(
+        platform: OnlinePlatform,
+        forceRefresh: Boolean = false,
+    ): List<RankingBoard>
+
+    suspend fun rankingBoardsSnapshot(platform: OnlinePlatform): List<RankingBoard>?
+
     /** 酷狗榜单目录（动态返回全部榜单与分类，带磁盘快照）。 */
     suspend fun kugouRankBoards(forceRefresh: Boolean = false): List<RankingBoard>
 
@@ -461,6 +469,12 @@ class RemoteOnlineMusicRepository(
         limit: Int,
         platform: OnlinePlatform,
     ): List<Song>? = api.toplistSongsSnapshot(boardId, limit, platform)
+
+    override suspend fun rankingBoards(platform: OnlinePlatform, forceRefresh: Boolean): List<RankingBoard> =
+        api.rankingBoards(platform, forceRefresh)
+
+    override suspend fun rankingBoardsSnapshot(platform: OnlinePlatform): List<RankingBoard>? =
+        api.rankingBoardsSnapshot(platform)
 
     override suspend fun kugouRankBoards(forceRefresh: Boolean): List<RankingBoard> =
         api.kugouRankBoards(forceRefresh)

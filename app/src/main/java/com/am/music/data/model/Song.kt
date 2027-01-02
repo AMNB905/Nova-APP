@@ -69,6 +69,12 @@ data class Song(
      * 落库不存它——查不到就不显示入口，而不是留个点了没反应的按钮。
      */
     val sourceId: String? = null,
+    /** 榜单名次（从 1 开始）；非榜单来源为空。 */
+    val rank: Int? = null,
+    /** 名次变化：正数上升、负数下降、0 持平、null 表示该榜单没有涨跌数据。 */
+    val rankDelta: Int? = null,
+    /** 是否新上榜。 */
+    val rankNew: Boolean = false,
 ) {
     /**
      * 跨来源唯一键。本地保持原 MediaStore id（兼容既有收藏/歌单数据），

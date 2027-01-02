@@ -60,6 +60,8 @@ internal object KugouRankParsing {
                 platform = OnlinePlatform.KUGOU,
                 group = group,
                 groupName = groupName,
+                updateFrequency = frequency,
+                trackCount = total,
             )
         }.distinctBy { it.id }
     }.getOrDefault(emptyList())
