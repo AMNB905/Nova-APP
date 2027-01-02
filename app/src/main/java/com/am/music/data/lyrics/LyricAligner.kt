@@ -44,6 +44,13 @@ class LyricAligner(private val online: OnlineMusicRepository) {
         if (primary.isEmpty() || durationMs < 60_000L) return primary
         cache[song.key]?.let { return it }
 
+        // 自带逐字时间轴的歌词是上游按音频逐字打点的精确结果（网易云 yrc / QQ 逐字 LRC），
+        // 不能因为长尾奏就跨音源换成另一份整句歌词，否则会丢掉逐字扫光。
+        if (primary.any { it.hasWords }) {
+            if (trustedDuration) cache[song.key] = primary
+            return primary
+        }
+
         val last = primary.last().timeMs
         val gap = abs(durationMs - last)
 

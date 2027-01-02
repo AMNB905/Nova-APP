@@ -314,8 +314,11 @@ class LyricsRepository(private val context: Context) {
         /** 身份记录的字段分隔符：U+001F，歌名里不会出现。 */
         const val SEP = "\u001f"
 
-        /** 3 = 原词 + 翻译旁路文件（0.9.18 多语歌词）。 */
-        const val CACHE_FORMAT = 3
+        /**
+         * 3 = 原词 + 翻译旁路文件（0.9.18 多语歌词）；
+         * 4 = 清理网易云逐字歌词把绝对字时间误加行首后写下的错位缓存（0.9.30）。
+         */
+        const val CACHE_FORMAT = 4
         const val TRANS_SUFFIX = ".trans.lrc"
     }
 }

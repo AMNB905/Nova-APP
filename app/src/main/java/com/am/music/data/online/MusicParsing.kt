@@ -703,7 +703,7 @@ internal object MusicParsing {
     /** yrc 一行：`[行开始ms,行时长ms]`。 */
     private val YRC_LINE = Regex("^\\[(\\d+),(\\d+)]")
 
-    /** yrc 里的一个字：`(字偏移ms,字时长ms[,0])文字`。第三个数字是可选的，别写死。 */
+    /** yrc 里的一个字：`(字开始ms,字时长ms[,0])文字`。第三个数字是可选的，别写死。 */
     private val YRC_WORD = Regex("\\((\\d+),(\\d+)(?:,\\d+)?\\)([^()\\[]*)")
 
     /**
@@ -714,8 +714,12 @@ internal object MusicParsing {
      * 这里转成 App 已经能吃的那套逐字 LRC，后面 [com.am.music.data.lyrics.LrcParser]
      * 和扫光逻辑一行都不用改。
      *
-     * 时间是「行开始 + 字偏移」的绝对毫秒；对不上的行（没有行头、没有字）直接丢，
-     * 宁可退回整句也不要给出错位的时间轴。
+     * 网易云 yrc 的括号里是**绝对毫秒**（和行头 `[行开始ms,行时长ms]` 同一时间基准），
+     * 不是相对行首的偏移：`[26380,4210](26380,350,0)那(26730,300,0)年`。
+     * 实测末行 `[280520,3570]` 结束在 284090ms，与返回音频 time=284096ms 完全对应。
+     * 之前再叠加一次 lineStart 会把整首时间轴按行首时间整体推后，越往后越晚，
+     * 歌词便和音频对不齐。这里只在首字时间早于行首时按相对格式补行首，兼容旧变体。
+     * 对不上的行（没有行头、没有字）直接丢，宁可退回整句也不要给出错位的时间轴。
      */
     fun yrcToWordLrc(yrc: String): String {
         if (yrc.isBlank()) return ""
@@ -725,11 +729,17 @@ internal object MusicParsing {
             val head = YRC_LINE.find(line) ?: return@forEach
             val lineStart = head.groupValues[1].toLongOrNull() ?: return@forEach
             val body = line.substring(head.range.last + 1)
-            val words = StringBuilder()
-            YRC_WORD.findAll(body).forEach { word ->
-                val offset = word.groupValues[1].toLongOrNull() ?: 0L
+            val tokens = YRC_WORD.findAll(body).mapNotNull { word ->
+                val time = word.groupValues[1].toLongOrNull() ?: return@mapNotNull null
                 val text = word.groupValues[3]
-                if (text.isNotBlank()) words.append(lrcTime(lineStart + offset)).append(text)
+                if (text.isBlank()) null else time to text
+            }.toList()
+            if (tokens.isEmpty()) return@forEach
+            val relative = tokens.first().first < lineStart
+            val base = if (relative) lineStart else 0L
+            val words = StringBuilder()
+            tokens.forEach { (time, text) ->
+                words.append(lrcTime(base + time)).append(text)
             }
             if (words.isNotEmpty()) out.append(words).append('\n')
         }
