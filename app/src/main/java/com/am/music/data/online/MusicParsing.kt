@@ -503,6 +503,43 @@ internal object MusicParsing {
         )
     }.getOrNull()
 
+    /**
+     * `/qs/api/lyric` → 汽水歌词。
+     * 后端会同时返回 `content`（正文）、`translationLrc`（外语翻译）和可选的
+     * `romanLrc`；如果旧后端只带原始 `translations`（`{"cn":"[mm:ss.xx]..."}`），
+     * 这里也直接解析，免得升级先后顺序不同导致翻译丢失。
+     */
+    fun qishuiLyricBundle(body: String): OnlineLyrics? = runCatching {
+        val data = JSONObject(body).optJSONObject("data") ?: return@runCatching null
+        val lrc = data.optString("content")
+        if (lrc.isBlank()) return@runCatching null
+        var translation = data.optString("translationLrc").takeIf { it.isNotBlank() }
+        var roman = data.optString("romanLrc").takeIf { it.isNotBlank() }
+        if (translation == null || roman == null) {
+            val rawTranslations = data.opt("translations")
+            val map = when (rawTranslations) {
+                is JSONObject -> rawTranslations
+                is String -> if (rawTranslations.isBlank()) null else runCatching { JSONObject(rawTranslations) }.getOrNull()
+                else -> null
+            }
+            if (map != null) {
+                if (translation == null) {
+                    translation = listOf("cn", "zh", "zh-CN", "zh_cn", "zh-Hans", "zh-Hant")
+                        .asSequence()
+                        .map { map.optString(it) }
+                        .firstOrNull { it.isNotBlank() }
+                }
+                if (roman == null) {
+                    roman = listOf("roma", "roman", "romaji", "romanization", "pinyin")
+                        .asSequence()
+                        .map { map.optString(it) }
+                        .firstOrNull { it.isNotBlank() }
+                }
+            }
+        }
+        OnlineLyrics(lrc = lrc, translationLrc = translation, romanLrc = roman)
+    }.getOrNull()
+
     // ------------------------------------------------------------------
     // 酷狗（/kugou、/kg）
     // ------------------------------------------------------------------

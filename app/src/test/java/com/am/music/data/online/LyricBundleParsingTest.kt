@@ -87,4 +87,34 @@ class LyricBundleParsingTest {
         assertEquals("[00:01.00]Hello", bundle.lrc)
         assertEquals("[00:01.00]你好", bundle.translationLrc)
     }
+
+    @Test
+    fun qishuiKeepsTranslationAndRomanization() {
+        val body = """
+            {"code":0,"data":{
+              "content":"[00:01.60]夢ならば",
+              "translationLrc":"[00:01.60]如果只是一场梦",
+              "romanLrc":"[00:01.60]yume naraba"
+            }}
+        """.trimIndent()
+        val bundle = MusicParsing.qishuiLyricBundle(body)!!
+        assertEquals("[00:01.60]夢ならば", bundle.lrc)
+        assertEquals("[00:01.60]如果只是一场梦", bundle.translationLrc)
+        assertEquals("[00:01.60]yume naraba", bundle.romanLrc)
+        val lines = LrcParser.parseOnline(bundle)
+        assertEquals(1, lines.size)
+        assertEquals("如果只是一场梦", lines[0].translation)
+    }
+
+    @Test
+    fun qishuiParsesRawTranslationsWhenBackendOnlyReturnsOriginalField() {
+        val body = """
+            {"code":0,"data":{
+              "content":"[00:01.60]夢ならば",
+              "translations":"{\"cn\":\"[00:01.60]如果只是一场梦\"}"
+            }}
+        """.trimIndent()
+        val bundle = MusicParsing.qishuiLyricBundle(body)!!
+        assertEquals("[00:01.60]如果只是一场梦", bundle.translationLrc)
+    }
 }

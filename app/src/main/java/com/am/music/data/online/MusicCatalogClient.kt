@@ -249,13 +249,10 @@ internal class MusicCatalogClient(
                             ?.let { text -> OnlineLyrics(text) }
                     }
             }
-            // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成了逐字 LRC，data 是对象取 content
+            // 汽水：服务端把 track_v2 里的 KRC 逐字歌词转成逐字 LRC，
+            // 同时把 lyric.translations 里的中文翻译拆成 translationLrc 返回。
             OnlinePlatform.QISHUI -> http.request(apiPath("p29"), mapOf("id" to song.id))
-                ?.let { body ->
-                    runCatching {
-                        JSONObject(body).optJSONObject("data")?.optString("content").orEmpty()
-                    }.getOrNull()?.takeIf { it.isNotBlank() }?.let { text -> OnlineLyrics(text) }
-                }
+                ?.let { body -> MusicParsing.qishuiLyricBundle(body) }
             // 波点：优先用新接口的 wordTimedLyrics（KRC）转逐字 LRC，再退回 originalLrc / lrc
             OnlinePlatform.BODIAN -> {
                 val body = http.request(
