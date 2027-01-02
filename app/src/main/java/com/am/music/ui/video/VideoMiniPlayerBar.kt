@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.am.music.data.video.VideoWatchRecord
+import com.am.music.data.video.isMovieId
 import com.am.music.ui.glass.AdvancedGlassRole
 import com.am.music.ui.glass.AdvancedGlassSurface
 import com.am.music.ui.glass.enhancedGlassRim
@@ -119,8 +120,12 @@ fun VideoMiniPlayerBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val subtitle = buildString {
-                    append("第 ${record.episode} 集")
-                    if (record.episodeTitle.isNotBlank()) append(" · ${record.episodeTitle}")
+                    if (isMovieId(record.bangumiId)) {
+                        append(record.episodeTitle.ifBlank { "正片" })
+                    } else {
+                        append("第 ${record.episode} 集")
+                        if (record.episodeTitle.isNotBlank()) append(" · ${record.episodeTitle}")
+                    }
                     if (record.positionMs > 0L) append(" · 看到 ${formatClock(record.positionMs)}")
                 }
                 Text(

@@ -71,6 +71,7 @@ import com.am.music.data.video.CalendarDay
 import com.am.music.data.video.LatestItem
 import com.am.music.data.video.TagItem
 import com.am.music.data.video.VideoWatchRecord
+import com.am.music.data.video.isMovieId
 import com.am.music.ui.components.AmAlertDialog
 import com.am.music.ui.components.DrawerOpenButton
 import com.am.music.ui.components.MotionIconButton
@@ -100,10 +101,11 @@ private val LANG_OPTIONS = listOf(
 )
 
 /**
- * 影视首页：最近更新 / 索引 / 日历 / 观看历史 四个 tab。
+ * 影视首页：最近更新 / 电影 / 索引 / 日历 / 观看历史 五个 tab。
  *
  * 底部 Tab 栏由根布局统一提供（和音乐分区共用同一套液态玻璃 NeriGlassTabBar），
- * 选中态由根布局持有并从这里传入；数据全部来自 Nova 后端的 /ac/api。
+ * 选中态由根布局持有并从这里传入；番剧数据来自 /ac/api，电影聚合数据走同一组
+ * 接口的 scope=movie 分支（后端统一封装豆瓣热门 + 多资源站可播线路）。
  */
 @Composable
 fun VideoHomeScreen(
@@ -118,7 +120,7 @@ fun VideoHomeScreen(
 ) {
     val api = container.anichApi
     val scope = rememberCoroutineScope()
-    val tab = selectedTab.coerceIn(0, 3)
+    val tab = selectedTab.coerceIn(0, 4)
     var refreshTick by remember { mutableIntStateOf(0) }
     val historyRecords by container.videoHistoryRepository.records.collectAsStateWithLifecycle()
 
@@ -137,20 +139,22 @@ fun VideoHomeScreen(
         state.hasMore = false
         state.loadingMore = false
         state.loading = true
+        val movieMode = tab == 1
         state.job = searchScope.launch {
-            val res = api.search(kw, 0)
+            val res = if (movieMode) api.moviesSearch(kw) else api.search(kw, 0)
             if (state.keyword != kw) return@launch
             if (res == null) {
                 state.error = true
             } else {
                 state.items = res.items
-                state.hasMore = res.items.isNotEmpty()
+                state.hasMore = if (movieMode) false else res.items.isNotEmpty()
             }
             state.loading = false
         }
     }
 
     fun loadMoreSearch() {
+        if (tab == 1) return
         if (state.loadingMore || !state.hasMore) return
         val last = state.items?.lastOrNull()?.id ?: return
         val kw = state.keyword
@@ -179,6 +183,12 @@ fun VideoHomeScreen(
     // ---- 最近更新 ----
     var latest by remember { mutableStateOf<List<LatestItem>?>(null) }
     var latestError by remember { mutableStateOf(false) }
+
+    // ---- 电影（豆瓣热门 + 资源站聚合） ----
+    var movieItems by remember { mutableStateOf<List<BangumiItem>?>(null) }
+    var movieError by remember { mutableStateOf(false) }
+    var movieNextPage by remember { mutableIntStateOf(0) }
+    var movieLoadingMore by remember { mutableStateOf(false) }
 
     // ---- 日历 ----
     var calendar by remember { mutableStateOf<List<CalendarDay>?>(null) }
@@ -216,7 +226,21 @@ fun VideoHomeScreen(
                     if (r == null) latestError = true else latest = r
                 }
             }
-            2 -> {
+            1 -> {
+                if (movieItems == null || refreshTick > 0) {
+                    movieItems = null
+                    movieError = false
+                    movieNextPage = 0
+                    val r = api.moviesHot(1)
+                    if (r == null) {
+                        movieError = true
+                    } else {
+                        movieItems = r.items
+                        movieNextPage = r.next
+                    }
+                }
+            }
+            3 -> {
                 if (calendar == null || refreshTick > 0) {
                     calendar = null
                     calendarError = false
@@ -224,7 +248,7 @@ fun VideoHomeScreen(
                     if (r == null) calendarError = true else calendar = r
                 }
             }
-            1 -> {
+            2 -> {
                 if (!indexLoaded || refreshTick > 0) {
                     if (genres.isEmpty()) {
                         scope.launch {
@@ -241,9 +265,25 @@ fun VideoHomeScreen(
         }
     }
 
+    fun loadMoreMovies() {
+        if (movieLoadingMore || movieNextPage <= 0) return
+        movieLoadingMore = true
+        val page = movieNextPage
+        scope.launch {
+            val res = api.moviesHot(page)
+            if (res != null) {
+                movieItems = (movieItems.orEmpty() + res.items).distinctBy { it.id }
+                movieNextPage = res.next
+            } else {
+                movieNextPage = 0
+            }
+            movieLoadingMore = false
+        }
+    }
+
     // 索引：筛选变化（或首次加载 / 重试）时拉第一页
     LaunchedEffect(tab, filterType, filterLang, filterYear, filterGenre, refreshTick) {
-        if (tab != 1) return@LaunchedEffect
+        if (tab != 2) return@LaunchedEffect
         indexLoading = true
         indexError = false
         val res = api.list(
@@ -321,7 +361,7 @@ fun VideoHomeScreen(
                 SearchField(
                     query = state.query,
                     onQueryChange = { state.query = it },
-                    placeholder = "搜索番剧",
+                    placeholder = if (tab == 1) "搜索电影" else "搜索番剧",
                     onClear = { state.query = "" },
                     onSearch = { doSearch(state.query) },
                     focusRequester = focusRequester,
@@ -342,6 +382,7 @@ fun VideoHomeScreen(
                 onRetry = { doSearch(state.keyword.ifEmpty { state.query }) },
                 onLoadMore = { loadMoreSearch() },
                 onOpen = onOpenBangumi,
+                emptyText = if (tab == 1) "没有找到相关电影" else "没有找到相关番剧",
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -372,7 +413,17 @@ fun VideoHomeScreen(
                         onPlay = onPlay,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    1 -> IndexTab(
+                    1 -> MovieTab(
+                        items = movieItems,
+                        error = movieError,
+                        hasMore = movieNextPage > 0 && !movieLoadingMore,
+                        loadingMore = movieLoadingMore,
+                        onRetry = { refreshTick++ },
+                        onLoadMore = { loadMoreMovies() },
+                        onOpen = onOpenBangumi,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    2 -> IndexTab(
                         genres = genres,
                         filterType = filterType,
                         filterLang = filterLang,
@@ -398,7 +449,7 @@ fun VideoHomeScreen(
                         onOpen = onOpenBangumi,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    2 -> CalendarTab(
+                    3 -> CalendarTab(
                         days = calendar,
                         error = calendarError,
                         selectedDay = selectedDay,
@@ -460,6 +511,63 @@ private fun LatestTab(
 }
 
 @Composable
+private fun MovieTab(
+    items: List<BangumiItem>?,
+    error: Boolean,
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpen: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        error -> VideoMessage("加载失败，请检查网络后重试", modifier, actionText = "重试", onAction = onRetry)
+        items == null -> LoadingBox(modifier)
+        items.isEmpty() -> VideoMessage("暂无热门电影", modifier)
+        else -> LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            modifier = modifier,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp + bottomBarInset()),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(items, key = { it.id }) { item ->
+                PosterCard(
+                    title = item.title,
+                    image = item.image,
+                    subtitle = item.tagline,
+                    badge = item.status.ifBlank { null },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        fadeOutSpec = tween(140),
+                    ),
+                    onClick = { onOpen(item.id) },
+                )
+            }
+            if (hasMore || loadingMore) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (loadingMore) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            VideoChip(text = "加载更多", onClick = onLoadMore)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SearchResults(
     items: List<BangumiItem>?,
     keyword: String,
@@ -471,6 +579,7 @@ private fun SearchResults(
     onLoadMore: () -> Unit,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    emptyText: String = "没有找到相关番剧",
 ) {
     Column(modifier = modifier) {
         if (items != null) {
@@ -484,7 +593,7 @@ private fun SearchResults(
         when {
             loading -> LoadingBox()
             error -> VideoMessage("搜索失败，请稍后重试", actionText = "重试", onAction = onRetry)
-            items.isNullOrEmpty() -> VideoMessage("没有找到相关番剧")
+            items.isNullOrEmpty() -> VideoMessage(emptyText)
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp + bottomBarInset()),
@@ -746,9 +855,13 @@ private fun HistoryTab(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val epLabel = buildString {
-                            append("第 ${record.episode} 集")
-                            if (record.episodeTitle.isNotBlank()) append(" · ${record.episodeTitle}")
+                        val epLabel = if (isMovieId(record.bangumiId)) {
+                            record.episodeTitle.ifBlank { "正片" }
+                        } else {
+                            buildString {
+                                append("第 ${record.episode} 集")
+                                if (record.episodeTitle.isNotBlank()) append(" · ${record.episodeTitle}")
+                            }
                         }
                         Text(
                             text = epLabel,

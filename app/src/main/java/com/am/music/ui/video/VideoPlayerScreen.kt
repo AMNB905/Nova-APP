@@ -98,6 +98,7 @@ import com.am.music.AppContainer
 import com.am.music.data.video.Danmaku
 import com.am.music.data.video.Episode
 import com.am.music.data.video.VodLine
+import com.am.music.data.video.isMovieId
 import com.am.music.ui.theme.pressScale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -309,9 +310,10 @@ fun VideoPlayerScreen(
         val pos = runCatching { exo.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
         if (dur > 0L && bangumiId > 0 && episode > 0) {
             val epTitle = episodes.firstOrNull { it.sort == episode }?.title?.trim().orEmpty()
+                .ifBlank { if (isMovieId(bangumiId)) "正片" else "" }
             historyRepo.saveProgress(
                 bangumiId = bangumiId,
-                title = metaTitle.ifBlank { "番剧 $bangumiId" },
+                title = metaTitle.ifBlank { if (isMovieId(bangumiId)) "影片 $bangumiId" else "番剧 $bangumiId" },
                 cover = metaCover,
                 episode = episode,
                 episodeTitle = epTitle,
@@ -454,12 +456,17 @@ fun VideoPlayerScreen(
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
     val currentEpisode = episodes.firstOrNull { it.sort == episode }
-    val episodeTitle = buildString {
-        append("第 $episode 集")
-        val t = currentEpisode?.title?.trim().orEmpty()
-        if (t.isNotEmpty() && t != "第${episode}集" && t != "第 $episode 集") {
-            append(" · ")
-            append(t)
+    val movie = isMovieId(bangumiId)
+    val episodeTitle = if (movie) {
+        currentEpisode?.title?.trim().orEmpty().ifEmpty { "正片" }
+    } else {
+        buildString {
+            append("第 $episode 集")
+            val t = currentEpisode?.title?.trim().orEmpty()
+            if (t.isNotEmpty() && t != "第${episode}集" && t != "第 $episode 集") {
+                append(" · ")
+                append(t)
+            }
         }
     }
 
@@ -720,21 +727,23 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // 弹幕开关 + 重新加载
+                // 弹幕开关 + 重新加载（电影没有弹幕，只保留重载）
                 Row(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VideoChip(
-                        text = if (danmakuEnabled) {
-                            "弹幕 开（${danmakuItems.size}）"
-                        } else {
-                            "弹幕 关（${danmakuItems.size}）"
-                        },
-                        selected = danmakuEnabled,
-                        onClick = { danmakuEnabled = !danmakuEnabled },
-                    )
+                    if (!movie) {
+                        VideoChip(
+                            text = if (danmakuEnabled) {
+                                "弹幕 开（${danmakuItems.size}）"
+                            } else {
+                                "弹幕 关（${danmakuItems.size}）"
+                            },
+                            selected = danmakuEnabled,
+                            onClick = { danmakuEnabled = !danmakuEnabled },
+                        )
+                    }
                     VideoChip(text = "重新加载", onClick = retryPlayback)
                 }
 
@@ -754,12 +763,16 @@ fun VideoPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         episodes.forEach { ep ->
-                            val label = buildString {
-                                append("第 ${ep.sort} 集")
-                                val t = ep.title.trim()
-                                if (t.isNotEmpty() && t != "第${ep.sort}集" && t != "第 ${ep.sort} 集") {
-                                    append(" ")
-                                    append(if (t.length > 8) t.take(8) + "…" else t)
+                            val label = if (movie) {
+                                ep.title.trim().ifEmpty { "正片" }
+                            } else {
+                                buildString {
+                                    append("第 ${ep.sort} 集")
+                                    val t = ep.title.trim()
+                                    if (t.isNotEmpty() && t != "第${ep.sort}集" && t != "第 ${ep.sort} 集") {
+                                        append(" ")
+                                        append(if (t.length > 8) t.take(8) + "…" else t)
+                                    }
                                 }
                             }
                             VideoChip(

@@ -559,6 +559,7 @@ fun AMMusicRoot(container: AppContainer) {
     val videoTabItems = remember {
         listOf(
             NeriTabItem("latest", "更新", Icons.Outlined.Movie, Icons.Rounded.Movie),
+            NeriTabItem("movie", "电影", Icons.Outlined.Whatshot, Icons.Rounded.Whatshot),
             NeriTabItem("index", "索引", Icons.Outlined.GridView, Icons.Rounded.GridView),
             NeriTabItem("calendar", "日历", Icons.Outlined.CalendarMonth, Icons.Rounded.CalendarMonth),
             NeriTabItem("history", "历史", Icons.Outlined.History, Icons.Rounded.History),

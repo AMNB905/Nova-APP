@@ -4,6 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * 电影聚合使用独立的合成 ID 空间（>= [MOVIE_ID_BASE]），与 AniCh 番剧 ID 隔离。
+ * 取值与后端 internal/source/ac/movies.go 的 movieIDBase 保持一致。
+ */
+const val MOVIE_ID_BASE = 1_000_000_000
+
+fun isMovieId(id: Int): Boolean = id >= MOVIE_ID_BASE
+
+/**
  * 影视（AniCh 番剧）接口的模型层。
  *
  * 字段名与后端 `internal/source/ac` 的输出保持一致（proto 的 snake_case 字段名），

@@ -46,12 +46,14 @@ import com.am.music.AppContainer
 import com.am.music.data.video.BangumiDetail
 import com.am.music.data.video.Episode
 import com.am.music.data.video.RelatedItem
+import com.am.music.data.video.isMovieId
 import com.am.music.ui.theme.Radius
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 /**
- * 番剧详情：封面与资料、简介、选集、相关推荐。
+ * 影视详情：封面与资料、简介、选集、相关推荐。
+ * 番剧与电影共用这一页（电影 ID >= MOVIE_ID_BASE），只是文案与选集标签按影片形态调整。
  * 三个接口并行拉取，详情是主数据，剧集/相关失败不影响详情展示。
  */
 @Composable
@@ -88,9 +90,10 @@ fun VideoDetailScreen(
         loading = false
     }
 
+    val movie = isMovieId(bangumiId)
     Column(modifier = modifier.fillMaxSize()) {
         VideoTopBar(
-            title = detail?.title?.takeIf { it.isNotBlank() } ?: "番剧详情",
+            title = detail?.title?.takeIf { it.isNotBlank() } ?: if (movie) "影片详情" else "番剧详情",
             onBack = onBack,
         )
         when {
@@ -136,15 +139,15 @@ fun VideoDetailScreen(
 
                     item {
                         SectionHeader(
-                            title = "剧集",
-                            trailing = if (episodes.isNotEmpty()) "${episodes.size} 集" else "",
+                            title = if (movie) "播放" else "剧集",
+                            trailing = if (!movie && episodes.isNotEmpty()) "${episodes.size} 集" else "",
                             modifier = Modifier.padding(top = 20.dp),
                         )
                     }
                     item {
                         if (episodes.isEmpty()) {
                             Text(
-                                text = "暂无剧集",
+                                text = if (movie) "暂无可播放版本" else "暂无剧集",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -160,7 +163,7 @@ fun VideoDetailScreen(
                             ) {
                                 visible.forEach { ep ->
                                     VideoChip(
-                                        text = episodeLabel(ep),
+                                        text = episodeLabel(ep, movie),
                                         onClick = { onPlay(bangumiId, ep.sort) },
                                     )
                                 }
@@ -266,7 +269,7 @@ private fun DetailHeader(d: BangumiDetail) {
                 val meta = buildList {
                     val status = videoStatusLabel(d.status)
                     if (status.isNotBlank()) add(status)
-                    if (d.episodesTotal > 0) add("全 ${d.episodesTotal} 集")
+                    if (d.episodesTotal > 0 && !isMovieId(d.id)) add("全 ${d.episodesTotal} 集")
                     val date = formatVideoDate(d.airdate)
                     if (date.isNotEmpty()) add(date.take(4))
                     if (d.lang.isNotBlank()) add(d.lang)
@@ -334,12 +337,15 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing
     }
 }
 
-private fun episodeLabel(ep: Episode): String = buildString {
-    append("第 ${ep.sort} 集")
-    val t = ep.title.trim()
-    val generic = t == "第${ep.sort}集" || t == "第 ${ep.sort} 集" || t.isBlank()
-    if (!generic) {
-        append(" ")
-        append(if (t.length > 10) t.take(10) + "…" else t)
+private fun episodeLabel(ep: Episode, movie: Boolean = false): String {
+    if (movie) return ep.title.trim().ifEmpty { "正片" }
+    return buildString {
+        append("第 ${ep.sort} 集")
+        val t = ep.title.trim()
+        val generic = t == "第${ep.sort}集" || t == "第 ${ep.sort} 集" || t.isBlank()
+        if (!generic) {
+            append(" ")
+            append(if (t.length > 10) t.take(10) + "…" else t)
+        }
     }
 }

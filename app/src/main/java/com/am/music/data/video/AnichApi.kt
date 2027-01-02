@@ -83,6 +83,34 @@ class AnichApi(
         )
     }
 
+    suspend fun moviesHot(page: Int = 1): BangumiPage? {
+        val obj = payload(
+            apiPath("p84"),
+            mapOf("scope" to "movie", "page" to page.coerceAtLeast(1).toString()),
+            TTL_LIST,
+        ) as? JSONObject ?: return null
+        return BangumiPage(
+            items = obj.optJSONArray("data").objects().map(::parseBangumiItem),
+            prev = obj.optInt("prev"),
+            next = obj.optInt("next"),
+        )
+    }
+
+    suspend fun moviesSearch(keyword: String): BangumiPage? {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return BangumiPage(emptyList(), 0, 0)
+        val obj = payload(
+            apiPath("p85"),
+            mapOf("scope" to "movie", "keyword" to kw),
+            TTL_LIST,
+        ) as? JSONObject ?: return null
+        return BangumiPage(
+            items = obj.optJSONArray("data").objects().map(::parseBangumiItem),
+            prev = 0,
+            next = 0,
+        )
+    }
+
     suspend fun calendar(): List<CalendarDay>? {
         val arr = payload(apiPath("p88"), ttlMs = TTL_CALENDAR).asArray() ?: return null
         return arr.objects().map(::parseCalendarDay).sortedBy { it.sort }
