@@ -20,6 +20,7 @@ data class ArtistSearchUiState(
     val netease: List<Singer> = emptyList(),
     val bodian: List<Singer> = emptyList(),
     val kugou: List<Singer> = emptyList(),
+    val qishui: List<Singer> = emptyList(),
     /** 最近搜过的歌手名（本地 8 条，和在线页共用一份）。 */
     val history: List<String> = emptyList(),
     val loading: Boolean = false,
@@ -27,7 +28,7 @@ data class ArtistSearchUiState(
     val failed: Boolean = false,
     val searched: Boolean = false,
 ) {
-    val total: Int get() = qq.size + netease.size + bodian.size + kugou.size
+    val total: Int get() = qq.size + netease.size + bodian.size + kugou.size + qishui.size
 }
 
 /**
@@ -76,6 +77,7 @@ class ArtistSearchViewModel(
                 netease = emptyList(),
                 bodian = emptyList(),
                 kugou = emptyList(),
+                qishui = emptyList(),
                 loading = false,
                 failed = false,
                 searched = false,
@@ -113,6 +115,7 @@ class ArtistSearchViewModel(
             netease = hits.netease,
             bodian = hits.bodian,
             kugou = hits.kugou,
+            qishui = hits.qishui,
             loading = false,
             searched = true,
             failed = !hits.ok,
@@ -139,16 +142,19 @@ class ArtistSearchViewModel(
         val wy = async { runCatching { repo.searchSingers(q, OnlinePlatform.NETEASE, limit = 20) } }
         val bd = async { runCatching { repo.searchSingers(q, OnlinePlatform.BODIAN, limit = 20) } }
         val kg = async { runCatching { repo.searchSingers(q, kugouPlatform, limit = 20) } }
+        val qs = async { runCatching { repo.searchSingers(q, OnlinePlatform.QISHUI, limit = 20) } }
         val a = qq.await()
         val b = wy.await()
         val d = bd.await()
         val c = kg.await()
+        val e = qs.await()
         Hits(
             qq = a.getOrDefault(emptyList()),
             netease = b.getOrDefault(emptyList()),
             bodian = d.getOrDefault(emptyList()),
             kugou = c.getOrDefault(emptyList()),
-            ok = a.isSuccess || b.isSuccess || d.isSuccess || c.isSuccess,
+            qishui = e.getOrDefault(emptyList()),
+            ok = a.isSuccess || b.isSuccess || d.isSuccess || c.isSuccess || e.isSuccess,
         )
     }
 
@@ -157,9 +163,11 @@ class ArtistSearchViewModel(
         val netease: List<Singer>,
         val bodian: List<Singer>,
         val kugou: List<Singer>,
+        val qishui: List<Singer>,
         val ok: Boolean,
     ) {
-        val isEmpty: Boolean get() = qq.isEmpty() && netease.isEmpty() && bodian.isEmpty() && kugou.isEmpty()
+        val isEmpty: Boolean
+            get() = qq.isEmpty() && netease.isEmpty() && bodian.isEmpty() && kugou.isEmpty() && qishui.isEmpty()
     }
 
     private companion object {

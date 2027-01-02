@@ -50,8 +50,11 @@ class SingerApi(private val core: MusicApi) {
                 mapOf("keyword" to q, "offset" to (page * size).toString(), "limit" to size.toString()),
             ).array("items").items { Singer.fromKugou(it, platform) }
 
-            // 汽水没有歌手聚合接口
-            OnlinePlatform.QISHUI -> emptyList()
+            // 汽水歌手：聚合搜索曲目里的歌手信息
+            OnlinePlatform.QISHUI -> core.getBody(
+                "p115",
+                mapOf("keyword" to q, "offset" to (page * size).toString(), "limit" to size.toString()),
+            ).array("items").items(Singer::fromQishui)
         }
     }
 
@@ -59,6 +62,7 @@ class SingerApi(private val core: MusicApi) {
     suspend fun page(
         platform: OnlinePlatform,
         id: String,
+        name: String = "",
         albums: Int = 20,
         songs: Int = 30,
     ): SingerPage? = withContext(Dispatchers.IO) {
@@ -66,6 +70,7 @@ class SingerApi(private val core: MusicApi) {
         // 酷狗/波点没有「主页聚合」接口：歌手详情 / 热门歌曲 / 专辑并行取齐再拼成一页
         if (platform.isKugou) return@withContext kugouPage(platform, id, albums, songs)
         if (platform == OnlinePlatform.BODIAN) return@withContext bodianPage(id, albums, songs)
+        if (platform == OnlinePlatform.QISHUI) return@withContext qishuiPage(id, name, albums, songs)
         val data = when (platform) {
             OnlinePlatform.QQ -> core.getBody(
                 "p43",
@@ -114,6 +119,7 @@ class SingerApi(private val core: MusicApi) {
     suspend fun albums(
         platform: OnlinePlatform,
         id: String,
+        name: String = "",
         page: Int = 0,
         size: Int = 20,
     ): SingerAlbumPage = withContext(Dispatchers.IO) {
@@ -135,12 +141,24 @@ class SingerApi(private val core: MusicApi) {
                 "p76",
                 mapOf("id" to id, "offset" to (page * size).toString(), "limit" to size.toString()),
             )
-            OnlinePlatform.QISHUI -> null
+            OnlinePlatform.QISHUI -> core.getBody(
+                "p118",
+                mapOf(
+                    "id" to id,
+                    "name" to name,
+                    "offset" to (page * size).toString(),
+                    "limit" to size.toString(),
+                ),
+            )
         }
         val data = body.data() ?: return@withContext SingerAlbumPage()
-        val list = data.optJSONArray(if (platform.isKugou || platform == OnlinePlatform.BODIAN) "items" else "albums").items {
-            albumOf(platform, it)
-        }
+        val list = data.optJSONArray(
+            if (platform.isKugou || platform == OnlinePlatform.BODIAN || platform == OnlinePlatform.QISHUI) {
+                "items"
+            } else {
+                "albums"
+            },
+        ).items { albumOf(platform, it) }
         SingerAlbumPage(
             albums = list,
             total = data.optInt("total", 0).takeIf { it > 0 },
@@ -179,10 +197,24 @@ class SingerApi(private val core: MusicApi) {
                 "p75",
                 mapOf("id" to id, "offset" to (page * size).toString(), "limit" to size.toString()),
             )
-            OnlinePlatform.QISHUI -> null
+            OnlinePlatform.QISHUI -> core.getBody(
+                "p117",
+                mapOf(
+                    "id" to id,
+                    "name" to name,
+                    "offset" to (page * size).toString(),
+                    "limit" to size.toString(),
+                ),
+            )
         }
         val data = body.data() ?: return@withContext SingerSongPage()
-        val songs = data.optJSONArray(if (platform.isKugou || platform == OnlinePlatform.BODIAN) "items" else "songs").items {
+        val songs = data.optJSONArray(
+            if (platform.isKugou || platform == OnlinePlatform.BODIAN || platform == OnlinePlatform.QISHUI) {
+                "items"
+            } else {
+                "songs"
+            },
+        ).items {
             when {
                 platform.isKugou -> MusicParsing.kugouSong(it, platform)
                 platform == OnlinePlatform.BODIAN -> MusicParsing.song(it, OnlinePlatform.BODIAN)
@@ -204,7 +236,7 @@ class SingerApi(private val core: MusicApi) {
             OnlinePlatform.NETEASE -> SingerAlbum.fromNetease(o)
             OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> SingerAlbum.fromKugou(o, platform)
             OnlinePlatform.BODIAN -> SingerAlbum.fromBodian(o)
-            OnlinePlatform.QISHUI -> null
+            OnlinePlatform.QISHUI -> SingerAlbum.fromQishui(o)
         }
 
     /** 酷狗统一歌手页：四个端点走标准版/概念版自动路由与回退。 */
@@ -265,6 +297,35 @@ class SingerApi(private val core: MusicApi) {
             songs = songData?.optJSONArray("items").items { MusicParsing.song(it, OnlinePlatform.BODIAN) },
             albumsTotal = albumData?.optInt("total", 0)?.takeIf { it > 0 } ?: singer.albumCount,
             songsTotal = songData?.optInt("total", 0)?.takeIf { it > 0 } ?: singer.songCount,
+        )
+    }
+
+    /** 汽水歌手页：曲目搜索聚合出歌手、歌曲和专辑，一次接口取齐。 */
+    private suspend fun qishuiPage(
+        id: String,
+        name: String,
+        albums: Int,
+        songs: Int,
+    ): SingerPage? {
+        val data = core.getBody(
+            "p116",
+            mapOf(
+                "id" to id,
+                "name" to name,
+                "songs" to songs.toString(),
+                "albums" to albums.toString(),
+            ),
+        ).data() ?: return null
+        val artistObj = data.optJSONObject("singer") ?: return null
+        val singer = Singer.fromQishui(artistObj) ?: return null
+        val albumList = data.optJSONArray("albums").items(SingerAlbum::fromQishui)
+        val songList = data.optJSONArray("songs").items { MusicParsing.song(it, OnlinePlatform.QISHUI) }
+        return SingerPage(
+            singer = singer,
+            albums = albumList,
+            songs = songList,
+            albumsTotal = data.optInt("albums_total", 0).takeIf { it > 0 } ?: singer.albumCount,
+            songsTotal = data.optInt("songs_total", 0).takeIf { it > 0 } ?: singer.songCount,
         )
     }
 

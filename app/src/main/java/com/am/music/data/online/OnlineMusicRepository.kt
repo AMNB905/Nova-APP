@@ -222,7 +222,7 @@ interface OnlineMusicRepository {
     ): List<Singer>
 
     /** 歌手主页聚合（头像 / 简介 / 统计 / 专辑 / 热门歌曲）。 */
-    suspend fun singerPage(platform: OnlinePlatform, id: String): SingerPage?
+    suspend fun singerPage(platform: OnlinePlatform, id: String, name: String = ""): SingerPage?
 
     /** 歌手全部歌曲（分页）。 */
     suspend fun singerSongs(
@@ -237,6 +237,7 @@ interface OnlineMusicRepository {
     suspend fun singerAlbums(
         platform: OnlinePlatform,
         id: String,
+        name: String = "",
         page: Int = 0,
         limit: Int = 20,
     ): SingerAlbumPage
@@ -283,8 +284,8 @@ class RemoteOnlineMusicRepository(
         limit: Int,
     ): List<Singer> = singerApi.search(keyword, platform, page, limit)
 
-    override suspend fun singerPage(platform: OnlinePlatform, id: String): SingerPage? =
-        singerApi.page(platform, id)
+    override suspend fun singerPage(platform: OnlinePlatform, id: String, name: String): SingerPage? =
+        singerApi.page(platform, id, name)
 
     override suspend fun singerSongs(
         platform: OnlinePlatform,
@@ -297,9 +298,10 @@ class RemoteOnlineMusicRepository(
     override suspend fun singerAlbums(
         platform: OnlinePlatform,
         id: String,
+        name: String,
         page: Int,
         limit: Int,
-    ): SingerAlbumPage = singerApi.albums(platform, id, page, limit)
+    ): SingerAlbumPage = singerApi.albums(platform, id, name, page, limit)
     override suspend fun discover(
         platform: OnlinePlatform,
         dailyLimit: Int,

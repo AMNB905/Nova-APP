@@ -2,11 +2,11 @@ package com.am.music.ui.artist
 
 import com.am.music.data.model.OnlinePlatform
 
-/** QQ 音乐、网易云、波点、酷狗（标准版/概念版统一入口）有歌手接口；汽水没有歌手主页。 */
+/** QQ 音乐、网易云、波点、酷狗（标准版/概念版统一入口）、汽水音乐都有歌手页。 */
 val OnlinePlatform.hasSingerApi: Boolean
     get() = this == OnlinePlatform.QQ || this == OnlinePlatform.NETEASE ||
         this == OnlinePlatform.BODIAN || this == OnlinePlatform.KUGOU ||
-        this == OnlinePlatform.KUGOU_CONCEPT
+        this == OnlinePlatform.KUGOU_CONCEPT || this == OnlinePlatform.QISHUI
 
 /**
  * 全局「看歌手」入口。

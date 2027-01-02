@@ -630,6 +630,9 @@ private fun EncyclopediaSourceNote(info: SongEncyclopedia) {
     val note = info.sourceNote ?: when (info.platform) {
         OnlinePlatform.NETEASE -> "歌曲信息来自网易云音乐百科"
         OnlinePlatform.QQ -> "歌曲信息来自 QQ 音乐"
+        OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> "歌曲信息来自酷狗音乐"
+        OnlinePlatform.BODIAN -> "歌曲信息来自波点音乐"
+        OnlinePlatform.QISHUI -> "歌曲信息来自汽水音乐"
         else -> "歌曲信息来自当前音源"
     }
     Text(

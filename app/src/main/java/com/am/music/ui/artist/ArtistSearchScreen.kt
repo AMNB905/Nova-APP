@@ -85,7 +85,7 @@ fun ArtistSearchScreen(
     LaunchedEffect(ui.searched, ui.total) {
         if (viewModel.autoOpenDone || !ui.searched || ui.total == 0) return@LaunchedEffect
         if (initialQuery.isBlank()) return@LaunchedEffect
-        val all = ui.qq + ui.netease + ui.bodian + ui.kugou
+        val all = ui.qq + ui.netease + ui.bodian + ui.kugou + ui.qishui
         val preferred = initialPlatform?.unified()
         // 从某首歌点进来时优先落到同音源的歌手主页，别把酷狗的歌跳去 QQ 歌手页
         val best = all.firstOrNull {
@@ -178,6 +178,12 @@ fun ArtistSearchScreen(
                             ArtistSectionHeader(ui.kugou.first().platform.label, "${ui.kugou.size} 位")
                         }
                         items(ui.kugou, key = { "kg-${it.platform.key}-${it.id}" }) { singer ->
+                            SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
+                        }
+                    }
+                    if (ui.qishui.isNotEmpty()) {
+                        item(key = "hdr-qs") { ArtistSectionHeader("汽水音乐", "${ui.qishui.size} 位") }
+                        items(ui.qishui, key = { "qs-${it.id}" }) { singer ->
                             SingerRow(singer = singer, onClick = { onOpenArtist(singer.platform, singer.id, singer.name) })
                         }
                     }

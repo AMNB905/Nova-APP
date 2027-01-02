@@ -38,6 +38,15 @@ internal class MusicPlaylistClient(
             ) ?: return@withContext emptyList()
             return@withContext MusicParsing.kugouSongs(body, platform, "songs")
         }
+        if (platform == OnlinePlatform.BODIAN) {
+            val body = snapshots.cached(
+                cacheKey = playlistKey(playlistId, platform),
+                forceRefresh = forceRefresh,
+                path = apiPath("p119"),
+                params = mapOf("id" to playlistId),
+            ) ?: return@withContext emptyList()
+            return@withContext parsePlaylistSongs(body, platform)
+        }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         val body = snapshots.cached(
             cacheKey = playlistKey(playlistId, platform),
@@ -103,6 +112,28 @@ internal class MusicPlaylistClient(
                 songs = songs,
             )
         }
+        if (platform == OnlinePlatform.BODIAN) {
+            val body = http.request(
+                apiPath("p119"),
+                mapOf("id" to playlistId),
+                MusicHttp.PLAYLIST_TIMEOUT_MS,
+            ) ?: return@withContext null
+            val songs = parsePlaylistSongs(body, platform)
+            val meta = runCatching { JSONObject(body).optJSONObject("data") }.getOrNull()
+            if (songs.isNotEmpty() && snapshots.isHealthy(body)) {
+                snapshots.write(playlistKey(playlistId, platform), body)
+            }
+            return@withContext PlaylistBundle(
+                name = meta?.optString("name")?.takeIf { it.isNotBlank() },
+                creator = meta?.optString("creatorName")?.takeIf { it.isNotBlank() },
+                coverUrl = meta?.optString("artworkUrl")?.takeIf { it.isNotBlank() }
+                    ?: songs.firstOrNull()?.coverUrl,
+                trackCount = meta?.optInt("trackCount", 0)?.takeIf { it > 0 }
+                    ?: meta?.optInt("total", 0)?.takeIf { it > 0 }
+                    ?: songs.size,
+                songs = songs,
+            )
+        }
         val path = if (platform == OnlinePlatform.QQ) apiPath("p17") else apiPath("p16")
         // 大歌单（实测 742 首）服务端要逐首取，20 秒不够；这一条单独放宽到 90 秒
         val body = http.request(path, mapOf("id" to playlistId), MusicHttp.PLAYLIST_TIMEOUT_MS)
@@ -128,9 +159,14 @@ internal class MusicPlaylistClient(
     private fun parsePlaylistSongs(body: String, platform: OnlinePlatform): List<Song> {
         if (platform.isKugou) return MusicParsing.kugouSongs(body, platform, "songs")
         return runCatching {
-            val array = JSONObject(body).optJSONObject("data")
-                ?.optJSONArray(if (platform == OnlinePlatform.QQ) "songs" else "tracks")
-                ?: JSONArray()
+            val data = JSONObject(body).optJSONObject("data")
+            val array = data?.optJSONArray(
+                when {
+                    platform == OnlinePlatform.QQ -> "songs"
+                    platform == OnlinePlatform.BODIAN -> "songs"
+                    else -> "tracks"
+                },
+            ) ?: JSONArray()
             (0 until array.length()).mapNotNull { index ->
                 parseSong(array.optJSONObject(index), platform)
             }

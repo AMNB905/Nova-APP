@@ -54,7 +54,9 @@ class ArtistViewModel(
     fun load() {
         _ui.value = _ui.value.copy(loading = true, failed = false)
         viewModelScope.launch {
-            val page = runCatching { container.onlineMusicRepository.singerPage(platform, singerId) }.getOrNull()
+            val page = runCatching {
+                container.onlineMusicRepository.singerPage(platform, singerId, fallbackName)
+            }.getOrNull()
             if (page == null) {
                 _ui.value = _ui.value.copy(loading = false, failed = true)
                 return@launch
@@ -117,6 +119,7 @@ class ArtistViewModel(
                 container.onlineMusicRepository.singerAlbums(
                     platform = platform,
                     id = singerId,
+                    name = state.singer?.name ?: fallbackName,
                     page = albumPage,
                     limit = PAGE_ALBUMS,
                 )

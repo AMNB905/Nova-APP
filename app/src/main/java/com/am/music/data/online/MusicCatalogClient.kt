@@ -415,13 +415,47 @@ internal class MusicCatalogClient(
                     }
                 }
 
+                OnlinePlatform.KUGOU, OnlinePlatform.KUGOU_CONCEPT -> {
+                    val concept = platform == OnlinePlatform.KUGOU_CONCEPT
+                    val body = snapshots.cached(
+                        cacheKey = "encyclopedia-kg-${platform.name}-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath(if (concept) "p120" else "p112"),
+                        params = mapOf("id" to song.id),
+                    )
+                    body?.let { MusicParsing.songEncyclopedia(it, song, platform) }
+                        ?: fallbackEncyclopedia(song)
+                }
+
+                OnlinePlatform.BODIAN -> {
+                    val body = snapshots.cached(
+                        cacheKey = "encyclopedia-bd-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p113"),
+                        params = mapOf("musicId" to song.id),
+                    )
+                    body?.let { MusicParsing.songEncyclopedia(it, song, OnlinePlatform.BODIAN) }
+                        ?: fallbackEncyclopedia(song)
+                }
+
+                OnlinePlatform.QISHUI -> {
+                    val body = snapshots.cached(
+                        cacheKey = "encyclopedia-qs-${song.key}",
+                        forceRefresh = forceRefresh,
+                        path = apiPath("p114"),
+                        params = mapOf("id" to song.id),
+                    )
+                    body?.let { MusicParsing.songEncyclopedia(it, song, OnlinePlatform.QISHUI) }
+                        ?: fallbackEncyclopedia(song)
+                }
+
                 else -> fallbackEncyclopedia(song)
             }
         }
 
     private fun fallbackEncyclopedia(song: Song, similar: List<Song> = emptyList()): SongEncyclopedia {
         val platform = song.platform
-        val hasWiki = platform == OnlinePlatform.NETEASE || platform == OnlinePlatform.QQ
+        val hasWiki = true
         return SongEncyclopedia(
             platform = platform,
             id = song.id,
