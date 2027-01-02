@@ -11,6 +11,13 @@ import java.time.ZoneId
  * 口径与后端 `handlers_song_memory.go` 对齐：本地按听歌统计桶 + 收藏时间算一份，
  * 登录后再和云端计算结果合并，删除 App / 换设备后仍能完整恢复。
  */
+/**
+ * 回忆坐标起点：2027-01-02 00:00:00（北京时间）。
+ * 只统计这个时间之后、带真实播放次数与首次播放时刻的记录；
+ * 旧版听歌时长和全量历史不做近似补全，避免出现「假数据」。
+ */
+const val SONG_MEMORY_START_MS = 1798819200000L
+
 data class SongMemory(
     val songKey: String,
     val title: String,
@@ -106,7 +113,9 @@ object SongMemoryCalculator {
         nowMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): SongMemory? {
-        val rows = records.filter { it.songKey == songKey && (it.durationMs > 0L || it.playCount > 0) }
+        val rows = records.filter {
+            it.songKey == songKey && it.playCount > 0 && it.firstPlayedAt >= SONG_MEMORY_START_MS
+        }
         if (rows.isEmpty()) return null
 
         val metaRow = rows.filter { it.title.isNotBlank() || it.artist.isNotBlank() }
@@ -117,52 +126,33 @@ object SongMemoryCalculator {
             ?: metaRow.coverUrl?.takeIf { it.isNotBlank() }
 
         var totalMs = 0L
-        var rawPlay = 0
+        var playCount = 0
         var maxLast = 0L
         var minFirst = 0L
         val dayPlays = LinkedHashMap<String, Int>()
         val dayMs = LinkedHashMap<String, Long>()
         val hourPlays = IntArray(24)
-        val hourMs = LongArray(24)
-        val firstBucket = rows.minWithOrNull(compareBy<ListenStatRecord> { it.dayKey }.thenBy { it.hour })
 
         for (row in rows) {
             totalMs += row.durationMs.coerceAtLeast(0L)
-            rawPlay += row.playCount.coerceAtLeast(0)
+            playCount += row.playCount
             if (row.lastPlayedAt > maxLast) maxLast = row.lastPlayedAt
-            if (row.firstPlayedAt > 0L && (minFirst == 0L || row.firstPlayedAt < minFirst)) {
-                minFirst = row.firstPlayedAt
-            }
-            dayPlays[row.dayKey] = (dayPlays[row.dayKey] ?: 0) + row.playCount.coerceAtLeast(0)
+            if (minFirst == 0L || row.firstPlayedAt < minFirst) minFirst = row.firstPlayedAt
+            dayPlays[row.dayKey] = (dayPlays[row.dayKey] ?: 0) + row.playCount
             dayMs[row.dayKey] = (dayMs[row.dayKey] ?: 0L) + row.durationMs.coerceAtLeast(0L)
-            if (row.hour in 0..23) {
-                hourPlays[row.hour] += row.playCount.coerceAtLeast(0)
-                hourMs[row.hour] += row.durationMs.coerceAtLeast(0L)
-            }
+            if (row.hour in 0..23) hourPlays[row.hour] += row.playCount
         }
-
-        // 旧数据没有 firstPlayedAt：用最早那个桶的 lastPlayedAt（同一小时内的最后播放时刻）近似。
-        val fallbackFirst = firstBucket?.let { row ->
-            if (row.lastPlayedAt > 0L) row.lastPlayedAt else bucketStartMs(row, zoneId)
-        } ?: 0L
-        val firstPlayedAt = when {
-            minFirst > 0L && fallbackFirst > 0L -> minOf(minFirst, fallbackFirst)
-            minFirst > 0L -> minFirst
-            else -> fallbackFirst
-        }
-        val playCount = if (rawPlay > 0) rawPlay else if (totalMs > 0L) 1 else 0
+        if (playCount <= 0) return null
 
         var bestDay: String? = null
         var bestDayPlays = 0
         var bestDayListen = 0L
-        val usePlays = playCount > 0 && dayPlays.values.any { it > 0 }
-        for ((day, ms) in dayMs) {
-            val plays = dayPlays[day] ?: 0
-            val better = bestDay == null || if (usePlays) {
-                plays > bestDayPlays || (plays == bestDayPlays && ms > bestDayListen)
-            } else {
-                ms > bestDayListen
-            }
+        for ((day, plays) in dayPlays) {
+            val ms = dayMs[day] ?: 0L
+            val better = bestDay == null ||
+                plays > bestDayPlays ||
+                (plays == bestDayPlays && ms > bestDayListen) ||
+                (plays == bestDayPlays && ms == bestDayListen && day < bestDay!!)
             if (better) {
                 bestDay = day
                 bestDayPlays = plays
@@ -170,23 +160,15 @@ object SongMemoryCalculator {
             }
         }
 
-        val streak = longestStreak(dayMs.keys)
+        val streak = longestStreak(dayPlays.keys)
 
-        val hasPlayScore = hourPlays.any { it > 0 }
         var hourStart = 0
-        var bestScore = -1L
-        var bestWindowPlays = -1
+        var bestScore = -1
         for (start in 0..21) {
             var plays = 0
-            var ms = 0L
-            for (h in start until start + 3) {
-                plays += hourPlays[h]
-                ms += hourMs[h]
-            }
-            val score = if (hasPlayScore) plays.toLong() else ms
-            if (score > bestScore || (score == bestScore && plays > bestWindowPlays)) {
-                bestScore = score
-                bestWindowPlays = plays
+            for (h in start until start + 3) plays += hourPlays[h]
+            if (plays > bestScore) {
+                bestScore = plays
                 hourStart = start
             }
         }
@@ -195,9 +177,7 @@ object SongMemoryCalculator {
         val monthly = IntArray(12)
         for (row in rows) {
             val date = parseDay(row.dayKey) ?: continue
-            if (date.year == year && row.playCount > 0) {
-                monthly[date.monthValue - 1] += row.playCount
-            }
+            if (date.year == year) monthly[date.monthValue - 1] += row.playCount
         }
 
         return SongMemory(
@@ -206,11 +186,11 @@ object SongMemoryCalculator {
             artist = metaRow.artist.trim().ifBlank { "未知歌手" },
             album = metaRow.album.trim(),
             coverUrl = cover,
-            firstPlayedAt = firstPlayedAt,
+            firstPlayedAt = minFirst,
             lastPlayedAt = maxLast,
             playCount = playCount,
             totalListenMs = totalMs,
-            playDays = dayMs.keys.size,
+            playDays = dayPlays.size,
             longestStreakDays = streak,
             bestDay = bestDay,
             bestDayPlays = bestDayPlays,
@@ -226,7 +206,8 @@ object SongMemoryCalculator {
         remote: CloudSongMemory?,
         favoriteAddedAt: Long = 0L,
     ): SongMemorySnapshot? {
-        val cloud = remote?.takeIf { it.hasMemory || it.playCount > 0 || it.totalListenMs > 0 || it.firstPlayedAt > 0 }
+        // 只认上线后真实记录的播放数据；旧版/缓存里的近似数据不参与合并。
+        val cloud = remote?.takeIf { it.playCount > 0 && it.firstPlayedAt >= SONG_MEMORY_START_MS }
         if (local == null && cloud == null) return null
 
         val memory = if (local != null && cloud != null) {
@@ -279,13 +260,13 @@ object SongMemoryCalculator {
             )
         }
         val likedAt = when {
-            favoriteAddedAt > 0L -> favoriteAddedAt
-            cloud != null && cloud.likedAt > 0L -> cloud.likedAt
+            favoriteAddedAt >= SONG_MEMORY_START_MS -> favoriteAddedAt
+            cloud != null && cloud.likedAt >= SONG_MEMORY_START_MS -> cloud.likedAt
             else -> 0L
         }
         return SongMemorySnapshot(
             memory = memory,
-            liked = favoriteAddedAt > 0L || cloud?.liked == true,
+            liked = favoriteAddedAt > 0L || remote?.liked == true,
             likedAt = likedAt,
             beatPercent = cloud?.beatPercent ?: 0,
             playRank = cloud?.playRank ?: 0,
@@ -300,11 +281,6 @@ object SongMemoryCalculator {
         a > 0L && b > 0L -> minOf(a, b)
         a > 0L -> a
         else -> b
-    }
-
-    private fun bucketStartMs(row: ListenStatRecord, zoneId: ZoneId): Long {
-        val date = parseDay(row.dayKey) ?: return row.lastPlayedAt
-        return date.atTime(row.hour.coerceIn(0, 23), 0).atZone(zoneId).toInstant().toEpochMilli()
     }
 
     private fun parseDay(dayKey: String): LocalDate? =

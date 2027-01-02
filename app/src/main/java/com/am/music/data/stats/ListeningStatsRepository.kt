@@ -112,16 +112,16 @@ class ListeningStatsRepository(
         return SongMemoryCalculator.build(dao.getAll().map { it.toRecord() }, songKey, zoneId = zoneId)
     }
 
-    /** 没有指定歌曲时，挑一首最值得看的：播放次数最多（旧数据按时长），再按最近播放。 */
+    /** 没有指定歌曲时，挑一首最值得看的：只从上线后的真实播放记录里按次数、最近播放挑选。 */
     suspend fun highlightSongKey(): String? {
         flush()
-        val rows = dao.getAll().filter { it.songKey.isNotBlank() && (it.durationMs > 0 || it.playCount > 0) }
+        val rows = dao.getAll().filter {
+            it.songKey.isNotBlank() && it.playCount > 0 && it.firstPlayedAt >= SONG_MEMORY_START_MS
+        }
         if (rows.isEmpty()) return null
         return rows.groupBy { it.songKey }.maxWithOrNull(
             compareBy<Map.Entry<String, List<ListenStatEntity>>> { entry ->
                 entry.value.sumOf { it.playCount.toLong() }
-            }.thenBy { entry ->
-                entry.value.sumOf { it.durationMs }
             }.thenBy { entry ->
                 entry.value.maxOf { it.lastPlayedAt }
             }
@@ -170,7 +170,8 @@ class ListeningStatsRepository(
             totalListenMs = total,
             firstPlayedAt = first,
             lastPlayedAt = last,
-            playCount = if (plays > 0) plays else if (total > 0L) 1 else 0,
+            // 只展示真实记录到的播放次数，旧版只有时长时不再假装成 1 次。
+            playCount = plays,
         )
     }
 

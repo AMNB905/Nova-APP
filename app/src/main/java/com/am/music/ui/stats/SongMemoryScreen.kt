@@ -226,10 +226,13 @@ private fun MemoryEmpty() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("还没有这首歌的回忆", style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MemoryWhite))
+        Text(
+            text = "还没有这首歌的回忆",
+            style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MemoryWhite),
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "去播放一次吧，故事会从第一次听开始被记下来。",
+            text = "回忆坐标只记录真实播放。从今天起播放一次，故事就会从这里开始。",
             style = TextStyle(fontSize = 13.sp, color = MemoryFaint),
             textAlign = TextAlign.Center,
         )
@@ -667,8 +670,13 @@ private fun RedHeartCard(snapshot: SongMemorySnapshot, modifier: Modifier = Modi
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(5.dp))
+        val subtitle = when {
+            snapshot.liked && snapshot.likedAt > 0L -> "我们的故事从这里开始"
+            snapshot.liked -> "红心已点亮，回忆从今天开始"
+            else -> "点亮红心，从今天开始记录"
+        }
         Text(
-            text = if (snapshot.liked) "我们的故事从这里开始" else "点亮红心，把喜欢留住",
+            text = subtitle,
             style = TextStyle(fontSize = 11.sp, color = MemoryFaint),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -894,10 +902,11 @@ private fun MemoryRulesDialog(onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                RuleLine("数据起点", "只统计 2027 年 1 月 2 日之后的真实播放，旧版听歌时长不做近似补全")
                 RuleLine("第一次听", "第一次开始播放这首歌的时间")
                 RuleLine("累计播放", "每次开始播放计 1 次；暂停后继续播放、切歌回来都不重复计")
                 RuleLine("播放最多的一天", "单日播放次数最多的一天，次数相同时取当天收听更久的那天")
-                RuleLine("红心时间", "第一次收藏（点亮红心）这首歌的日期")
+                RuleLine("红心时间", "第一次收藏（点亮红心）这首歌的日期，上线前的收藏不展示旧日期")
                 RuleLine("相遇天数", "从第一次听这首歌到今天，按自然日计算")
                 RuleLine("常听时间", "播放最集中的连续 3 小时时段")
                 RuleLine("云端保存", "听歌次数、首次播放、红心时间都会同步到你的账号，删除 App 后重新登录即可恢复")
